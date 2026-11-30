@@ -209,6 +209,114 @@ describe('version-first singleton static import browser bootstrap', () => {
     }
   }, 60_000);
 
+  it('binds a host singleton dependency before a remote evaluates its dependent (#1597)', async () => {
+    const previousCwd = getPackageDetectionCwd();
+    const workspace = await mkdtemp(path.resolve('node_modules/.remote-evaluates-host-'));
+    let remoteServer: StaticServer | undefined;
+    let hostServer: StaticServer | undefined;
+    let browser: Awaited<ReturnType<typeof createBrowser>> | undefined;
+
+    try {
+      for (const [side, version] of [
+        ['host', '2.0.0'],
+        ['remote', '1.0.0'],
+      ]) {
+        const root = path.join(workspace, side);
+        const uiDir = path.join(root, 'node_modules/shared-ui');
+        const coreDir = path.join(root, 'node_modules/shared-core');
+        await mkdir(uiDir, { recursive: true });
+        await mkdir(coreDir, { recursive: true });
+        await writeFile(
+          path.join(root, 'package.json'),
+          JSON.stringify({ name: side, type: 'module' })
+        );
+        await writeFile(
+          path.join(root, 'index.html'),
+          '<script type="module" src="/main.js"></script>'
+        );
+        await writeFile(
+          path.join(coreDir, 'package.json'),
+          JSON.stringify({ name: 'shared-core', version: '1.0.0', type: 'module' })
+        );
+        await writeFile(
+          path.join(coreDir, 'index.js'),
+          'export function createThing(name) { return { name }; }'
+        );
+        await writeFile(
+          path.join(uiDir, 'package.json'),
+          JSON.stringify({
+            name: 'shared-ui',
+            version,
+            type: 'module',
+            peerDependencies: { 'shared-core': '*' },
+          })
+        );
+        // The top-level call throws when shared-core is still unbound.
+        await writeFile(
+          path.join(uiDir, 'index.js'),
+          `import { createThing } from 'shared-core';
+           export const thing = createThing('ui');
+           export const version = '${version}';`
+        );
+      }
+      await writeFile(
+        path.join(workspace, 'remote/main.js'),
+        'export { version as remoteVersion } from "shared-ui";'
+      );
+      await writeFile(
+        path.join(workspace, 'host/main.js'),
+        `import { version } from 'shared-ui';
+         import { remoteVersion } from 'remote/Module';
+         window.__uiVersions = { host: version, remote: remoteVersion };`
+      );
+
+      const remoteOutDir = path.join(workspace, 'remote-dist');
+      const hostOutDir = path.join(workspace, 'host-dist');
+      // The remote shares the lower shared-ui and does not share shared-core.
+      await buildFixtureTo(path.join(workspace, 'remote'), remoteOutDir, {
+        name: 'ui_remote',
+        filename: 'remoteEntry.js',
+        shared: { 'shared-ui': { singleton: true } },
+        exposes: { './Module': path.join(workspace, 'remote/main.js') },
+        dts: false,
+      });
+      remoteServer = await serveDirectory(remoteOutDir);
+      await buildFixtureTo(path.join(workspace, 'host'), hostOutDir, {
+        name: 'ui_host',
+        shared: { 'shared-ui': { singleton: true }, 'shared-core': { singleton: true } },
+        remotes: {
+          remote: {
+            type: 'module',
+            name: 'ui_remote',
+            entry: `${remoteServer.origin}/remoteEntry.js`,
+          },
+        },
+        dts: false,
+      });
+      hostServer = await serveDirectory(hostOutDir);
+      browser = await createBrowser();
+      const page = await browser.newPage();
+      const errors: string[] = [];
+      page.on('pageerror', (error) => errors.push(error.message));
+      page.on('console', (message) => {
+        if (message.type() === 'error') errors.push(message.text());
+      });
+      await page.goto(hostServer.origin);
+      await page.waitForFunction(() => (window as any).__uiVersions !== undefined);
+      expect(await page.evaluate(() => (window as any).__uiVersions)).toEqual({
+        host: '2.0.0',
+        remote: '2.0.0',
+      });
+      expect(errors).toEqual([]);
+    } finally {
+      await browser?.close();
+      await hostServer?.close();
+      await remoteServer?.close();
+      await rm(workspace, { recursive: true, force: true });
+      setPackageDetectionCwd(previousCwd);
+    }
+  }, 60_000);
+
   it('resolves a higher remote version before host static import capture', async () => {
     // The remote's 1.5.0 provider is registered by entry injection before the
     // host's static import captures the singleton; this must remain an upgrade.
