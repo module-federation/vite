@@ -1270,7 +1270,25 @@ function generateRuntimeSharedCacheSeedCode(
     var __mfDeferredSeedKeys = __mfSeedKeys.filter(
       (pkg) => __mfPreInitBlockedSeedKeys.has(__mfSeedIndex.get(pkg))
     );
-    await __mfSeedLocalShared(__mfImmediateSeedKeys).catch(__mfRejectInit);`;
+    await __mfSeedLocalShared(__mfImmediateSeedKeys).catch(__mfRejectInit);
+    // A remote's init() can select and evaluate a deferred share of this container before
+    // the deferred pass has bound that share's own shared dependencies (#1597): seed them first.
+    const __mfPrerequisitesSeeded = new Set();
+    for (const pkg of __mfDeferredSeedKeys) {
+      const share = usedShared[pkg];
+      const prerequisites = __mfSeedPrerequisites[__mfSeedIndex.get(pkg)];
+      if (!prerequisites || share.treeShaking || share.shareConfig?.import === false) continue;
+      const get = share.get;
+      const providers = (initRes.options.shared?.[pkg] || []).filter((provider) => provider.get === get);
+      share.get = () => {
+        if (__mfPrerequisitesSeeded.has(pkg)) return get();
+        __mfPrerequisitesSeeded.add(pkg);
+        return __mfSeedLocalShared(
+          __mfSeedKeys.filter((key) => prerequisites.includes(__mfSeedIndex.get(key)))
+        ).then(get);
+      };
+      for (const provider of providers) provider.get = share.get;
+    }`;
 }
 
 function getBrowserImportPath(importPath: string) {
