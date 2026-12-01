@@ -117,6 +117,11 @@ export const collectCssAssets = (bundle: Record<string, OutputBundleItem>): Set<
       cssAssets.add(fileName);
     }
   }
+  // CSS imported with `?url` is an asset the importing module loads itself.
+  for (const fileData of Object.values(bundle)) {
+    if (fileData.type !== 'chunk') continue;
+    for (const asset of fileData.viteMetadata?.importedAssets ?? []) cssAssets.delete(asset);
+  }
   return cssAssets;
 };
 
