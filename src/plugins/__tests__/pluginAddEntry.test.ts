@@ -2699,6 +2699,7 @@ describe('pluginAddEntry', () => {
       expect(JSON.parse(String(asset!.source))).toEqual({
         hostInit: ['assets/hostInit.js', 'assets/app.js', 'assets/helper.js'],
         remoteEntries: ['/cdn/remoteEntry.js'],
+        remoteManifests: [],
       });
     });
 
@@ -2928,10 +2929,18 @@ describe('pluginAddEntry', () => {
           type: 'var',
           shareScope: 'default',
         },
+        byManifest: {
+          entry: '/byManifest/mf-manifest.json',
+          entryGlobalName: 'byManifest',
+          name: 'byManifest',
+          type: 'module',
+          shareScope: 'default',
+        },
       },
     } as any;
     addUsedRemote('remote', 'remote/Route', federationOptions);
     addUsedRemote('legacy', 'legacy/Widget', federationOptions);
+    addUsedRemote('byManifest', 'byManifest/Widget', federationOptions);
 
     const plugins = addEntry({
       entryName: 'hostInit',
@@ -2992,6 +3001,11 @@ describe('pluginAddEntry', () => {
     );
     // Script-loaded (var) remotes are not module imports; no modulepreload.
     expect(html).not.toContain('http://localhost:5002/remoteEntry.js');
+    // A manifest is fetched, not imported.
+    expect(html).toContain(
+      '<link rel="preload" as="fetch" crossorigin href="/byManifest/mf-manifest.json">'
+    );
+    expect(html).not.toContain('modulepreload" crossorigin href="/byManifest/mf-manifest.json"');
   });
 
   it('injects init-chain modulepreloads beside the entry script with entry injection', () => {

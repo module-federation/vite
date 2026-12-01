@@ -311,7 +311,8 @@ those hints.
 ```json
 {
   "hostInit": ["assets/hostInit-abc.js", "assets/remoteEntry-def.js"],
-  "remoteEntries": ["https://remote.example/remoteEntry.js"]
+  "remoteEntries": ["https://remote.example/remoteEntry.js"],
+  "remoteManifests": ["https://other.example/mf-manifest.json"]
 }
 ```
 
@@ -325,9 +326,11 @@ providers. They do not include remote chunks whose hashes are only known to the
 remote build. If you use `experimental.renderBuiltUrl`, apply the corresponding
 URL mapping in your renderer as well.
 
-Only statically known module/ESM entry URLs are included. Manifest URLs,
-unresolved relative URLs, script remotes, and entries registered only at runtime
-are omitted. Both lists are deduplicated and may be empty.
+Only statically known module/ESM entry URLs are included. Unresolved relative
+URLs, script remotes, and entries registered only at runtime are omitted.
+Remotes registered by a manifest are listed in `remoteManifests` instead: emit
+`<link rel="preload" as="fetch" crossorigin href="…">` for those. All lists are
+deduplicated and may be empty.
 
 For example, render the links in your server document's `<head>`:
 
