@@ -402,7 +402,7 @@ const addEntry = ({
   const isSsrBuild = (ctx: unknown) => isServerBuildContext(ctx, viteConfig);
 
   function isLoadedFirstClientBuildFor(shareStrategy: string | undefined, isSsr: boolean) {
-    return isBuildCommand() && waitsForInit && !isSsr && shareStrategy === 'loaded-first';
+    return !isSsr && shareStrategy === 'loaded-first';
   }
 
   function skipSvelteKitSsrBuild(ctx: unknown) {

@@ -1767,7 +1767,7 @@ describe('pluginAddEntry', () => {
     expect(result?.code).toContain('})().then(() => import("/src/main.ts?mf-entry-bootstrap"));');
   });
 
-  it('preloads static remotes before a loaded-first production host entry', async () => {
+  it.each(['build', 'serve'] as const)('preloads loaded-first remotes (%s)', async (command) => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-loaded-first-build-'));
     const federationOptions = {
       internalName: 'host',
@@ -1800,12 +1800,12 @@ describe('pluginAddEntry', () => {
       buildPlugin,
       {} as ConfigPluginContext,
       { build: { rollupOptions: {} } },
-      { command: 'build', mode: 'production' }
+      { command, mode: 'production' }
     );
     runConfigResolved(buildPlugin, {
       root: tempDir,
       base: '/',
-      command: 'build',
+      command,
       build: { rollupOptions: { input: '/src/main.ts' } },
     } as unknown as ResolvedConfig);
 
