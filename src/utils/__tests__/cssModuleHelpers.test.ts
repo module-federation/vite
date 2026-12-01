@@ -131,6 +131,18 @@ describe('cssModuleHelpers', () => {
       expect(result).toEqual(new Set(['styles.css', 'other.css']));
     });
 
+    it('skips css imported by url', () => {
+      const bundle = {
+        'styles.css': createAsset('styles.css'),
+        'print.css': createAsset('print.css'),
+        'script.js': createChunk('script.js', {
+          viteMetadata: { importedAssets: new Set(['print.css']) },
+        }),
+      } satisfies Record<string, OutputBundleItem>;
+
+      expect(collectCssAssets(bundle)).toEqual(new Set(['styles.css']));
+    });
+
     it('ignores non-css assets', () => {
       const bundle = {
         'script.js': createChunk('script.js'),
