@@ -638,7 +638,7 @@ const __mfCurrentScript = document.currentScript;
           .join(',')
       : '';
 
-    // The remote entry fetch is independent of host init, but loadRemote() only
+    // Ordinary remote entry fetches are independent of host init, but loadRemote() only
     // runs after `await initHost()` finishes its shared preloads, so remote
     // entries otherwise queue behind every shared chunk (staircase waterfall).
     // Warm the module-type entry URLs up front: the browser dedupes the
@@ -652,6 +652,13 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
 }
 `
         : '';
+    // import() also evaluates the remote. An external-runtime remote can read
+    // its provider at module scope, so a providing host must finish initHost()
+    // before warming entries. Awaiting the hostInit module alone is not enough:
+    // it can publish the provider from an asynchronously imported container.
+    const deferredRemoteEntryPrefetchBlock = normalizedOptions.experiments?.provideExternalRuntime
+      ? remoteEntryPrefetchBlock
+      : '';
 
     const sharedPreloadSources =
       _command === 'serve' &&
@@ -699,6 +706,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
     const preloadBlock = remotePreloads
       ? `
   const runtime = await initHost();
+  ${deferredRemoteEntryPrefetchBlock}
   const __mfPreloadRemote = (runtimeRemote, remote${preloadRegistrationParameter}) => {
     ${preloadRegistrationBlock}
     const remoteCacheKey = ${JSON.stringify(remoteCachePrefix)} + remote;
@@ -719,7 +727,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
   };
   const __mfRemotePreloads = [${remotePreloads}];
   await ${isLoadedFirstClientBuild ? 'Promise.all' : 'Promise.allSettled'}(__mfRemotePreloads);`
-      : `await initHost();`;
+      : `await initHost();\n${deferredRemoteEntryPrefetchBlock}`;
 
     // The hostInit chunk's top-level await may be lowered to an emulated
     // `__tla` promise (e.g. by vite-plugin-top-level-await, or any build target
@@ -768,7 +776,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
       getRuntimeModuleCacheBootstrapCode(),
       importHelper,
       entryImportDeclaration,
-      remoteEntryPrefetchBlock,
+      deferredRemoteEntryPrefetchBlock ? '' : remoteEntryPrefetchBlock,
       importCode,
     ].join('\n');
   }
