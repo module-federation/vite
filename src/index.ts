@@ -3,6 +3,7 @@ import { createRequire } from 'module';
 import * as path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'url';
 import type {
+  AliasOptions,
   ConfigEnv,
   EnvironmentOptions,
   Plugin,
@@ -582,10 +583,14 @@ function registerEntryImports(
   options: NormalizedModuleFederationOptions,
   projectRoot: string,
   recordShared = true,
-  entryFiles: string[] = []
+  entryFiles: string[] = [],
+  alias: AliasOptions = []
 ): boolean {
   const sourceExtensions = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.vue', '.svelte'];
   const root = path.resolve(projectRoot);
+  const aliases = Array.isArray(alias)
+    ? alias
+    : Object.entries(alias).map(([find, replacement]) => ({ find, replacement }));
   const pending: Array<{ file: string; preloadRemotes: boolean }> = [];
   const visited = new Map<string, boolean>();
   let hasJsxSource = false;
@@ -595,15 +600,24 @@ function registerEntryImports(
     preloadRemotes = false
   ) => {
     const cleanRequest = request.replace(/[?#].*$/, '');
+    // Entry modules reached through `resolve.alias` (`@/app`) belong to the startup graph too (#1599).
+    const matched = aliases.find(({ find }) =>
+      typeof find === 'string'
+        ? cleanRequest === find || cleanRequest.startsWith(`${find}/`)
+        : find.test(cleanRequest)
+    );
     if (
+      !matched &&
       !cleanRequest.startsWith('.') &&
       !cleanRequest.startsWith('/') &&
       !path.isAbsolute(cleanRequest)
     )
       return;
-    const base = cleanRequest.startsWith('/')
-      ? path.resolve(root, `.${cleanRequest}`)
-      : path.resolve(path.dirname(importer), cleanRequest);
+    const base = matched
+      ? path.resolve(root, cleanRequest.replace(matched.find, matched.replacement))
+      : cleanRequest.startsWith('/')
+        ? path.resolve(root, `.${cleanRequest}`)
+        : path.resolve(path.dirname(importer), cleanRequest);
     const relative = path.relative(root, base);
     if (relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return;
     const candidates = [
@@ -786,11 +800,18 @@ function createEarlyVirtualModulesPlugin(options: NormalizedModuleFederationOpti
             options,
             root,
             true,
-            resolvedConfiguredEntryFiles
+            resolvedConfiguredEntryFiles,
+            config.resolve?.alias
           );
         } else {
           scanBuildEntryImports = () =>
-            registerEntryImports(options, root, false, resolvedConfiguredEntryFiles);
+            registerEntryImports(
+              options,
+              root,
+              false,
+              resolvedConfiguredEntryFiles,
+              config.resolve?.alias
+            );
         }
       }
 
