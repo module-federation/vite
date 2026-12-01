@@ -163,13 +163,18 @@ function getExistingHrefSet(html: string) {
 function collectHostInitPreloads(
   bundle: Rollup.OutputBundle,
   remoteEntries: string[],
+  remoteManifests: string[],
   isExtraSeed: (chunk: Rollup.OutputChunk) => boolean = () => false
 ) {
   const chunksByFileName = getChunksByFileName(bundle);
   const seeds = Array.from(chunksByFileName.values()).filter(
     (chunk) => isHostInitPreloadSeed(chunk) || isExtraSeed(chunk)
   );
-  return { hostInit: collectPreloadChunkFiles(chunksByFileName, seeds), remoteEntries };
+  return {
+    hostInit: collectPreloadChunkFiles(chunksByFileName, seeds),
+    remoteEntries,
+    remoteManifests,
+  };
 }
 
 function injectHostInitPreloads(
@@ -191,10 +196,17 @@ function injectHostInitPreloads(
     hrefs.push(href);
   }
 
-  if (hrefs.length === 0) return html;
+  // The runtime fetches a manifest only after host init; hint it with the page (#1600).
+  const manifests = preloads.remoteManifests.filter((href) => !existingHrefs.has(href));
+  if (hrefs.length === 0 && manifests.length === 0) return html;
 
-  const tags = hrefs
-    .map((href) => `<link rel="modulepreload" crossorigin href="${escapeHtmlAttr(href)}">`)
+  const tags = [
+    ...manifests.map(
+      (href) => `rel="preload" as="fetch" crossorigin href="${escapeHtmlAttr(href)}"`
+    ),
+    ...hrefs.map((href) => `rel="modulepreload" crossorigin href="${escapeHtmlAttr(href)}"`),
+  ]
+    .map((attrs) => `<link ${attrs}>`)
     .join('');
   if (html.includes('</head>')) return html.replace('</head>', `${tags}</head>`);
   // Headless fragments (e.g. CMS templates) keep only marked regions; stay
@@ -482,7 +494,7 @@ const __mfCurrentScript = document.currentScript;
   // init runs. Used both by the bootstrap's runtime prefetch and as HTML
   // modulepreload hints, so the fetch starts at HTML parse time instead of
   // after the bootstrap script downloads and evaluates.
-  function getRemoteEntryPreloadUrls(isSsr = false): string[] {
+  function getRemoteEntryPreloadUrls(isSsr = false, manifests = false): string[] {
     const normalizedOptions = getFederationOptions();
     const isLoadedFirstClientBuild = isLoadedFirstClientBuildFor(
       normalizedOptions.shareStrategy,
@@ -504,9 +516,10 @@ const __mfCurrentScript = document.currentScript;
             federationOptions
           );
           return registration &&
-            (registration.type === 'module' || registration.type === 'esm') &&
             /^(?:https?:)?\//.test(registration.entry) &&
-            !/\.json(?:[?#]|$)/i.test(registration.entry)
+            (/\.json(?:[?#]|$)/i.test(registration.entry)
+              ? manifests
+              : !manifests && (registration.type === 'module' || registration.type === 'esm'))
             ? [registration.entry]
             : [];
         })
@@ -1005,7 +1018,15 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
             }).toString();
             return toViteEncodedId(`${DEV_HTML_PROXY_PREFIX}${query}`);
           });
-          return html === c ? injectEntryScript(c, stripBase(devEntryPath)) : html;
+          return injectHostInitPreloads(
+            html === c ? injectEntryScript(c, stripBase(devEntryPath)) : html,
+            {
+              hostInit: [],
+              remoteEntries: [],
+              remoteManifests: waitsForInit ? getRemoteEntryPreloadUrls(false, true) : [],
+            },
+            (fileName) => fileName
+          );
         },
       },
       resolveId(id) {
@@ -1239,6 +1260,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
             ? collectHostInitPreloads(
                 bundle,
                 getRemoteEntryPreloadUrls(isSsr),
+                getRemoteEntryPreloadUrls(isSsr, true),
                 // With entry injection the app is the bootstrap's dynamic import.
                 (chunk) =>
                   injectEntry() &&
@@ -1259,6 +1281,9 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
               {
                 hostInit: [...new Set([...previous.hostInit, ...preloads.hostInit])],
                 remoteEntries: [...new Set([...previous.remoteEntries, ...preloads.remoteEntries])],
+                remoteManifests: [
+                  ...new Set([...previous.remoteManifests, ...preloads.remoteManifests]),
+                ],
               },
               null,
               2
