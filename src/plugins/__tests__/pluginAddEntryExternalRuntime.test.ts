@@ -41,7 +41,7 @@ async function generateBootstrap(
           shareScope: 'default',
         },
       },
-    } as NormalizedModuleFederationOptions;
+    } as unknown as NormalizedModuleFederationOptions;
     ensureUsedRemote('remote', federationOptions);
     if (importsRemote) {
       addUsedRemote('remote', REMOTE_MODULE, federationOptions);

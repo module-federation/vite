@@ -11,10 +11,23 @@
  * Like ssrEntryLoader, ssrVmStrategy keeps module-level caches, so tests use
  * vi.resetModules() + dynamic import for a fresh instance.
  */
+import { build } from 'tsdown';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { findSharedKey } from '../../plugins/pluginProxySharedModule_preBuild';
 import { findVmSharedKey } from '../ssrVmStrategy';
 import type { NormalizedShared } from '../normalizeModuleFederationOptions';
+
+it('preserves the import ignore annotations on the bundled shared module URL', async () => {
+  const bundles = await build({ write: false, clean: false, dts: false, logLevel: 'silent' });
+  const chunk = bundles
+    .flatMap(({ chunks }) => chunks)
+    .filter((chunk) => chunk.type === 'chunk')
+    .find((chunk) => chunk.moduleIds.some((id) => id.endsWith('/ssrVmStrategy.ts')));
+
+  expect(chunk?.code).toMatch(
+    /return import\(\s*\/\* @vite-ignore \*\/\s*\/\* webpackIgnore: true \*\/\s*\w+\s*\)/
+  );
+});
 
 const hasVmModules = await (async () => {
   const vm = (await import('vm')) as { SourceTextModule?: unknown };

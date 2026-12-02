@@ -165,8 +165,9 @@ async function loadBareModule(specifier: string, options: VmStrategyOptions): Pr
 
   const resolvedPath = await resolveSharedPath(specifier, options.resolvedShared);
   if (resolvedPath) {
-    const url = EXTERNAL_URL_RE.test(resolvedPath) ? resolvedPath : `file://${resolvedPath}`;
-    return import(/* @vite-ignore */ url);
+    let url = resolvedPath;
+    if (!EXTERNAL_URL_RE.test(url)) url = `file://${url}`;
+    return import(/* @vite-ignore */ /* webpackIgnore: true */ url);
   }
 
   const namespace = await import(/* @vite-ignore */ specifier);
