@@ -1613,16 +1613,9 @@ async function tryVmStrategy(
 function hasCommonJsContainerMethods(value: unknown): value is { init: unknown; get: unknown } {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false;
 
-  // The runtime reads accessors itself so get can depend on init having run.
-  return (['init', 'get'] as const).every((method) => {
-    for (let current: object | null = value; current; current = Reflect.getPrototypeOf(current)) {
-      const descriptor = Object.getOwnPropertyDescriptor(current, method);
-      if (descriptor) {
-        return typeof descriptor.value === 'function' || typeof descriptor.get === 'function';
-      }
-    }
-    return false;
-  });
+  // `in` leaves accessors unread: the runtime reads them itself, so get can
+  // depend on init having run.
+  return 'init' in value && 'get' in value;
 }
 
 function unwrapCommonJsContainer(
@@ -1645,8 +1638,9 @@ async function loadSSRRemoteEntry(
 ): Promise<{ init: unknown; get: unknown } | null> {
   const { url, type, versionKey, entryGlobalName } = ssrEntry;
   const { resolvedShared } = options;
+  const isCommonJs = type === 'commonjs-module' || type === 'commonjs';
 
-  if (type === 'commonjs-module' || type === 'commonjs') {
+  if (isCommonJs) {
     // CJS: use createRequire so we get the same Node module-cache singleton
     // as react-dom/server (guarantees the React instance is shared).
     const { createRequire } = await _module();
@@ -1728,7 +1722,6 @@ async function loadSSRRemoteEntry(
 
     // `.mjs`/`.cjs` tell Node the module format up front. CommonJS entries
     // reach this path only when createRequire cannot load their http URL.
-    const isCommonJs = type === 'commonjs-module' || type === 'commonjs';
     const extension = isCommonJs ? '.cjs' : '.mjs';
 
     try {
