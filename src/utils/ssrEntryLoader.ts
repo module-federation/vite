@@ -382,7 +382,9 @@ interface ManifestMetaData {
   remoteEntry?: { name: string; path: string; type: string };
   buildInfo?: { buildVersion?: string };
   publicPath?: string;
+  ssrPublicPath?: string;
   getPublicPath?: string;
+  globalName?: string;
 }
 
 interface Manifest {
@@ -503,6 +505,7 @@ interface SsrEntryCandidate {
   url: string;
   type: string;
   versionKey: string;
+  entryGlobalName?: string;
 }
 
 export class SsrEntryHttpError extends Error {
@@ -601,15 +604,28 @@ function resolveEntryAssetUrl(entry: { name: string; path?: string }, manifestUr
 }
 
 function resolveSSREntryUrl(manifest: Manifest, manifestUrl: string): SsrEntryCandidate | null {
-  const entry = parseManifestEntry(manifest.metaData?.ssrRemoteEntry);
+  const { ssrRemoteEntry, ssrPublicPath, globalName } = manifest.metaData ?? {};
+  const entry = parseManifestEntry(ssrRemoteEntry);
   if (!entry) return null;
 
-  const base = manifestUrl.replace(/\/[^/]+$/, '/');
-  const url = new URL(simpleJoinRemoteEntry(entry.path, entry.name), base).href;
+  const entryPath = EXTERNAL_URL_RE.test(entry.name)
+    ? entry.name
+    : simpleJoinRemoteEntry(entry.path, entry.name);
+  let base = manifestUrl;
+  if (
+    typeof ssrPublicPath === 'string' &&
+    ssrPublicPath.trim() &&
+    !EXTERNAL_URL_RE.test(entryPath)
+  ) {
+    const directory = new URL(ssrPublicPath, manifestUrl);
+    if (!directory.pathname.endsWith('/')) directory.pathname += '/';
+    base = directory.href;
+  }
   return {
-    url,
+    url: new URL(entryPath, base).href,
     type: entry.type,
     versionKey: computeManifestVersionKey(manifest),
+    entryGlobalName: typeof globalName === 'string' && globalName ? globalName : undefined,
   };
 }
 
@@ -1594,12 +1610,40 @@ async function tryVmStrategy(
   })) as { init: unknown; get: unknown } | null;
 }
 
+function hasCommonJsContainerMethods(value: unknown): value is { init: unknown; get: unknown } {
+  if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false;
+
+  // The runtime reads accessors itself so get can depend on init having run.
+  return (['init', 'get'] as const).every((method) => {
+    for (let current: object | null = value; current; current = Reflect.getPrototypeOf(current)) {
+      const descriptor = Object.getOwnPropertyDescriptor(current, method);
+      if (descriptor) {
+        return typeof descriptor.value === 'function' || typeof descriptor.get === 'function';
+      }
+    }
+    return false;
+  });
+}
+
+function unwrapCommonJsContainer(
+  exported: unknown,
+  entryGlobalName: string | undefined
+): { init: unknown; get: unknown } {
+  const container = exported as { init: unknown; get: unknown };
+  if (!entryGlobalName || !container || !Object.hasOwn(container, entryGlobalName))
+    return container;
+  if (hasCommonJsContainerMethods(container)) return container;
+
+  const named = (exported as Record<string, unknown>)[entryGlobalName];
+  return hasCommonJsContainerMethods(named) ? named : container;
+}
+
 async function loadSSRRemoteEntry(
   ssrEntry: SsrEntryCandidate,
   options: ResolvedLoaderOptions,
   rootEntryUrl: string
 ): Promise<{ init: unknown; get: unknown } | null> {
-  const { url, type, versionKey } = ssrEntry;
+  const { url, type, versionKey, entryGlobalName } = ssrEntry;
   const { resolvedShared } = options;
 
   if (type === 'commonjs-module' || type === 'commonjs') {
@@ -1608,7 +1652,7 @@ async function loadSSRRemoteEntry(
     const { createRequire } = await _module();
     const req = createRequire(import.meta.url);
     try {
-      return req(url) as { init: unknown; get: unknown };
+      return unwrapCommonJsContainer(req(url), entryGlobalName);
     } catch {
       // URL may be http — createRequire only handles file paths.
       // Fall through to dynamic import for http CJS (rare case).
@@ -1698,14 +1742,11 @@ async function loadSSRRemoteEntry(
         extension,
         owner: rootEntryUrl,
       });
-      // Node's require returns the container (`module.exports`), not an ES
-      // namespace, and bypasses Vite's dev module runner, which evaluates
-      // every file as an ES module.
+      // Require returns module.exports, which may wrap the container by name,
+      // and bypasses Vite's dev module runner's ES module evaluation.
       if (isCommonJs) {
-        return (await _module()).createRequire(import.meta.url)(tmpFile) as {
-          init: unknown;
-          get: unknown;
-        };
+        const require = (await _module()).createRequire(import.meta.url);
+        return unwrapCommonJsContainer(require(tmpFile), entryGlobalName);
       }
       return await importTempModule(tmpFile, versionKey);
     } catch (error) {
@@ -1867,9 +1908,11 @@ export default function ssrEntryLoaderPlugin(options: SsrEntryLoaderOptions = {}
       // A direct `.ssr.js` entry (e.g. a manifest's `ssrRemoteEntry`) carries
       // its module format on remoteInfo, such as Rspack's `commonjs-module`.
       const mod = await loadSSRRemoteEntry(
-        ssrEntry.url === remoteInfo.entry && remoteInfo.type
-          ? { ...ssrEntry, type: remoteInfo.type }
-          : ssrEntry,
+        {
+          ...ssrEntry,
+          type: (ssrEntry.url === remoteInfo.entry && remoteInfo.type) || ssrEntry.type,
+          entryGlobalName: ssrEntry.entryGlobalName ?? remoteInfo.entryGlobalName,
+        },
         loadOptions,
         remoteInfo.entry
       );
