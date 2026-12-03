@@ -728,6 +728,34 @@ describe('pluginProxySharedModule_preBuild', () => {
     expect(code).toContain('@module-federation/runtime');
   });
 
+  it('fails the build when a share is first used after a parse timeout forced the map out (#1610)', async () => {
+    const options = normalizeModuleFederationOptions({ name: 'host', shared: { 'rxjs/': {} } });
+    const load = async (completion: unknown) => {
+      const plugin = getLocalSharedImportMapPlugin(
+        proxySharedModule({
+          shared: options.shared,
+          federationOptions: options,
+          getParsePromise: () => Promise.resolve(completion),
+        })
+      );
+      await callHook(plugin.load, {} as any, getResolvedLocalSharedImportMapId(options), {} as any);
+      return plugin;
+    };
+    const error = vi.fn();
+
+    // Late module without a share: the forced map is still complete.
+    callHook((await load({ complete: false, reason: 'idle-timeout' })).buildEnd, { error } as any);
+    expect(error).not.toHaveBeenCalled();
+
+    const complete = await load({ complete: true, reason: 'graph-complete' });
+    const forced = await load({ complete: false, reason: 'idle-timeout' });
+    getUsedShares(options).add('rxjs/operators');
+    callHook(complete.buildEnd, { error } as any);
+    expect(error).not.toHaveBeenCalled();
+    callHook(forced.buildEnd, { error } as any);
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('rxjs/operators'));
+  });
+
   it('emits tree-shaking providers into the owning federation output directory', async () => {
     hasTreeShakingSharedProviderMock.mockReturnValue(true);
     const optionsA = normalizeModuleFederationOptions({
