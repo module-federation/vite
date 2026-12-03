@@ -3570,4 +3570,47 @@ describe('pluginAddEntry HTML rewriting', () => {
 
     expect(bundle['index.html'].source).toContain('src="assets/hostInit-abc.js"');
   });
+
+  it('leaves HTML assets that are not build entries untouched (#1609)', () => {
+    const plugins = addEntry({
+      entryName: 'hostInit',
+      entryPath: '/virtual/hostInit.js',
+      inject: 'html',
+    });
+    const buildPlugin = plugins[1];
+    const html =
+      '<html><head><script type="module" src="./src/main.tsx"></script></head><body></body></html>';
+    const dialog =
+      '<html><head></head><body><script type="module" src="./dialog.js"></script></body></html>';
+    const bundle: any = {
+      'vendor/editor/dialog.html': { type: 'asset', source: dialog },
+      'index.html': { type: 'asset', source: html },
+    };
+
+    runConfigResolved(buildPlugin, {
+      root: '/repo/host',
+      base: '',
+      command: 'build',
+      build: { rollupOptions: {} },
+    } as unknown as ResolvedConfig);
+    runBuildStart(
+      buildPlugin,
+      { emitFile: () => 'host-init-ref' } as unknown as Rollup.PluginContext,
+      {} as Rollup.NormalizedInputOptions
+    );
+    runGenerateBundle(
+      buildPlugin,
+      {
+        getFileName: () => 'assets/hostInit-abc.js',
+        emitFile: () => 'bootstrap-ref',
+        getModuleInfo: (id: string) => (id === '/repo/host/index.html' ? { id } : null),
+      } as unknown as Rollup.PluginContext,
+      {} as Rollup.NormalizedOutputOptions,
+      bundle as unknown as Rollup.OutputBundle,
+      false
+    );
+
+    expect(bundle['vendor/editor/dialog.html'].source).toBe(dialog);
+    expect(bundle['index.html'].source).not.toBe(html);
+  });
 });

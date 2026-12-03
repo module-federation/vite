@@ -1308,7 +1308,12 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         const preloadsEntryHtml = inject === 'entry' && !!preloads;
         if (!injectHtml() && !preloadsEntryHtml) return;
         if (!emitFileId) return;
-        const htmlFileNames = Object.keys(bundle).filter((fileName) => fileName.endsWith('.html'));
+        // Only HTML entries are in the module graph. An HTML asset another
+        // plugin emits is not this app's page and keeps its own scripts (#1609).
+        const htmlFileNames = Object.keys(bundle).filter(
+          (fileName) =>
+            fileName.endsWith('.html') && this.getModuleInfo?.(resolveProjectId(fileName)) !== null
+        );
         if (htmlFileNames.length === 0) return;
         const file = this.getFileName(emitFileId);
         emittedFileName = file;
