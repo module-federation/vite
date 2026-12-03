@@ -596,6 +596,8 @@ export function proxySharedModule(options: {
   const getBuildImportAnalysis = (environment?: Environment) =>
     getImportAnalysis(environment ?? _config ?? options);
   let _command = 'serve';
+  // Shares the map held when a parse timeout forced it out early (#1610).
+  let sharesInForcedMap: Set<string> | undefined;
   let useDirectReactImport = false;
   let isProduction = false;
   let rootResolveConditions: string[] | undefined;
@@ -754,7 +756,11 @@ export function proxySharedModule(options: {
       },
       load(id) {
         if (id === getResolvedLocalSharedImportMapId(federationOptions)) {
-          return getParsePromise().then((_) => {
+          return getParsePromise().then((completion) => {
+            const reason = (completion as { reason?: string } | undefined)?.reason;
+            if (reason === 'timeout' || reason === 'idle-timeout') {
+              sharesInForcedMap = new Set(getUsedShares(federationOptions));
+            }
             // Export analysis is additive across the module graph. Materialize
             // and emit optimized providers only when the shared map itself is
             // finalized, immediately before Rollup discovers their imports.
@@ -772,6 +778,17 @@ export function proxySharedModule(options: {
             }
             return generateLocalSharedImportMap(federationOptions);
           });
+        }
+      },
+      buildEnd(error) {
+        const written = sharesInForcedMap;
+        sharesInForcedMap = undefined;
+        if (error || !written) return;
+        const missing = [...getUsedShares(federationOptions)].filter((pkg) => !written.has(pkg));
+        if (missing.length > 0) {
+          this.error(
+            `[Module Federation] the shared map was written before the module graph finished parsing and misses: ${missing.join(', ')}. Increase moduleParseIdleTimeout (or moduleParseTimeout).`
+          );
         }
       },
       closeBundle() {
