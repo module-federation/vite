@@ -2678,6 +2678,30 @@ describe('virtualRemoteEntry', () => {
     expect(code).toContain('const shouldRetrySharedInitError = false &&');
   });
 
+  it('retries only the local import map, not initializeSharing, in serve remoteEntry', async () => {
+    const mod = await import('../virtualRemoteEntry');
+
+    for (const shareScope of ['default', ['default', 'scope1']]) {
+      const code = mod.generateRemoteEntry(
+        {
+          internalName: '__mfe_internal__host',
+          name: 'host',
+          filename: 'remoteEntry.js',
+          remotes: {},
+          runtimePlugins: [],
+          shareScope,
+          shareStrategy: 'version-first',
+        } as any,
+        'virtual:exposes',
+        'serve'
+      );
+
+      // Retrying initializeSharing() re-fetched an offline remote's manifest 20 times.
+      expect(code.match(/(?<!function )retrySharedInit\(/g)).toHaveLength(1);
+      expect(code).toContain('localSharedImportMapPromise = retrySharedInit(() => import(');
+    }
+  });
+
   it('clears the cached shared init promise in a rethrowing catch handler so a later call retries', async () => {
     const mod = await import('../virtualRemoteEntry');
 
