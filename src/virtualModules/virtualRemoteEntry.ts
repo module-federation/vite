@@ -2076,7 +2076,8 @@ export function generateRemoteEntry(
       version,
       currentProvider,
       provider,
-      providerRegistered = true
+      providerRegistered = true,
+      onLoadError
     ) => {
       const providerFrom = provider.from;
       const pinned = __mfPinSharedProvider(
@@ -2091,6 +2092,7 @@ export function generateRemoteEntry(
         runtimeLoad = await __mfLoadRuntimeShare(pkg, shareConfig, pinned);
       } catch (error) {
         pinned.release(false);
+        if (onLoadError?.(error)) return undefined;
         throw error;
       }
       const factory = runtimeLoad?.factory;
@@ -2315,6 +2317,7 @@ export function generateRemoteEntry(
           !scopeRootProvider &&
           !__mfMatchesSharedProvider(liveProvider, provider)
         ) return;
+        const providerFrom = provider.from;
         const loadedShare = await __mfLoadPinnedRuntimeShare(
           pkg,
           usedShare.shareConfig,
@@ -2322,7 +2325,24 @@ export function generateRemoteEntry(
           version,
           liveProvider,
           provider,
-          providerEntry.registered && !selectedLocalProvider
+          providerEntry.registered && !selectedLocalProvider,
+          (error) => {
+            // A rejected external load can leave the already materialized local
+            // share usable. Do not mask strict-version or cache/factory failures.
+            if (
+              typeof providerFrom !== 'string' || !providerFrom || providerFrom === mfName ||
+              usedShare.shareConfig?.import === false || usedShare.shareConfig?.strictVersion ||
+              cachedShare === undefined || cachedShareOwner !== mfName ||
+              !Object.is(__mfReadSharedCache(__mfModuleCache.share, usedCacheDescriptor), cachedShare) ||
+              __mfReadSharedCacheOwner(__mfModuleCache.share, usedCacheDescriptor) !== mfName
+            ) return false;
+            console.warn(
+              '[Module Federation] Shared "' + pkg + '": provider from "' +
+                providerFrom + '" failed to load; keeping the local fallback.',
+              error
+            );
+            return true;
+          }
         );
         const actualProvider = loadedShare?.provider;
         const actualSelection = loadedShare?.selection;

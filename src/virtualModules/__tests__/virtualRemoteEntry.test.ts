@@ -6313,6 +6313,132 @@ describe('virtualRemoteEntry', () => {
     expect(get).toHaveBeenCalledTimes(2);
   });
 
+  it.each([
+    { scenario: 'local fallback remains cached', expected: 'warn' },
+    { scenario: 'no local fallback was cached', expected: 'error' },
+    { scenario: 'local fallback disappears during the load', expected: 'error' },
+    { scenario: 'local fallback is re-owned during the load', expected: 'error' },
+    { scenario: 'strict version enforcement', expected: 'error' },
+    { scenario: 'consume-only share', expected: 'error' },
+    { scenario: 'the loaded factory throws', expected: 'error' },
+    { scenario: 'writing the loaded share throws', expected: 'error' },
+    { scenario: 'the remote share loads normally', expected: 'none' },
+  ])('reports an external bridge result when $scenario', async ({ scenario, expected }) => {
+    const mod = await import('../virtualRemoteEntry');
+    const code = mod.generateRemoteEntry(
+      {
+        internalName: '__mfe_internal__host',
+        name: 'host',
+        filename: 'remoteEntry.js',
+        exposes: {},
+        remotes: {},
+        shared: {},
+        runtimePlugins: [],
+        shareScope: 'default',
+        shareStrategy: 'version-first',
+      } as any,
+      'virtual:exposes',
+      'serve'
+    );
+    const start = code.indexOf('const __mfBridgeExternalSharedProvider =');
+    const end = code.indexOf('for (const batch of __mfMaterializedShareBatches)', start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+
+    const issue = new Error(scenario);
+    const localModule = { marker: 'local' };
+    const externalModule = { marker: 'external' };
+    let cached = scenario === 'no local fallback was cached' ? undefined : localModule;
+    let owner = cached ? 'host' : undefined;
+    const cacheWrite = vi.fn((_cache, _descriptor, value: typeof localModule, from: string) => {
+      if (scenario === 'writing the loaded share throws') throw issue;
+      cached = value;
+      owner = from;
+    });
+    const external = {
+      from: 'remote',
+      get: vi.fn(async () => {
+        if (scenario === 'local fallback disappears during the load') cached = undefined;
+        if (scenario === 'local fallback is re-owned during the load') owner = 'other-host';
+        if (
+          scenario !== 'the loaded factory throws' &&
+          scenario !== 'writing the loaded share throws' &&
+          scenario !== 'the remote share loads normally'
+        )
+          throw issue;
+        return () => {
+          if (scenario === 'the loaded factory throws') throw issue;
+          return externalModule;
+        };
+      }),
+    };
+    const versionMap = { '2.0.0': external };
+    const local = {
+      from: 'host',
+      version: '2.0.0',
+      shareConfig: {
+        singleton: true,
+        requiredVersion: '2.0.0',
+        strictVersion: scenario === 'strict version enforcement',
+        import: scenario === 'consume-only share' ? false : undefined,
+      },
+    };
+    const loadPinnedShare = await getRuntimeBridgeLoader({
+      loadShare: createRuntimeShareLoader(versionMap) as (
+        pkg: string,
+        options: unknown
+      ) => Promise<unknown>,
+    });
+    const logger = { warn: vi.fn(), error: vi.fn() };
+    const bindings = {
+      console: logger,
+      shared: { 'demo-lib': versionMap },
+      federationInstances: [],
+      scopeRoot: {},
+      mfName: 'host',
+      bridgedProviders: new Set(),
+      bridgeSelections: new Map(),
+      __mfModuleCache: { share: {} },
+      __mfGetSharedCacheDescriptor: () => 'default:demo-lib',
+      __mfReadSharedCache: () => cached,
+      __mfReadSharedCacheOwner: () => owner,
+      __mfSelectExternalSharedProvider: () => external,
+      __mfFindSharedProviderEntry: () => ({ version: '2.0.0', registered: true }),
+      __mfMatchesSharedProvider: (a: RuntimeBridgeProvider, b: RuntimeBridgeProvider) =>
+        a?.from === b?.from,
+      __mfResolveExternalSharedProvider: () => ({ provider: external }),
+      __mfLoadPinnedRuntimeShare: loadPinnedShare,
+      __mfNormalizeRuntimeShare: (value: unknown) => value,
+      __mfWriteSharedCache: cacheWrite,
+    };
+    const bridge = new Function(
+      ...Object.keys(bindings),
+      `${code.slice(start, end)}; return __mfBridgeExternalSharedProvider;`
+    )(...Object.values(bindings));
+
+    await bridge('demo-lib', local, versionMap, {}, undefined);
+
+    expect(external.get).toHaveBeenCalledOnce();
+    expect(logger.warn).toHaveBeenCalledTimes(expected === 'warn' ? 1 : 0);
+    expect(logger.error).toHaveBeenCalledTimes(expected === 'error' ? 1 : 0);
+    if (expected === 'warn') {
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.stringContaining('Shared "demo-lib": provider from "remote"'),
+        issue
+      );
+      expect(cached).toBe(localModule);
+      expect(cacheWrite).not.toHaveBeenCalled();
+    }
+    if (expected === 'error') {
+      expect(logger.error).toHaveBeenCalledWith(
+        expect.stringContaining('Failed to bridge external shared module "demo-lib"'),
+        issue
+      );
+    }
+    if (scenario === 'writing the loaded share throws') expect(cacheWrite).toHaveBeenCalledOnce();
+    if (expected === 'none') expect(cached).toBe(externalModule);
+  });
+
   it('removes an absent pinned provider when the runtime returns false', async () => {
     const provider: RuntimeBridgeProvider = {
       from: 'plugin-host',
