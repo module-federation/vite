@@ -1,3 +1,4 @@
+import { parseAst } from 'vite';
 import type { OutputBundleItem } from './cssModuleHelpers';
 import { escapeRegExp } from './regexEscape';
 
@@ -59,6 +60,26 @@ function extractFunctionDeclaration(code: string, functionName: string): string 
   }
 }
 
+/** Whether `code` declares `name` at module scope; unparseable code counts as declaring it. */
+function declaresModuleScopeName(code: string, name: string): boolean {
+  try {
+    return parseAst(code).body.some((statement) => {
+      const node = ('declaration' in statement && statement.declaration) || statement;
+      if (node.type === 'VariableDeclaration') {
+        return node.declarations.some((d) =>
+          isIdentifierReferenced(name, code.slice(d.id.start, d.id.end))
+        );
+      }
+      return (
+        (node.type === 'FunctionDeclaration' || node.type === 'ClassDeclaration') &&
+        node.id?.name === name
+      );
+    });
+  } catch {
+    return true;
+  }
+}
+
 /**
  * Resolve the local alias for a non-inlineable proxy binding.
  * If Rollup's deconflict renamed the alias but didn't update references
@@ -83,7 +104,10 @@ export function resolveProxyAlias(
     }
   }
   const canUseProxyLocal =
-    !localUsedInCode && !claimedLocals.has(proxyLocal) && !claimedImportLocals.has(proxyLocal);
+    !localUsedInCode &&
+    !claimedLocals.has(proxyLocal) &&
+    !claimedImportLocals.has(proxyLocal) &&
+    !declaresModuleScopeName(codeWithoutImport, proxyLocal);
   const local = canUseProxyLocal ? proxyLocal : binding.local;
 
   return {
