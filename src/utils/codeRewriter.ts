@@ -1,5 +1,5 @@
 const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-const WORD_CHAR_RE = /[\w$]/;
+const IDENTIFIER_CHAR_RE = /[\w$]/;
 
 export interface SourceMapLike {
   version: 3;
@@ -116,7 +116,7 @@ function generateMappings(
     }
 
     const inReplacement = replacement !== undefined && offset >= replacement.generatedStart;
-    const isWordChar = !inReplacement && WORD_CHAR_RE.test(generated[offset]);
+    const isWordChar = !inReplacement && IDENTIFIER_CHAR_RE.test(generated[offset]);
     const isNewline = generated.charCodeAt(offset) === 10;
     // Bundlers resolve a column to the nearest segment without an offset, so each token needs one.
     const needsSegment =
