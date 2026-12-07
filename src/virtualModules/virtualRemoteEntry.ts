@@ -1672,6 +1672,7 @@ export function generateRemoteEntry(
   let __mfSettleInits = () => {};
   async function init(shared = {}, initScope = [], remoteEntryInitOptions = {}) {
     if (__mfInitsInFlight++ === 0) __mfInitsSettled = new Promise((resolve) => (__mfSettleInits = resolve));
+    const __mfDeferredBridgeDiagnostics = [];
     try {
     ${sharedCacheHelperCode}
     const getShareScope = (scopeName) => remoteEntryInitOptions.shareScopeMap?.[scopeName] ?? (${hasMultipleShareScopes} ? (shared?.[scopeName] || {}) : shared);
@@ -2077,7 +2078,8 @@ export function generateRemoteEntry(
       version,
       currentProvider,
       provider,
-      providerRegistered = true
+      providerRegistered = true,
+      onLoadError
     ) => {
       const providerFrom = provider.from;
       const pinned = __mfPinSharedProvider(
@@ -2092,6 +2094,7 @@ export function generateRemoteEntry(
         runtimeLoad = await __mfLoadRuntimeShare(pkg, shareConfig, pinned);
       } catch (error) {
         pinned.release(false);
+        if (onLoadError?.(error)) return undefined;
         throw error;
       }
       const factory = runtimeLoad?.factory;
@@ -2259,7 +2262,8 @@ export function generateRemoteEntry(
       usedShare,
       versionMap,
       passedVersionMap,
-      expectedSelection
+      expectedSelection,
+      deferLoadDiagnostic
     ) => {
       try {
         const usedCacheDescriptor = __mfGetSharedCacheDescriptor(pkg, usedShare.shareConfig?.singleton, usedShare.version, usedShare.scope);
@@ -2316,6 +2320,7 @@ export function generateRemoteEntry(
           !scopeRootProvider &&
           !__mfMatchesSharedProvider(liveProvider, provider)
         ) return;
+        const providerFrom = provider.from;
         const loadedShare = await __mfLoadPinnedRuntimeShare(
           pkg,
           usedShare.shareConfig,
@@ -2323,7 +2328,44 @@ export function generateRemoteEntry(
           version,
           liveProvider,
           provider,
-          providerEntry.registered && !selectedLocalProvider
+          providerEntry.registered && !selectedLocalProvider,
+          (error) => {
+            // A rejected external load can leave the already materialized local
+            // share usable. Do not mask strict-version or cache/factory failures.
+            if (usedShare.shareConfig?.import === false || usedShare.shareConfig?.strictVersion) return false;
+            if (cachedShare === undefined && deferLoadDiagnostic) {
+              // version-first can reject during implicit remote initialization,
+              // before the runtime resolves a provider or the local seed runs.
+              // Do not attribute that rejection to the initially pinned name.
+              deferLoadDiagnostic((seeded) => {
+                if (
+                  seeded &&
+                  __mfReadSharedCache(__mfModuleCache.share, usedCacheDescriptor) !== undefined &&
+                  __mfReadSharedCacheOwner(__mfModuleCache.share, usedCacheDescriptor) === mfName
+                ) {
+                  console.warn(
+                    '[Module Federation] Shared "' + pkg + '": runtime share load failed; using the local fallback.',
+                    error
+                  );
+                } else {
+                  console.error('[Module Federation] Failed to bridge external shared module "' + pkg + '"', error);
+                }
+              });
+              return true;
+            }
+            if (
+              typeof providerFrom !== 'string' || !providerFrom || providerFrom === mfName ||
+              cachedShare === undefined || cachedShareOwner !== mfName ||
+              !Object.is(__mfReadSharedCache(__mfModuleCache.share, usedCacheDescriptor), cachedShare) ||
+              __mfReadSharedCacheOwner(__mfModuleCache.share, usedCacheDescriptor) !== mfName
+            ) return false;
+            console.warn(
+              '[Module Federation] Shared "' + pkg + '": provider from "' +
+                providerFrom + '" failed to load; keeping the local fallback.',
+              error
+            );
+            return true;
+          }
         );
         const actualProvider = loadedShare?.provider;
         const actualSelection = loadedShare?.selection;
@@ -2399,7 +2441,11 @@ export function generateRemoteEntry(
           usedShare,
           ${hasMultipleShareScopes ? 'getShareVersions(pkg, usedShare)' : 'shared[pkg]'},
           initialShared[pkg],
-          undefined
+          undefined,
+          !__mfUsesWebpackShareScope && __mfVersionFirstDeferredSeeds.has(pkg) &&
+            __mfDeferredSeedKeys.includes(pkg)
+            ? (finish) => __mfDeferredBridgeDiagnostics.push({ pkg, finish })
+            : undefined
         );
       }));
     };
@@ -2563,6 +2609,9 @@ export function generateRemoteEntry(
       (pkg) => !__mfBlockedSeedKeys.has(__mfSeedIndex.get(pkg))
     ));
     await __mfSeedLocalShared(__mfReadyDeferredSeedKeys).catch(__mfRejectInit);
+    for (const { pkg, finish } of __mfDeferredBridgeDiagnostics.splice(0)) {
+      finish(__mfReadyDeferredSeedKeys.includes(pkg));
+    }
     ${
       command === 'build'
         ? `// A consume-only share reached only through import() is bridged when that import runs
@@ -2593,6 +2642,7 @@ export function generateRemoteEntry(
     initResolve(initRes)
     return initRes
     } finally {
+      for (const { finish } of __mfDeferredBridgeDiagnostics.splice(0)) finish(false);
       if (--__mfInitsInFlight === 0) __mfSettleInits();
     }
   }
