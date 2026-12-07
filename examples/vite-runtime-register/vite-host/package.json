@@ -9,7 +9,7 @@
     "preview": "vite build && vite preview"
   },
   "dependencies": {
-    "@module-federation/enhanced": "2.9.6",
+    "@module-federation/enhanced": "2.9.7",
     "react": "19.2.4",
     "react-dom": "19.2.4"
   },

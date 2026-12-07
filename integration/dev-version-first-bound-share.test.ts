@@ -89,7 +89,7 @@ export function boundProbe() {
     {
       dependencies: {
         '@probe/ui': '1.0.0',
-        '@module-federation/runtime': '2.9.3',
+        '@module-federation/runtime': '2.9.7',
       },
     }
   );
