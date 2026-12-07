@@ -6316,6 +6316,10 @@ describe('virtualRemoteEntry', () => {
   it.each([
     { scenario: 'local fallback remains cached', expected: 'warn' },
     { scenario: 'no local fallback was cached', expected: 'error' },
+    { scenario: 'deferred local fallback seeded after rejection', expected: 'warn' },
+    { scenario: 'deferred fallback is still missing', expected: 'error' },
+    { scenario: 'deferred fallback has a foreign owner', expected: 'error' },
+    { scenario: 'deferred seeding failed', expected: 'error' },
     { scenario: 'local fallback disappears during the load', expected: 'error' },
     { scenario: 'local fallback is re-owned during the load', expected: 'error' },
     { scenario: 'strict version enforcement', expected: 'error' },
@@ -6348,7 +6352,8 @@ describe('virtualRemoteEntry', () => {
     const issue = new Error(scenario);
     const localModule = { marker: 'local' };
     const externalModule = { marker: 'external' };
-    let cached = scenario === 'no local fallback was cached' ? undefined : localModule;
+    const deferred = scenario.startsWith('deferred ');
+    let cached = deferred || scenario === 'no local fallback was cached' ? undefined : localModule;
     let owner = cached ? 'host' : undefined;
     const cacheWrite = vi.fn((_cache, _descriptor, value: typeof localModule, from: string) => {
       if (scenario === 'writing the loaded share throws') throw issue;
@@ -6416,14 +6421,34 @@ describe('virtualRemoteEntry', () => {
       `${code.slice(start, end)}; return __mfBridgeExternalSharedProvider;`
     )(...Object.values(bindings));
 
-    await bridge('demo-lib', local, versionMap, {}, undefined);
+    const diagnostics: Array<(seeded: boolean) => void> = [];
+    await bridge(
+      'demo-lib',
+      local,
+      versionMap,
+      {},
+      undefined,
+      deferred ? (finish: (seeded: boolean) => void) => diagnostics.push(finish) : undefined
+    );
+    if (deferred) {
+      expect(logger.warn).not.toHaveBeenCalled();
+      expect(logger.error).not.toHaveBeenCalled();
+      expect(diagnostics).toHaveLength(1);
+      if (scenario !== 'deferred fallback is still missing') cached = localModule;
+      owner = scenario === 'deferred fallback has a foreign owner' ? 'other-host' : 'host';
+      diagnostics[0](scenario !== 'deferred seeding failed');
+    }
 
     expect(external.get).toHaveBeenCalledOnce();
     expect(logger.warn).toHaveBeenCalledTimes(expected === 'warn' ? 1 : 0);
     expect(logger.error).toHaveBeenCalledTimes(expected === 'error' ? 1 : 0);
     if (expected === 'warn') {
       expect(logger.warn).toHaveBeenCalledWith(
-        expect.stringContaining('Shared "demo-lib": provider from "remote"'),
+        expect.stringContaining(
+          deferred
+            ? 'Shared "demo-lib": runtime share load failed; using the local fallback.'
+            : 'Shared "demo-lib": provider from "remote"'
+        ),
         issue
       );
       expect(cached).toBe(localModule);
