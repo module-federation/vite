@@ -1,6 +1,6 @@
 import { type Plugin, version as viteVersion } from 'vite';
 import { findModuleImportSources } from '../utils/htmlEntryUtils';
-import { mapCodeToCodeWithSourcemap } from '../utils/mapCodeToCodeWithSourcemap';
+import { insertWithSourcemap } from '../utils/mapCodeToCodeWithSourcemap';
 import {
   hasRemotes,
   type NormalizedModuleFederationOptions,
@@ -122,7 +122,7 @@ export default function pluginSsrRuntimeInit(options: NormalizedModuleFederation
           return;
         const injection = `import ${toSafeJsLiteral(getHostAutoInitPath(options))};\n`;
         if (code.includes(injection.trim())) return;
-        return mapCodeToCodeWithSourcemap(injection + code);
+        return insertWithSourcemap(code, 0, injection, id);
       },
     },
   ];

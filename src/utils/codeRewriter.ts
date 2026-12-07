@@ -1,4 +1,5 @@
 const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+const IDENTIFIER_CHAR_RE = /[\w$]/;
 
 export interface SourceMapLike {
   version: 3;
@@ -44,7 +45,7 @@ export class CodeRewriter {
       sources: [source],
       sourcesContent: [this.original],
       names: [],
-      mappings: generateLineMappings(code, this.original, replacements),
+      mappings: generateMappings(code, this.original, replacements),
     };
   }
 
@@ -59,7 +60,7 @@ export function createSourceMap(code: string, source = ''): SourceMapLike {
     sources: [source],
     sourcesContent: [code],
     names: [],
-    mappings: generateLineMappings(code, code, []),
+    mappings: generateMappings(code, code, []),
   };
 }
 
@@ -90,50 +91,70 @@ function applyReplacements(original: string, replacements: Replacement[]) {
   return { code, replacements: applied };
 }
 
-function generateLineMappings(
+function generateMappings(
   generated: string,
   original: string,
   replacements: AppliedReplacement[]
 ): string {
-  const generatedLineStarts = getLineStarts(generated);
   const originalLineStarts = getLineStarts(original);
+  let mappings = '';
+  let generatedColumn = 0;
+  let previousGeneratedColumn = 0;
   let previousOriginalLine = 0;
   let previousOriginalColumn = 0;
-  let mappings = '';
-
-  generatedLineStarts.forEach((generatedOffset, lineIndex) => {
-    if (lineIndex > 0) mappings += ';';
-
-    const originalOffset = generatedOffsetToOriginalOffset(generatedOffset, replacements);
-    const originalLine = findLine(originalLineStarts, originalOffset);
-    const originalColumn = originalOffset - originalLineStarts[originalLine];
-
-    mappings += encodeSegment([
-      0,
-      0,
-      originalLine - previousOriginalLine,
-      originalColumn - previousOriginalColumn,
-    ]);
-    previousOriginalLine = originalLine;
-    previousOriginalColumn = originalColumn;
-  });
-
-  return mappings;
-}
-
-function generatedOffsetToOriginalOffset(
-  offset: number,
-  replacements: AppliedReplacement[]
-): number {
+  let replacementIndex = 0;
   let delta = 0;
+  let previousWasWordChar = false;
 
-  for (const replacement of replacements) {
-    if (offset < replacement.generatedStart) break;
-    if (offset < replacement.generatedEnd) return replacement.start;
-    delta += replacement.content.length - (replacement.end - replacement.start);
+  for (let offset = 0; offset < generated.length; offset++) {
+    let replacement = replacements[replacementIndex];
+
+    while (replacement && offset >= replacement.generatedEnd) {
+      delta += replacement.content.length - (replacement.end - replacement.start);
+      previousWasWordChar = false;
+      replacement = replacements[++replacementIndex];
+    }
+
+    const inReplacement = replacement !== undefined && offset >= replacement.generatedStart;
+    const isWordChar = !inReplacement && IDENTIFIER_CHAR_RE.test(generated[offset]);
+    const isNewline = generated.charCodeAt(offset) === 10;
+    // Bundlers resolve a column to the nearest segment without an offset, so each token needs one.
+    const needsSegment =
+      !isNewline &&
+      (generatedColumn === 0 ||
+        (inReplacement
+          ? offset === replacement.generatedStart
+          : !(isWordChar && previousWasWordChar)));
+
+    if (needsSegment) {
+      const originalOffset = inReplacement ? replacement.start : offset - delta;
+      const originalLine = findLine(originalLineStarts, originalOffset);
+      const originalColumn = originalOffset - originalLineStarts[originalLine];
+
+      if (generatedColumn > 0) mappings += ',';
+      mappings += encodeSegment([
+        generatedColumn - previousGeneratedColumn,
+        0,
+        originalLine - previousOriginalLine,
+        originalColumn - previousOriginalColumn,
+      ]);
+      previousGeneratedColumn = generatedColumn;
+      previousOriginalLine = originalLine;
+      previousOriginalColumn = originalColumn;
+    }
+
+    previousWasWordChar = isWordChar;
+
+    if (isNewline) {
+      mappings += ';';
+      generatedColumn = 0;
+      previousGeneratedColumn = 0;
+    } else {
+      generatedColumn++;
+    }
   }
 
-  return offset - delta;
+  return mappings;
 }
 
 function getLineStarts(code: string): number[] {

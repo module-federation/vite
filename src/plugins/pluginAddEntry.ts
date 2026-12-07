@@ -10,7 +10,10 @@ import {
 } from '../utils/buildPaths';
 import { findRemoteEntryFile } from '../utils/bundleHelpers';
 import { isCSSFile } from '../utils/cssModuleHelpers';
-import { mapCodeToCodeWithSourcemap } from '../utils/mapCodeToCodeWithSourcemap';
+import {
+  insertWithSourcemap,
+  mapCodeToCodeWithSourcemap,
+} from '../utils/mapCodeToCodeWithSourcemap';
 import {
   getPluginEnvironmentName,
   isClientEnvironment,
@@ -1520,7 +1523,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
             return;
           }
           clientInjected = true;
-          return mapCodeToCodeWithSourcemap(injection + code);
+          return insertWithSourcemap(code, 0, injection, id);
         }
 
         const isNuxtMountEntry =
@@ -1533,12 +1536,8 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         if (isNuxtMountEntry) {
           clientInjected = true;
           const injection = `await import(${JSON.stringify(getEntryPath())}).then(({ initHost }) => initHost());\n      `;
-          return mapCodeToCodeWithSourcemap(
-            code.replace(
-              'vueApp.mount(vueAppRootContainer);',
-              `${injection}vueApp.mount(vueAppRootContainer);`
-            )
-          );
+          const mountIndex = code.indexOf('vueApp.mount(vueAppRootContainer);');
+          return insertWithSourcemap(code, mountIndex, injection, id);
         }
 
         // SSR hosts without index.html (Nitro, TanStack Start) and
@@ -1622,7 +1621,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           // "Module Federation runtime is not initialized" on first paint.
           if (!waitsForInit) {
             const injection = `import ${JSON.stringify(getEntryPath())};\n`;
-            return mapCodeToCodeWithSourcemap(injection + code);
+            return insertWithSourcemap(code, 0, injection, id);
           }
           let entrySrc = id.includes('?')
             ? `${id}&${ENTRY_BOOTSTRAP_QUERY.slice(1)}`
