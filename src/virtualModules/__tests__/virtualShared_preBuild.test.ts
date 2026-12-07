@@ -3933,6 +3933,10 @@ describe('writeLoadShareModule', () => {
 
     expect(generatedCode).not.toContain('import "mock-import-id";');
     expect(generatedCode).not.toContain('import("workspace-shared-lib")');
+    // React Router's build compiles this wrapper, so the fallback must not depend on DEV (#1621).
+    expect(generatedCode).toContain(
+      "if (import.meta.env.SSR || typeof __mfLocalShare !== 'undefined') {"
+    );
   });
 
   it('uses sync local fallback in build mode for SSR and lazy init on client', () => {

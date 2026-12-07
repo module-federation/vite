@@ -1907,9 +1907,9 @@ function generateLazyWorkspaceSingletonExports(
   // React identity (#1335), so it keeps skipping the SSR branch.
   const synchronousFallbackConditions = [
     ...(ssrLocalFallback ? ['import.meta.env.SSR'] : []),
-    ...(serveLocalFallback
-      ? ["(import.meta.env.DEV && typeof __mfLocalShare !== 'undefined')"]
-      : []),
+    // No DEV guard: React Router's build compiles this serve-shaped wrapper (its child
+    // dev server re-registers the module), and its route modules evaluate before host init (#1621).
+    ...(serveLocalFallback ? ["typeof __mfLocalShare !== 'undefined'"] : []),
   ];
   const trackPendingLoad = `__mfTrackPendingShareLoad(${deferredEntryFallback ? deferredEntryLoad : deferredInitLoad});`;
   const resolveMissingShare =
