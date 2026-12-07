@@ -1552,28 +1552,29 @@ export function generateRemoteEntry(
       ];
     }
   });
+  // Not wrapped in retrySharedInit: initializeSharing() imports nothing from this
+  // container's dev server. It registers shares and, under version-first, loads
+  // every remote, so the retry could only repeat a remote's failure, e.g. fetch an
+  // offline remote's manifest 20 times and hold the host's error fallback back by
+  // ~5 s. Build and SSR don't retry it either.
   const initializeSharingCode = hasMultipleShareScopes
     ? `for (const shareScopeName of shareScopeNamesToInitialize) {
       try {
-        await retrySharedInit(async () => {
-          await Promise.all(await initRes.initializeSharing(shareScopeName, {
-            strategy: '${options.shareStrategy}',
-            from: "build",
-            initScope
-          }));
-        });
+        await Promise.all(await initRes.initializeSharing(shareScopeName, {
+          strategy: '${options.shareStrategy}',
+          from: "build",
+          initScope
+        }));
       } catch (e) {
         console.error('[Module Federation]', e)
       }
     }`
     : `try {
-      await retrySharedInit(async () => {
-        await Promise.all(await initRes.initializeSharing('${options.shareScope}', {
-          strategy: '${options.shareStrategy}',
-          from: "build",
-          initScope
-        }));
-      });
+      await Promise.all(await initRes.initializeSharing('${options.shareScope}', {
+        strategy: '${options.shareStrategy}',
+        from: "build",
+        initScope
+      }));
     } catch (e) {
       console.error('[Module Federation]', e)
     }`;
