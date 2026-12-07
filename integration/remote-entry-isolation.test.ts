@@ -38,9 +38,7 @@ describe('remote entry isolation', () => {
     expect(localSharedImportMap).toBeDefined();
     // The exposes map lives inside the remote entry, not in a chunk of its own.
     expect(findChunk(output, 'virtualExposes')).toBeUndefined();
-    expect(
-      remoteEntryImpl!.moduleIds.some((id) => id.includes('virtual:mf-exposes:'))
-    ).toBe(true);
+    expect(remoteEntryImpl!.moduleIds.some((id) => id.includes('virtual:mf-exposes:'))).toBe(true);
 
     const chunkNames = getChunkNames(output);
     expect(chunkNames.some((name) => name.includes('__loadShare__'))).toBe(true);
@@ -48,9 +46,11 @@ describe('remote entry isolation', () => {
 
     expect(allCode).toContain('localSharedImportMap');
     expect(remoteEntry!.code).not.toContain('__vite__mapDeps');
-    expect(remoteEntry!.code).not.toMatch(/import\{_ as \w+\}from["']\.\/assets\/.*TreeLoader/);
-    expect(remoteEntry!.code).not.toMatch(/import["']\.\/assets\/.*__loadShare__/);
-    expect(remoteEntry!.code).not.toMatch(/import["']\.\/assets\/.*localSharedImportMap/);
+    expect(remoteEntry!.code).not.toMatch(
+      /import\s*\{\s*_ as \w+\s*\}\s*from\s*["']\.\/assets\/.*TreeLoader/
+    );
+    expect(remoteEntry!.code).not.toMatch(/import\s*["']\.\/assets\/.*__loadShare__/);
+    expect(remoteEntry!.code).not.toMatch(/import\s*["']\.\/assets\/.*localSharedImportMap/);
     expect(remoteEntryImpl!.code).toMatch(/(?:const|var) mfName\s*=\s*["']scheduler["']/);
     expect(remoteEntryImpl!.code).toMatch(/name:\s*mfName/);
     expect(allCode).toContain('__mfe_internal__scheduler');
@@ -58,7 +58,7 @@ describe('remote entry isolation', () => {
 
     expect(localSharedImportMap!.code).not.toContain('__vite__mapDeps');
     expect(localSharedImportMap!.code).not.toContain('remoteEntry.js');
-    expect(localSharedImportMap!.code).not.toMatch(/import["']\.\/.*__loadShare__/);
+    expect(localSharedImportMap!.code).not.toMatch(/import\s*["']\.\/.*__loadShare__/);
 
     expect(hostInit!.code).not.toContain('__loadShare__');
     expect(hostInit!.code).not.toContain('__vite__mapDeps');

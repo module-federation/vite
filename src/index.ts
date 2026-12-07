@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync, writeFileSync } from 'fs';
+import { existsSync, readFileSync, statSync } from 'fs';
 import { createRequire } from 'module';
 import * as path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'url';
@@ -45,10 +45,6 @@ import {
 } from './utils/bundleHelpers';
 import { normalizePathForImport } from './utils/buildPaths';
 import { inlineDeferredPrebuildNamespaceHelper } from './utils/deferredPrebuildHelper';
-import {
-  isFederationControlChunk,
-  sanitizeFederationControlChunk,
-} from './utils/controlChunkSanitizer';
 import { pluginHostProvidesAllSharedHost } from './plugins/pluginHostProvidesAllSharedHost';
 import { pluginHostProvidesAllSharedRemote } from './plugins/pluginHostProvidesAllSharedRemote';
 import { getIgnoredOptionWarning } from './utils/hostProvidesAllShared';
@@ -297,7 +293,6 @@ type BundleChunkLike = {
 type BundleAssetLike = { type: 'asset'; fileName: string };
 type BundleLike = Record<string, BundleChunkLike | BundleAssetLike>;
 type NormalizedOutputOptionsLike = { dir?: string };
-type RenderedChunkLike = { fileName: string };
 
 function isOutputChunk(chunk: BundleLike[string]): chunk is BundleChunkLike {
   return chunk.type === 'chunk';
@@ -2142,13 +2137,6 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
           );
         }
 
-        for (const [fileName, chunk] of Object.entries(bundle)) {
-          if (!isOutputChunk(chunk)) continue;
-          if (!isFederationControlChunk(fileName, filename)) continue;
-
-          chunk.code = sanitizeFederationControlChunk(chunk.code, fileName, filename);
-        }
-
         // Break transitive proxy deadlock.
         //
         // Rollup's CJS plugin creates commonjs-proxy wrapper chunks for
@@ -2183,35 +2171,6 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
               chunk.code = code;
             }
           }
-        }
-      },
-    },
-    {
-      name: 'module-federation-strip-empty-preload-helper',
-      enforce: 'post' as const,
-      apply: 'build' as const,
-      renderChunk(code: string, chunk: RenderedChunkLike) {
-        if (!isFederationControlChunk(chunk.fileName, filename)) return;
-
-        const nextCode = sanitizeFederationControlChunk(code, chunk.fileName, filename);
-
-        return nextCode === code ? null : { code: nextCode, map: null };
-      },
-      writeBundle(outputOptions: NormalizedOutputOptionsLike, bundle: BundleLike) {
-        if (!outputOptions.dir) return;
-
-        for (const chunk of Object.values(bundle)) {
-          if (!isOutputChunk(chunk)) continue;
-          if (!isFederationControlChunk(chunk.fileName, filename)) continue;
-
-          const outputPath = path.join(outputOptions.dir, chunk.fileName);
-          const nextCode = sanitizeFederationControlChunk(
-            readFileSync(outputPath, 'utf-8'),
-            chunk.fileName,
-            filename
-          );
-
-          writeFileSync(outputPath, nextCode);
         }
       },
     },

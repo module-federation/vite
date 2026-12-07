@@ -1,6 +1,8 @@
+import { mkdtempSync, readFileSync, rmSync } from 'fs';
 import { SourceMap, type SourceMapPayload } from 'node:module';
-import { resolve } from 'path';
-import { describe, expect, it } from 'vitest';
+import { tmpdir } from 'os';
+import { join, resolve } from 'path';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { buildFixture, FIXTURES } from './helpers/build';
 import { findChunk } from './helpers/matchers';
 
@@ -43,6 +45,29 @@ describe('source maps', () => {
       remoteEntry.code,
       remoteEntry.map as SourceMapPayload,
       /\b(?:exposeLoadPromises|loadExposedModule)\b/g
+    );
+  });
+
+  it('maps the written, minified remote entry with a relative base back to its source', async () => {
+    const outDir = mkdtempSync(join(tmpdir(), 'mf-sourcemap-'));
+    onTestFinished(() => rmSync(outDir, { recursive: true, force: true }));
+    await buildFixture({
+      fixture: 'shared-remote',
+      mfOptions: {
+        exposes: { './shared': resolve(FIXTURES, 'shared-remote', 'exposed-module.js') },
+        shared: { 'mock-shared-dep': {} },
+      },
+      viteConfig: {
+        base: './',
+        build: { sourcemap: true, minify: true, write: true, outDir, emptyOutDir: true },
+      },
+    });
+    const file = join(outDir, 'remoteEntry.js');
+
+    expectNamesToMapBack(
+      readFileSync(file, 'utf8'),
+      JSON.parse(readFileSync(`${file}.map`, 'utf8')),
+      /__mf_remote_dependency_pending/g
     );
   });
 });
