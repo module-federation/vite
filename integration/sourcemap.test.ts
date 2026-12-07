@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { buildFixture, FIXTURES } from './helpers/build';
 import { findChunk } from './helpers/matchers';
 
-describe('remote entry source map', () => {
+describe('source maps', () => {
   it('maps remote entry identifiers back to their original columns', async () => {
     const output = await buildFixture({
       mfOptions: {

@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { SourceMap, type SourceMapPayload } from 'module';
 import os from 'os';
 import path from 'path';
 import { escapeRegExp } from '../../utils/regexEscape';
@@ -684,6 +685,38 @@ describe('pluginAddEntry', () => {
         }
       }
     }
+  });
+
+  it('maps the dev entry with the remote entry import back to its original lines', async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-sourcemap-'));
+    fs.writeFileSync(
+      path.join(tempDir, 'index.html'),
+      '<!doctype html><html><body><script type="module" src="/src/main.tsx"></script></body></html>'
+    );
+    const plugin = addEntry({ entryName: 'remoteEntry', entryPath: 'virtual:mf-remoteEntry' })[1];
+    runConfig(
+      plugin,
+      {} as ConfigPluginContext,
+      { build: { rollupOptions: {} } },
+      { command: 'serve', mode: 'development' }
+    );
+    runConfigResolved(plugin, {
+      root: tempDir,
+      base: '/',
+      command: 'serve',
+      build: { rollupOptions: {} },
+    } as unknown as ResolvedConfig);
+    const code = 'const app = true;\nexport { app };';
+
+    const result = (await runTransform(plugin, code, '/src/main.tsx')) as {
+      code: string;
+      map: SourceMapPayload;
+    };
+    const exportLine = result.code.split('\n').indexOf('export { app };');
+
+    expect(
+      new SourceMap({ ...result.map, file: '', sourceRoot: '' }).findEntry(exportLine, 0)
+    ).toMatchObject({ originalLine: 1, originalColumn: 0 });
   });
 
   it('does not wrap React Router route modules exposed as client inputs', async () => {

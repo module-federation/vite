@@ -10,7 +10,7 @@ import {
 } from '../utils/buildPaths';
 import { findRemoteEntryFile } from '../utils/bundleHelpers';
 import { isCSSFile } from '../utils/cssModuleHelpers';
-import { mapCodeToCodeWithSourcemap } from '../utils/mapCodeToCodeWithSourcemap';
+import { overwriteWithSourcemap } from '../utils/mapCodeToCodeWithSourcemap';
 import {
   getPluginEnvironmentName,
   isClientEnvironment,
@@ -1501,11 +1501,15 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         ) {
           const namespaceReactImport = `import * as React from 'react';`;
           if (code.includes(namespaceReactImport)) return;
-          const rewritten = code.replace(
-            /import\s+React\s+from\s+['"]react['"];?/,
-            namespaceReactImport
+          const defaultReactImport = /import\s+React\s+from\s+['"]react['"];?/.exec(code);
+          if (!defaultReactImport) return;
+          return overwriteWithSourcemap(
+            code,
+            defaultReactImport.index,
+            defaultReactImport.index + defaultReactImport[0].length,
+            namespaceReactImport,
+            id
           );
-          return rewritten === code ? undefined : mapCodeToCodeWithSourcemap(rewritten);
         }
 
         if (
@@ -1520,7 +1524,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
             return;
           }
           clientInjected = true;
-          return mapCodeToCodeWithSourcemap(injection + code);
+          return overwriteWithSourcemap(code, 0, 0, injection, id);
         }
 
         const isNuxtMountEntry =
@@ -1533,12 +1537,8 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         if (isNuxtMountEntry) {
           clientInjected = true;
           const injection = `await import(${JSON.stringify(getEntryPath())}).then(({ initHost }) => initHost());\n      `;
-          return mapCodeToCodeWithSourcemap(
-            code.replace(
-              'vueApp.mount(vueAppRootContainer);',
-              `${injection}vueApp.mount(vueAppRootContainer);`
-            )
-          );
+          const mountIndex = code.indexOf('vueApp.mount(vueAppRootContainer);');
+          return overwriteWithSourcemap(code, mountIndex, mountIndex, injection, id);
         }
 
         // SSR hosts without index.html (Nitro, TanStack Start) and
@@ -1622,7 +1622,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           // "Module Federation runtime is not initialized" on first paint.
           if (!waitsForInit) {
             const injection = `import ${JSON.stringify(getEntryPath())};\n`;
-            return mapCodeToCodeWithSourcemap(injection + code);
+            return overwriteWithSourcemap(code, 0, 0, injection, id);
           }
           let entrySrc = id.includes('?')
             ? `${id}&${ENTRY_BOOTSTRAP_QUERY.slice(1)}`
@@ -1640,7 +1640,8 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
               (this as { environment?: { config?: { isBundled?: boolean } } }).environment?.config
                 ?.isBundled === true,
           });
-          return mapCodeToCodeWithSourcemap(bootstrap);
+          // Generated code replaces the entry, so no position maps back to the entry source.
+          return { code: bootstrap, map: { mappings: '' } };
         }
       },
     },
