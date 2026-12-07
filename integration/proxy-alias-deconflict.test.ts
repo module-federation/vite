@@ -110,6 +110,14 @@ describe('resolveProxyAlias', () => {
     expect(result.local).toBe('originalName');
   });
 
+  it('keeps b.local when the chunk declares proxyLocal at module scope (#1625)', () => {
+    const fullImport = 'import{_ as a}from"./react-proxy.js";';
+    const code = fullImport + 'const Id=1024,t_=Id*Id;';
+    expect(resolveProxyAlias({ imported: '_', local: 'a' }, 't_', code, fullImport).local).toBe(
+      'a'
+    );
+  });
+
   it('preserves imported field unchanged', () => {
     const fullImport = `import{myExport as renamed}from"./proxy.js"`;
     const code = `${fullImport};console.log(original);`;
