@@ -117,7 +117,7 @@ export function pluginLazyConsumeOnlyShares(options: NormalizedModuleFederationO
     configResolved(config) {
       viteConfig = config as typeof viteConfig;
     },
-    renderChunk(code, chunk, _outputOptions, meta) {
+    renderChunk(code, chunk, outputOptions, meta) {
       const renderedChunk = chunk as unknown as OutputChunkWithViteMetadata;
       const chunks = (meta as { chunks?: RenderedChunks } | undefined)?.chunks;
       if (!chunks || !isRemoteContainer(options)) return null;
@@ -206,7 +206,10 @@ function ${helperName}(names) {
 `
         );
       }
-      return { code: rewriter.toString(), map: rewriter.generateMap(renderedChunk.fileName) };
+      return {
+        code: rewriter.toString(),
+        map: outputOptions.sourcemap ? rewriter.generateMap(renderedChunk.fileName) : null,
+      };
     },
   };
 }

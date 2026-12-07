@@ -101,7 +101,8 @@ function renderChunk(
   chunks: Record<string, ReturnType<typeof chunk>>,
   fileName: string,
   code: string,
-  context: Record<string, unknown> = {}
+  context: Record<string, unknown> = {},
+  outputOptions: { sourcemap: boolean } = { sourcemap: true }
 ) {
   const plugin = pluginLazyConsumeOnlyShares(options);
   (plugin.configResolved as (config: unknown) => void).call(plugin, { root: '/root' });
@@ -112,7 +113,7 @@ function renderChunk(
     outputOptions: unknown,
     meta: unknown
   ) => { code: string; map: { mappings: string; sources: string[] } } | null;
-  return hook.call(context, code, chunks[fileName], {}, { chunks });
+  return hook.call(context, code, chunks[fileName], outputOptions, { chunks });
 }
 
 describe('pluginLazyConsumeOnlyShares', () => {
@@ -132,6 +133,18 @@ describe('pluginLazyConsumeOnlyShares', () => {
     expect(result?.code).toContain('state.loadLazyShares(names)');
     expect(result?.map.sources).toEqual(['assets/App-!~{002}~.js']);
     expect(result?.map.mappings).not.toBe('');
+  });
+
+  it('wraps the dynamic import without a source map when sourcemaps are off', () => {
+    const chunks = createChunks();
+    const code = `const GridPanel = lazy(() => __vitePreload(() => import("./GridPanel-!~{003}~.js"), __VITE_PRELOAD__));\n`;
+
+    const result = renderChunk(chunks, 'assets/App-!~{002}~.js', code, {}, { sourcemap: false });
+
+    expect(result?.code).toContain(
+      '__mfLoadLazyShares_remote(["lodash-es"]).then(() => import("./GridPanel-!~{003}~.js"))'
+    );
+    expect(result?.map).toBeNull();
   });
 
   it('publishes the lazy share list into the local shared import map', () => {
