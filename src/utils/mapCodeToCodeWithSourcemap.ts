@@ -13,15 +13,9 @@ export async function mapCodeToCodeWithSourcemap(code?: string | Promise<string>
   };
 }
 
-export function overwriteWithSourcemap(
-  code: string,
-  start: number,
-  end: number,
-  content: string,
-  id: string
-) {
+export function insertWithSourcemap(code: string, offset: number, text: string, id: string) {
   const rewriter = new CodeRewriter(code);
-  rewriter.overwrite(start, end, content);
+  rewriter.overwrite(offset, offset, text);
 
   return { code: rewriter.toString(), map: rewriter.generateMap(id) };
 }
