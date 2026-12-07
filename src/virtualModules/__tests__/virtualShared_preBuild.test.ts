@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs';
-import { spawnSync } from 'node:child_process';
 import { createRequire } from 'module';
+import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'url';
 import { parseAst } from 'vite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,6 +10,7 @@ import {
   normalizeModuleFederationOptions,
   ShareItem,
 } from '../../utils/normalizeModuleFederationOptions';
+import { findPackageFrom, getInstalledPackageJson } from '../../utils/packageUtils';
 import { getSharedExportConditions } from '../../utils/sharedExportConditions';
 import { setTreeShakingBuildMode } from '../../utils/treeShaking';
 import {
@@ -32,7 +33,6 @@ import {
   writeLoadShareModule,
   writePreBuildLibPath,
 } from '../virtualShared_preBuild';
-import { findPackageFrom, getInstalledPackageJson } from '../../utils/packageUtils';
 
 const { writeSyncSpy, mfWarnSpy } = vi.hoisted(() => ({
   writeSyncSpy: vi.fn(),
@@ -380,16 +380,16 @@ vi.mock('../../utils/packageUtils', async (importOriginal) => ({
         packageJson: {
           name: 'runtime-consumer',
           dependencies: {
-            '@module-federation/enhanced': '^2.9.2',
+            '@module-federation/enhanced': '^2.9.7',
             react: '^19.0.0',
           },
         },
       };
     }
     const entryDependencies: Record<string, Record<string, string>> = {
-      'static-entry-consumer': { '@module-federation/runtime': '^2.9.2', vue: '^3.5.0' },
+      'static-entry-consumer': { '@module-federation/runtime': '^2.9.7', vue: '^3.5.0' },
       'transitive-entry-consumer': { 'runtime-bridge': '1.0.0' },
-      'runtime-bridge': { '@module-federation/runtime': '^2.9.2', vue: '^3.5.0' },
+      'runtime-bridge': { '@module-federation/runtime': '^2.9.7', vue: '^3.5.0' },
     };
     if (entryDependencies[pkg]) {
       return {
@@ -4983,7 +4983,7 @@ describe('writeLoadShareModule', () => {
       dir: '/repo/apps/remote/node_modules/bridge-1565',
       packageJson: {
         name: 'bridge-1565',
-        dependencies: { '@module-federation/runtime': '^2.9.2' },
+        dependencies: { '@module-federation/runtime': '^2.9.7' },
       },
     };
     const installedPackageJson = vi.mocked(getInstalledPackageJson);

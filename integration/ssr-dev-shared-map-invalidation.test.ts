@@ -66,7 +66,7 @@ describe.skipIf(!hasEnvironmentModuleGraphs)('dev SSR shared import map invalida
         dependencies: {
           react: '19.2.4',
           'react-dom': '19.2.4',
-          '@module-federation/runtime': '2.9.3',
+          '@module-federation/runtime': '2.9.7',
           'cycle-lib': '1.0.0',
         },
       }),
@@ -150,7 +150,7 @@ describe.skipIf(!hasEnvironmentModuleGraphs)('dev SSR shared import map invalida
           type: 'module',
           dependencies: {
             react: '19.2.4',
-            '@module-federation/runtime': '2.9.3',
+            '@module-federation/runtime': '2.9.7',
             'cycle-lib': '1.0.0',
           },
         }),
@@ -222,7 +222,7 @@ describe.skipIf(!hasEnvironmentModuleGraphs)('dev SSR shared import map invalida
       delete (globalThis as { __mfSeenSharedLog?: unknown }).__mfSeenSharedLog;
 
       const loading = server.ssrLoadModule('/src/entry.js');
-      loading.catch(() => {});
+      loading.catch(() => { });
       const started = Date.now();
       while (!(globalThis as { __mfReleaseEager?: (value: boolean) => void }).__mfReleaseEager) {
         if (Date.now() - started > 5000) throw new Error('eager share gate was not reached');
@@ -234,7 +234,7 @@ describe.skipIf(!hasEnvironmentModuleGraphs)('dev SSR shared import map invalida
       );
       const mapId = sharedMapId();
       const second = server.ssrLoadModule(mapId);
-      second.catch(() => {});
+      second.catch(() => { });
       (globalThis as { __mfReleaseEager?: (value: boolean) => void }).__mfReleaseEager?.(true);
       const loaded = await loading;
       await second;
