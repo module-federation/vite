@@ -1,13 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import { afterAll, beforeEach, vi } from 'vitest';
+import { beforeEach, vi } from 'vitest';
 import { federation } from '../../index';
 import {
-  ModuleFederationOptions,
+  type ModuleFederationOptions,
   normalizeModuleFederationOptions,
 } from '../normalizeModuleFederationOptions';
-import { assertReactFamilyCoherence } from '../reactFamilyCoherence';
+import { warnIfReactFamilySharesDiffer } from '../reactFamilyCoherence';
 
 const { mfWarnSpy } = vi.hoisted(() => ({ mfWarnSpy: vi.fn() }));
 
@@ -18,8 +15,8 @@ vi.mock('../logger', async (importOriginal) => {
 
 type Shared = NonNullable<ModuleFederationOptions['shared']>;
 
-const normalize = (shared: Shared) =>
-  assertReactFamilyCoherence(
+const check = (shared: Shared) =>
+  warnIfReactFamilySharesDiffer(
     normalizeModuleFederationOptions({ name: 'test-module', shared }).shared
   );
 
@@ -35,253 +32,74 @@ describe('React family coherence', () => {
     mfWarnSpy.mockClear();
   });
 
-  it('accepts a coherent config', () => {
-    normalize(coherent);
+  it('accepts a coherent config and string entries', () => {
+    check(coherent);
+    check(['react', 'react-dom']);
     expect(mfWarnSpy).not.toHaveBeenCalled();
   });
 
-  it('accepts a coherent config with explicit subpath keys', () => {
-    const entry = { singleton: true, version: '19.2.4' };
-    normalize({
-      react: entry,
-      'react/jsx-runtime': entry,
-      'react/jsx-dev-runtime': entry,
-      'react/compiler-runtime': entry,
-      'react-dom': entry,
-      'react-dom/client': entry,
+  it('does not require missing siblings or subpaths to be shared', () => {
+    check({ react: { singleton: true, import: false } });
+    check({ 'react-dom': { singleton: true } });
+    check({
+      react: { singleton: true, import: false },
+      'react-dom': { singleton: true, import: false },
     });
     expect(mfWarnSpy).not.toHaveBeenCalled();
   });
 
-  it('does not touch a config without React', () => {
-    normalize({
-      lodash: { version: '4.17.21' },
-      vue: { singleton: true, version: '3.5.0' },
-      'react-dom/server': { version: '19.2.4' },
+  it('does not compare strictVersion, version or requiredVersion', () => {
+    check({
+      react: { ...coherent.react, strictVersion: true, requiredVersion: '^19.0.0' },
+      'react-dom': { ...coherent['react-dom'], version: '18.3.1', requiredVersion: '^18.0.0' },
     });
     expect(mfWarnSpy).not.toHaveBeenCalled();
   });
 
-  it('warns when react-dom is shared and react is not', () => {
-    normalize({ 'react-dom': coherent['react-dom'] });
-    expect(mfWarnSpy).toHaveBeenCalledTimes(1);
-    expect(warnedMessage()).toContain(
-      'Not shared: react, react/jsx-runtime, react/jsx-dev-runtime, react/compiler-runtime.'
-    );
-  });
-
-  it('warns when react is shared and react-dom is not', () => {
-    normalize({ react: coherent.react });
-    expect(warnedMessage()).toContain('Not shared: react-dom, react-dom/client.');
-  });
-
-  it('warns when react is consume-only and its subpaths have no key', () => {
-    normalize({ react: { ...coherent.react, import: false }, 'react-dom': coherent['react-dom'] });
-    expect(warnedMessage()).toContain('react/jsx-runtime');
-    expect(warnedMessage()).toContain('import differs: react=false, react-dom=local.');
-  });
-
-  it('warns when some subpaths are shared and others are not', () => {
-    normalize({
-      react: { ...coherent.react, import: false },
-      'react/jsx-runtime': { ...coherent.react, import: false },
-      'react-dom': { ...coherent['react-dom'], import: false },
-    });
-    expect(warnedMessage()).toContain(
-      'Not shared: react/jsx-dev-runtime, react/compiler-runtime, react-dom/client.'
-    );
-  });
-
-  it('warns when only some members are singletons', () => {
-    normalize({ react: coherent.react, 'react-dom': { version: '19.2.4' } });
+  it('warns once, naming only mismatches in singleton, shareScope and import', () => {
+    expect(() =>
+      check({
+        react: { ...coherent.react, strictVersion: true },
+        'react-dom': { version: '19.2.8', shareScope: 'ui', import: false },
+      })
+    ).not.toThrow();
     expect(mfWarnSpy).toHaveBeenCalledTimes(1);
     expect(warnedMessage()).toContain('singleton differs: react=true, react-dom=false.');
-  });
-
-  it('names an explicit subpath key that is not a singleton', () => {
-    normalize({ ...coherent, 'react/jsx-runtime': { version: '19.2.4' } });
-    expect(warnedMessage()).toContain(
-      'singleton differs: react=true, react-dom=true, react/jsx-runtime=false.'
-    );
-  });
-
-  it('throws on a singleton-only difference when the family uses strictVersion', () => {
-    const strict = { strictVersion: true, version: '19.2.4' };
-    expect(() => normalize({ react: { ...strict, singleton: true }, 'react-dom': strict })).toThrow(
-      /singleton differs: react=true, react-dom=false\. react, react-dom.*strictVersion is set/
-    );
-    expect(mfWarnSpy).not.toHaveBeenCalled();
-  });
-
-  it('accepts a family where no member is a singleton', () => {
-    normalize({ react: { version: '19.2.4' }, 'react-dom': { version: '19.2.4' } });
-    expect(mfWarnSpy).not.toHaveBeenCalled();
-  });
-
-  it('accepts string entries for react and react-dom', () => {
-    normalize(['react', 'react-dom']);
-    expect(mfWarnSpy).not.toHaveBeenCalled();
-  });
-
-  it('warns when versions differ', () => {
-    normalize({ react: coherent.react, 'react-dom': { singleton: true, version: '19.2.8' } });
-    expect(warnedMessage()).toContain('version differs: react=19.2.4, react-dom=19.2.8.');
-  });
-
-  it('warns when shareScope differs', () => {
-    normalize({
-      react: coherent.react,
-      'react-dom': { ...coherent['react-dom'], shareScope: 'ui' },
-    });
     expect(warnedMessage()).toContain('shareScope differs: react=default, react-dom=ui.');
-  });
-
-  it('warns when import mode differs', () => {
-    normalize({ react: coherent.react, 'react-dom': { ...coherent['react-dom'], import: false } });
     expect(warnedMessage()).toContain('import differs: react=local, react-dom=false.');
+    expect(warnedMessage()).not.toContain('version differs');
+    expect(warnedMessage()).not.toContain('Not shared');
   });
 
-  it('names an explicit subpath key that differs', () => {
-    normalize({
+  it('includes explicitly shared subpaths and aliases by request', () => {
+    check({
       ...coherent,
-      'react/jsx-runtime': { singleton: true, version: '19.2.8' },
+      'react/jsx-runtime': { version: '19.2.4' },
+      reactNamespace: { import: 'react', request: 'react/', shareKey: 'react/' },
     });
     expect(warnedMessage()).toContain(
-      'version differs: react=19.2.4, react-dom=19.2.4, react/jsx-runtime=19.2.8.'
+      'singleton differs: react=true, react-dom=true, react/jsx-runtime=false, reactNamespace=false.'
     );
   });
 
-  it('does not compare requiredVersion ranges', () => {
-    normalize({
-      react: { ...coherent.react, requiredVersion: '^19.2.0' },
-      'react-dom': { ...coherent['react-dom'], requiredVersion: '^18.0.0' },
-    });
-    expect(mfWarnSpy).not.toHaveBeenCalled();
-  });
-
-  it('checks a prefix alias that requests react/', () => {
-    normalize({
+  it('does not confuse replacement imports with the React family', () => {
+    check({
       ...coherent,
-      reactNamespace: {
-        import: 'react',
-        request: 'react/',
-        shareKey: 'react/',
-        version: '19.2.4',
-      },
-    });
-    expect(warnedMessage()).toContain(
-      'singleton differs: react=true, react-dom=true, reactNamespace=false.'
-    );
-  });
-
-  it('ignores a react key that requests another package', () => {
-    normalize({
-      react: { import: 'preact', request: 'preact', shareKey: 'preact', strictVersion: true },
+      react: { import: 'preact', request: 'preact', shareKey: 'preact' },
+      'react-dom/server': { import: false },
+      'react-dom/profiling': { shareScope: 'ui' },
     });
     expect(mfWarnSpy).not.toHaveBeenCalled();
   });
 
-  it('does not check members outside the required list', () => {
-    normalize({ ...coherent, 'react-dom/profiling': { version: '18.0.0' } });
-    expect(mfWarnSpy).not.toHaveBeenCalled();
-  });
-
-  it('throws when strictVersion differs, because one member uses it', () => {
-    expect(() =>
-      normalize({
-        react: { ...coherent.react, strictVersion: true },
-        'react-dom': coherent['react-dom'],
-      })
-    ).toThrow(/strictVersion differs: react=true, react-dom=false\..*strictVersion is set/);
-    expect(mfWarnSpy).not.toHaveBeenCalled();
-  });
-
-  it('throws on any problem when the whole family uses strictVersion', () => {
-    const strict = { singleton: true, strictVersion: true };
-    expect(() =>
-      normalize({
-        react: { ...strict, version: '19.2.4' },
-        'react-dom': { ...strict, version: '19.2.8' },
-      })
-    ).toThrow(/version differs: react=19\.2\.4, react-dom=19\.2\.8\./);
-  });
-
-  it('names every offending field in one message', () => {
-    normalize({
-      react: coherent.react,
-      'react-dom': { version: '19.2.8', shareScope: 'ui', import: false },
-    });
-    const message = warnedMessage();
-    expect(mfWarnSpy).toHaveBeenCalledTimes(1);
-    for (const part of [
-      'singleton differs',
-      'version differs',
-      'shareScope differs',
-      'import differs',
-    ]) {
-      expect(message).toContain(part);
-    }
-  });
-
-  describe('in the plugin', () => {
-    const roots: string[] = [];
-    afterAll(() => {
-      for (const root of roots) rmSync(root, { recursive: true, force: true });
-    });
-
-    function createRoot(versions: Record<string, string>) {
-      const root = mkdtempSync(path.join(tmpdir(), 'mf-react-coherence-'));
-      roots.push(root);
-      for (const [name, version] of Object.entries(versions)) {
-        const dir = path.join(root, 'node_modules', name);
-        mkdirSync(dir, { recursive: true });
-        writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, version }));
-        writeFileSync(path.join(dir, 'index.js'), 'module.exports = {};');
-      }
-      return root;
-    }
-
-    function resolveConfig(options: ModuleFederationOptions, root: string) {
-      const plugin = federation(options).find((p) => p?.name === 'vite:module-federation-config');
-      plugin.configResolved({ root, resolve: {}, ssr: {}, isProduction: false });
-    }
-
-    const options = (shared: Shared): ModuleFederationOptions => ({
+  it('does not check shares in hostProvidesAllShared mode', () => {
+    const plugins = federation({
       name: 'test-module',
-      shared,
+      shared: coherent,
+      experiments: { hostProvidesAllShared: true },
     });
-
-    it('compares the versions installed in the Vite root', () => {
-      const root = createRoot({ react: '19.2.4', 'react-dom': '18.3.1' });
-      resolveConfig(
-        options({ react: { singleton: true }, 'react-dom': { singleton: true } }),
-        root
-      );
-      expect(warnedMessage()).toContain('version differs: react=19.2.4, react-dom=18.3.1.');
-    });
-
-    it('stays quiet when the Vite root has matching versions', () => {
-      const root = createRoot({ react: '19.2.4', 'react-dom': '19.2.4' });
-      resolveConfig(
-        options({ react: { singleton: true }, 'react-dom': { singleton: true } }),
-        root
-      );
-      expect(mfWarnSpy).not.toHaveBeenCalled();
-    });
-
-    it('throws from configResolved when the family uses strictVersion', () => {
-      const root = createRoot({ react: '19.2.4', 'react-dom': '19.2.4' });
-      expect(() =>
-        resolveConfig(options({ react: { singleton: true, strictVersion: true } }), root)
-      ).toThrow(/Not shared: react-dom, react-dom\/client\..*strictVersion is set/);
-    });
-
-    it('does not check shares in hostProvidesAllShared mode', () => {
-      const plugins = federation({
-        ...options({ react: { strictVersion: true } }),
-        experiments: { hostProvidesAllShared: true },
-      });
-      expect(plugins.find((p) => p?.name === 'vite:module-federation-config')).toBeUndefined();
-    });
+    expect(
+      plugins.find((plugin) => plugin?.name === 'vite:module-federation-config')
+    ).toBeUndefined();
   });
 });
