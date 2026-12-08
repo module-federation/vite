@@ -3355,6 +3355,62 @@ describe('pluginAddEntry', () => {
     expect(html.match(/http:\/\/localhost:5001\/remoteEntry\.js/g)?.length).toBe(1);
   });
 
+  it.each([false, true])('warms the entry bootstrap init path (html entry: %s)', (html) => {
+    // React Router-shaped client build: the framework renders the HTML.
+    const chunk = (fileName: string, extra: object = {}) => ({
+      type: 'chunk',
+      name: fileName.replace(/^.*\/|\.js$/g, ''),
+      fileName,
+      code: '',
+      imports: [],
+      dynamicImports: [],
+      ...extra,
+    });
+    const bundle: any = {
+      ...(html ? { 'index.html': { type: 'asset', source: '<html></html>' } } : {}),
+      'assets/boot.js': chunk('assets/boot.js', {
+        isEntry: true,
+        dynamicImports: ['assets/hostInit.js', 'assets/pendingShares.js', 'assets/app.js'],
+      }),
+      'assets/hostInit.js': chunk('assets/hostInit.js', { dynamicImports: ['remoteEntry.js'] }),
+      'remoteEntry.js': chunk('remoteEntry.js'),
+      'assets/pendingShares.js': chunk('assets/pendingShares.js'),
+      'assets/app.js': chunk('assets/app.js', {
+        facadeModuleId: '/repo/host/app/entry.client.tsx?mf-entry-bootstrap',
+        imports: ['assets/vendor.js'],
+        dynamicImports: ['assets/route.js'],
+      }),
+      'assets/vendor.js': chunk('assets/vendor.js'),
+      'assets/route.js': chunk('assets/route.js', { isEntry: true }),
+    };
+    const plugin = addEntry({
+      entryName: 'hostInit',
+      entryPath: '/virtual/hostInit.js',
+      inject: 'entry',
+      federationOptions: hostOptions(),
+    })[1];
+    runConfigResolved(plugin, {
+      root: '/repo/host',
+      base: '/',
+      command: 'build',
+      build: { rollupOptions: {} },
+    } as unknown as ResolvedConfig);
+    const ctx = {
+      emitFile: () => 'ref',
+      getFileName: () => 'assets/hostInit.js',
+    } as unknown as Rollup.PluginContext;
+    runBuildStart(plugin, ctx, {} as Rollup.NormalizedInputOptions);
+    runGenerateBundle(plugin, ctx, { format: 'es' } as Rollup.NormalizedOutputOptions, bundle);
+
+    const paths = bundle['assets/boot.js'].code.match(/__mfWarmupPath of (\[[^\]]*\])/)?.[1];
+    // With an HTML entry, injectHostInitPreloads already carries these hints.
+    expect(paths && JSON.parse(paths).sort()).toEqual(
+      html
+        ? undefined
+        : ['../remoteEntry.js', './app.js', './hostInit.js', './pendingShares.js', './vendor.js']
+    );
+  });
+
   it('skips modulepreloads when disabled', () => {
     const plugins = addEntry({
       entryName: 'hostInit',
