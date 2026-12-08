@@ -96,6 +96,7 @@ import {
   SSR_ONLY_RUNTIME_PLUGINS,
 } from './utils/ssrCapabilities';
 import { getRuntimePluginSpecifier } from './utils/runtimePluginSpecifier';
+import { warnIfReactFamilySharesDiffer } from './utils/reactFamilyCoherence';
 import {
   getCommonSharedSubpaths,
   isAssetLikeImport,
@@ -1795,6 +1796,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
           isSsrConfig(config)
         );
         resolveSharedVersions(shared, config.root);
+        warnIfReactFamilySharesDiffer(shared);
         initVirtualModules(command, remoteEntryId, ssrCapabilities.enableSsrInitBootstrap, options);
       },
     },
