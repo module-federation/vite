@@ -442,9 +442,13 @@ export function generateLocalSharedImportMap(options?: NormalizedModuleFederatio
         .filter((x) => x !== null)
         .join(',')}
       ]
+      // Ordered here, not in hostInit: this module is generated after the build has resolved
+      // every share, alias-only ones included (#1630).
+      const shareBatches = ${toSafeJsLiteral(getShareBatches(resolvedOptions, false))};
       export {
         usedShared,
-        usedRemotes
+        usedRemotes,
+        shareBatches
       }
       `;
 }
@@ -2718,7 +2722,6 @@ export function generateHostAutoInitCode(
 ) {
   const resolvedOptions = options ?? getNormalizeModuleFederationOptions();
   const shouldPreloadShares = resolvedOptions.shareStrategy !== 'loaded-first';
-  const hostInitShareBatches = toSafeJsLiteral(getShareBatches(resolvedOptions, false));
   const cacheOwner = toSafeJsLiteral(resolvedOptions.name);
   const preferLocalVinextReact =
     hasPackageDependency('vinext') &&
@@ -2760,7 +2763,7 @@ export function generateHostAutoInitCode(
           ${generateHostAutoInitSharedCacheSeedCode(_command, options)}
           const remoteEntry = await import(${remoteEntryImport});
           const runtime = await remoteEntry.init();
-          const {usedShared} = await import("${getLocalSharedImportMapPath(options)}");
+          const {usedShared, shareBatches} = await import("${getLocalSharedImportMapPath(options)}");
           ${normalizeRuntimeShareCode}
           ${
             shouldPreloadShares
@@ -2771,11 +2774,9 @@ export function generateHostAutoInitCode(
                 (version) => version !== share.version
               )
             );
-          const __mfHostInitShareBatches = ${hostInitShareBatches};
-          // The baked batches are generated before the build has seen every import, so a
-          // share first used later in the graph, such as react-dom/client, is missing from
-          // them. Negotiate those after the baked batches, once their package roots have
-          // settled (#1503).
+          const __mfHostInitShareBatches = [...shareBatches];
+          // Negotiate any share missing from the baked batches after them, once their
+          // package roots have settled (#1503).
           {
             const bakedKeys = new Set(__mfHostInitShareBatches.flat());
             const lateKeys = Object.keys(usedShared).filter((pkg) => !bakedKeys.has(pkg));
