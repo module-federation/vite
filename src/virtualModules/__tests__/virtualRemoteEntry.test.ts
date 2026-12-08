@@ -3325,6 +3325,34 @@ describe('virtualRemoteEntry', () => {
     expect(code).toMatch(/"@repro\/shared-lib\/media": \{[^}]*?materialize: true,/);
   });
 
+  it('does not materialize an unused shared subpath of a shared dependency in a build', async () => {
+    const shareItem = (name: string) => ({
+      name,
+      from: '',
+      version: '1.0.0',
+      scope: 'default',
+      shareConfig: { singleton: true, requiredVersion: '^1.0.0', strictVersion: false },
+    });
+    const mod = await import('../virtualRemoteEntry');
+    const options = {
+      internalName: '__mfe_internal__dependency_subpath_build',
+      name: 'dependency-subpath-build',
+      shared: {
+        '@repro/core': shareItem('@repro/core'),
+        '@repro/shared-lib': shareItem('@repro/shared-lib'),
+        '@repro/shared-lib/media': shareItem('@repro/shared-lib/media'),
+      },
+    } as any;
+    mod.writeHostAutoInit(undefined, 'build', options);
+    mod.addConfiguredShare('@repro/shared-lib', options);
+    mod.addConfiguredShare('@repro/shared-lib/media', options);
+    mod.addUsedShares('@repro/core', options);
+
+    const code = mod.generateLocalSharedImportMap(options);
+    expect(code).toMatch(/"@repro\/shared-lib": \{[^}]*?materialize: true,/);
+    expect(code).toMatch(/"@repro\/shared-lib\/media": \{[^}]*?materialize: false,/);
+  });
+
   it('seeds optional peers before their consumers', async () => {
     const shareItem = (name: string) => ({
       name,
