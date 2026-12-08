@@ -516,6 +516,9 @@ function getMaterializedShares(options: NormalizedModuleFederationOptions) {
     else sharedKeysByPackage.set(packageName, [pkg]);
   }
   const localImports = getLocalShareImports(orderedUsed, options);
+  // A build proxies every import, so a subpath that a dependency imports is already materialized.
+  // Following the rest would load fallbacks nothing uses (#1629).
+  const isBuild = hostAutoInitStates.get(options)?.command === 'build';
   const pending = [...shares];
   while (pending.length) {
     const pkg = pending.pop()!;
@@ -544,6 +547,7 @@ function getMaterializedShares(options: NormalizedModuleFederationOptions) {
     for (const dependency of Object.keys(dependencies)) {
       for (const sharedDependency of sharedKeysByPackage.get(dependency) ?? []) {
         if (shares.has(sharedDependency)) continue;
+        if (isBuild && sharedDependency !== dependency) continue;
         if (getNormalizeShareItem(sharedDependency, options)?.scope !== share?.scope) continue;
         shares.add(sharedDependency);
         pending.push(sharedDependency);
