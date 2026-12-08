@@ -218,12 +218,19 @@ function injectHostInitPreloads(
   return script === -1 ? `${tags}${html}` : html.slice(0, script) + tags + html.slice(script);
 }
 
-// A consumer discovers the remote entry's init/get chunk URLs one dynamic
-// import at a time — and, being cross-origin, it cannot preload them itself.
-// The remote's own build knows every hash, so the generated entry injects
-// modulepreload links for its init-critical chunks as soon as it evaluates.
+// Init chunks are discovered one dynamic import at a time. The build knows
+// every hash, so the entry injects modulepreload links for its init-critical
+// chunks as soon as it evaluates. A remote entry needs this because consumers
+// are cross-origin and cannot preload them; an entry bootstrap needs it when
+// the HTML is rendered by a framework and never gets injectHostInitPreloads.
 // Link-only: nothing is executed early, so load semantics are unchanged.
-function appendRemoteEntryWarmup(bundle: Rollup.OutputBundle, entryFileName: string) {
+function appendInitWarmup(
+  bundle: Rollup.OutputBundle,
+  entryFileName: string,
+  isSeed: (chunk: Rollup.OutputChunk) => boolean,
+  excludeFromClosure?: (name: string) => boolean,
+  stopAt?: string
+) {
   const chunksByFileName = getChunksByFileName(bundle);
   const entryChunk = chunksByFileName.get(entryFileName);
   if (!entryChunk || entryChunk.code.includes('__mfWarmupPath')) return;
@@ -236,6 +243,8 @@ function appendRemoteEntryWarmup(bundle: Rollup.OutputBundle, entryFileName: str
     const chunk = walk.pop()!;
     if (reachable.has(chunk.fileName)) continue;
     reachable.add(chunk.fileName);
+    // The app's own dynamic imports (lazy routes) are not part of init.
+    if (chunk.fileName === stopAt) continue;
     for (const imported of [...(chunk.imports ?? []), ...(chunk.dynamicImports ?? [])]) {
       const importedChunk = chunksByFileName.get(imported);
       if (importedChunk) walk.push(importedChunk);
@@ -243,14 +252,10 @@ function appendRemoteEntryWarmup(bundle: Rollup.OutputBundle, entryFileName: str
   }
   const seeds = Array.from(reachable)
     .map((file) => chunksByFileName.get(file)!)
-    .filter(
-      (chunk) =>
-        chunk.fileName !== entryFileName &&
-        REMOTE_ENTRY_WARMUP_CHUNKS.some((match) => match(chunk.name))
-    );
+    .filter((chunk) => chunk.fileName !== entryFileName && isSeed(chunk));
   const lastSlash = entryFileName.lastIndexOf('/');
   const entryDir = lastSlash !== -1 ? entryFileName.slice(0, lastSlash + 1) : '';
-  const files = collectPreloadChunkFiles(chunksByFileName, seeds, isRemoteWarmupExcluded)
+  const files = collectPreloadChunkFiles(chunksByFileName, seeds, excludeFromClosure)
     .filter((file) => file !== entryFileName)
     .map((file) => rebaseImport(file, entryDir));
   if (files.length === 0) return;
@@ -1261,7 +1266,12 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           // config's file. The configured filename identifies this instance.
           const remoteEntryFile = findRemoteEntryFile(fileName, bundle);
           if (remoteEntryFile) {
-            appendRemoteEntryWarmup(bundle, remoteEntryFile);
+            appendInitWarmup(
+              bundle,
+              remoteEntryFile,
+              (chunk) => REMOTE_ENTRY_WARMUP_CHUNKS.some((match) => match(chunk.name)),
+              isRemoteWarmupExcluded
+            );
           }
         }
         // Server-rendered documents have no HTML asset to rewrite. Expose the
@@ -1305,6 +1315,36 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
               fileName: manifestFileName,
               source: JSON.stringify(preloads, null, 2),
             });
+          }
+        }
+        // Without an HTML entry (React Router, SSR renderers) the hints below
+        // never reach the document, so the entry bootstrap warms itself.
+        const hasHtmlEntry = Object.keys(bundle).some(
+          (name) => name.endsWith('.html') && this.getModuleInfo?.(resolveProjectId(name)) !== null
+        );
+        if (
+          preloads &&
+          isBuildCommand() &&
+          injectEntry() &&
+          !hasHtmlEntry &&
+          _options.format === 'es'
+        ) {
+          const chunks = Object.values(bundle).filter((o) => o.type === 'chunk');
+          for (const app of chunks) {
+            if (!app.facadeModuleId || !hasEntryBootstrapParam(app.facadeModuleId)) continue;
+            for (const bootstrap of chunks) {
+              if (!bootstrap.dynamicImports.includes(app.fileName)) continue;
+              appendInitWarmup(
+                bundle,
+                bootstrap.fileName,
+                (chunk) =>
+                  chunk === app ||
+                  chunk.name === 'pendingShares' ||
+                  HOST_INIT_PRELOAD_CHUNKS.some((match) => match(chunk.name)),
+                undefined,
+                app.fileName
+              );
+            }
           }
         }
         // Entry injection leaves the HTML script alone, but still adds hints.
