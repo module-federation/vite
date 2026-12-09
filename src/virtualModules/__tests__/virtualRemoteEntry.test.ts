@@ -5783,6 +5783,9 @@ describe('virtualRemoteEntry', () => {
     );
     expect(code).toContain('if (webpackScopes.length === 0) return;');
     expect(code).toContain('for (const { host, runtime } of webpackScopes)');
+    expect(code).toContain(
+      'if (isWebpackScope && args.shareScope === runtime) args.shareScope = host;'
+    );
   });
 
   it('restores a plain host provider from the pre-init snapshot after remote registration', async () => {
