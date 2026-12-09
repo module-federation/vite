@@ -412,11 +412,6 @@ const addEntry = ({
   // One plugin instance can serve several environments, and `viteConfig` is then
   // the last one resolved: ask the hook's own environment whether it builds for a server.
   const isSsrBuild = (ctx: unknown) => isServerBuildContext(ctx, viteConfig);
-  // Build options are per environment too: React Router enables `build.manifest`
-  // in its environments, never at the root. Vite 5 hooks have no environment.
-  const getBuildOptions = (ctx: unknown) =>
-    (ctx as { environment?: { config?: { build?: ResolvedConfig['build'] } } }).environment?.config
-      ?.build ?? viteConfig.build;
 
   function isLoadedFirstClientBuildFor(shareStrategy: string | undefined, isSsr: boolean) {
     return !isSsr && shareStrategy === 'loaded-first';
@@ -1261,7 +1256,11 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         }
         if (skipSvelteKitSsrBuild(this)) return;
         const isSsr = isSsrBuild(this);
-        const buildOptions = getBuildOptions(this);
+        // Build options are per environment too: React Router enables `build.manifest`
+        // in its environments, never at the root. Vite 5 hooks have no environment.
+        const buildOptions =
+          (this as { environment?: { config?: { build?: ResolvedConfig['build'] } } }).environment
+            ?.config?.build ?? viteConfig.build;
         if (
           entryName === 'remoteEntry' &&
           emitFileId &&
