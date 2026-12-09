@@ -1033,7 +1033,7 @@ export function getInstalledPackageEntry(
  *
  * Used to resolve extensions when no configuration context can provide them.
  */
-export const DEFAULT_RESOLVE_EXTENSIONS = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json'];
+const DEFAULT_RESOLVE_EXTENSIONS = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json'];
 const MODULE_EXTENSIONS = new Set([...DEFAULT_RESOLVE_EXTENSIONS, '.cjs', '.cts']);
 
 export function isFile(candidate: string): boolean {

@@ -876,7 +876,7 @@ function getPackageNamedExports(
   // browser/server packages can expose different APIs from those entry points.
   const esmEntryPath = getInstalledPackageEntry(pkg, {
     conditions: exportConditions,
-    resolveExtensions: resolveExtensions,
+    resolveExtensions,
     resolveSubpathWithRequire: false,
   });
   if (esmEntryPath) {

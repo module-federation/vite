@@ -5,6 +5,7 @@ import { tmpdir } from 'os';
 import { pathToFileURL } from 'url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { normalizePathForImport } from '../buildPaths';
+import { withNodePath } from './helpers';
 import {
   findPackageInDependents,
   getInstalledPackageEntry,
@@ -21,7 +22,6 @@ import {
   sharedCacheHelperCode,
   supportsCodeSplittingGroupDebugName,
 } from '../packageUtils';
-import { withNodePath } from './helpers';
 
 describe('packageNameEncode / packageNameDecode', () => {
   it('round-trips a short package name unchanged (no hashing)', () => {
