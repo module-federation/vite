@@ -511,6 +511,82 @@ describe('getInstalledPackageJson', () => {
     expect(normalizePathForImport(entry || '')).toContain('/esm/button.js');
   });
 
+  describe('exports targets without a file extension (resolved the way Vite resolves them)', () => {
+    const setup = (name: string) => {
+      const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-extensionless-'));
+      tempDirs.push(root);
+      const hostDir = path.join(root, 'apps/host');
+      const packageDir = path.join(hostDir, 'node_modules', name);
+      mkdirSync(path.join(packageDir, 'src/ui'), { recursive: true });
+      mkdirSync(path.join(packageDir, 'src/dir'), { recursive: true });
+      mkdirSync(path.join(packageDir, 'dist'), { recursive: true });
+      writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
+      writeFileSync(
+        path.join(packageDir, 'package.json'),
+        JSON.stringify({
+          name,
+          exports: { './*': { source: './src/*', default: './dist/*.js' } },
+        })
+      );
+      writeFileSync(path.join(packageDir, 'src/a.ts'), 'export const a = 1;');
+      writeFileSync(path.join(packageDir, 'src/ui/b.tsx'), 'export const b = 1;');
+      writeFileSync(path.join(packageDir, 'src/dir/index.ts'), 'export const d = 1;');
+      writeFileSync(path.join(packageDir, 'src/s.css'), '.x {}');
+      return { hostDir, packageDir };
+    };
+    const resolve = (specifier: string, hostDir: string) =>
+      getInstalledPackageEntry(specifier, {
+        cwd: hostDir,
+        conditions: ['source', 'browser', 'import', 'module', 'default'],
+        resolveSubpathWithRequire: false,
+      });
+
+    it('adds a file extension to a wildcard target that names no file', () => {
+      const name = 'mf-test-extensionless-ext';
+      const { hostDir, packageDir } = setup(name);
+      expect(resolve(`${name}/a`, hostDir)).toBe(path.join(packageDir, 'src/a.ts'));
+      expect(resolve(`${name}/ui/b`, hostDir)).toBe(path.join(packageDir, 'src/ui/b.tsx'));
+    });
+
+    it('resolves a target that names a directory to its index file', () => {
+      const name = 'mf-test-extensionless-index';
+      const { hostDir, packageDir } = setup(name);
+      expect(resolve(`${name}/dir`, hostDir)).toBe(path.join(packageDir, 'src/dir/index.ts'));
+    });
+
+    it('keeps a target that already names an existing file', () => {
+      const name = 'mf-test-extensionless-exact';
+      const { hostDir, packageDir } = setup(name);
+      expect(resolve(`${name}/s.css`, hostDir)).toBe(path.join(packageDir, 'src/s.css'));
+      expect(resolve(`${name}/a.ts`, hostDir)).toBe(path.join(packageDir, 'src/a.ts'));
+    });
+
+    it('tries the extensions it is given, in their order', () => {
+      const name = 'mf-test-extensionless-custom';
+      const { hostDir, packageDir } = setup(name);
+      writeFileSync(path.join(packageDir, 'src/a.js'), 'export const fromJs = 1;');
+      const resolveWith = (extensions?: string[]) =>
+        getInstalledPackageEntry(`${name}/a`, {
+          cwd: hostDir,
+          conditions: ['source', 'default'],
+          resolveExtensions: extensions,
+          resolveSubpathWithRequire: false,
+        });
+
+      // Vite's default order has .js before .ts.
+      expect(resolveWith(undefined)).toBe(path.join(packageDir, 'src/a.js'));
+      expect(resolveWith(['.ts', '.js'])).toBe(path.join(packageDir, 'src/a.ts'));
+      // A list without the file's extension finds nothing, as in Vite.
+      expect(resolveWith(['.jsx'])).toBe(path.join(packageDir, 'src/a'));
+    });
+
+    it('returns the target unchanged when no file matches it', () => {
+      const name = 'mf-test-extensionless-missing';
+      const { hostDir, packageDir } = setup(name);
+      expect(resolve(`${name}/missing`, hostDir)).toBe(path.join(packageDir, 'src/missing'));
+    });
+  });
+
   it('prefers the most specific (longest-prefix) wildcard pattern', () => {
     const packageName = 'mf-test-wildcard-specificity';
     const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-wildcard-spec-'));

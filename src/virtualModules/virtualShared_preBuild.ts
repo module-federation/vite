@@ -868,13 +868,15 @@ function getRequiredNamedExports(specifier: string): string[] | undefined {
 
 function getPackageNamedExports(
   pkg: string,
-  exportConditions = DEFAULT_SHARED_EXPORT_CONDITIONS
+  exportConditions = DEFAULT_SHARED_EXPORT_CONDITIONS,
+  resolveExtensions?: string[]
 ): string[] | undefined {
   // Inspect the entry selected by the active Vite environment before
   // considering the package's require condition. Dual-format and
   // browser/server packages can expose different APIs from those entry points.
   const esmEntryPath = getInstalledPackageEntry(pkg, {
     conditions: exportConditions,
+    resolveExtensions,
     resolveSubpathWithRequire: false,
   });
   if (esmEntryPath) {
@@ -904,7 +906,8 @@ function getPackageNamedExports(
 export function getSharedNamedExports(
   pkg: string,
   shareItem?: ShareItem,
-  exportConditions = DEFAULT_SHARED_EXPORT_CONDITIONS
+  exportConditions = DEFAULT_SHARED_EXPORT_CONDITIONS,
+  resolveExtensions?: string[]
 ): string[] | undefined {
   const configuredImport = shareItem?.shareConfig.import;
   if (typeof configuredImport === 'string') {
@@ -923,7 +926,7 @@ export function getSharedNamedExports(
     return undefined;
   }
 
-  return getPackageNamedExports(pkg, exportConditions);
+  return getPackageNamedExports(pkg, exportConditions, resolveExtensions);
 }
 
 export function getLocalProviderImportPath(pkg: string): string | undefined {
@@ -2183,7 +2186,8 @@ export function writeLoadShareModule(
   command: string,
   options: NormalizedModuleFederationOptions,
   exportConditions?: string[],
-  importFalseExportUsage?: TreeShakingExportUsage
+  importFalseExportUsage?: TreeShakingExportUsage,
+  resolveExtensions?: string[]
 ) {
   const { loadShareCacheMap, coalescableLoadShares } = getSharedVirtualModuleState(options);
   const edges = createLocalPayloadEdges();
@@ -2204,7 +2208,7 @@ export function writeLoadShareModule(
     // Try to detect named exports from locally installed devDependencies.
     // This enables `import { ref } from 'vue'` even though the module is provided by the host.
     // For packages that aren't installed, fall back to default-only export.
-    const detectedNamedExports = getPackageNamedExports(pkg, exportConditions);
+    const detectedNamedExports = getPackageNamedExports(pkg, exportConditions, resolveExtensions);
     const namedExports = selectImportFalseNamedExports(
       detectedNamedExports,
       importFalseExportUsage
@@ -2265,7 +2269,12 @@ export function writeLoadShareModule(
       ? concreteSharedImportSource || localProviderPath || devImportSource
       : concreteSharedImportSource || localProviderPath || sharedImportSource;
   const skipServePrebuildWarmup = command !== 'build' && (pkg === 'lit' || pkg.startsWith('lit/'));
-  const detectedNamedExports = getSharedNamedExports(pkg, shareItem, exportConditions);
+  const detectedNamedExports = getSharedNamedExports(
+    pkg,
+    shareItem,
+    exportConditions,
+    resolveExtensions
+  );
   const namedExports = detectedNamedExports ?? [];
   const mutableExports = new Set(
     isLocalOnlyContainer(options) ? getSharedMutableExports(pkg, shareItem, exportConditions) : []

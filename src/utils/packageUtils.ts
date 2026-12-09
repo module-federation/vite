@@ -1,4 +1,4 @@
-import { type Dirent, existsSync, readFileSync, readdirSync, realpathSync } from 'fs';
+import { type Dirent, existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'fs';
 import { createRequire } from 'module';
 import { createHash } from 'node:crypto';
 import * as path from 'node:path';
@@ -74,6 +74,7 @@ type PackageEntryConditions = {
   cwd?: string;
   packageName?: string;
   conditions?: string[];
+  resolveExtensions?: string[];
   resolveSubpathWithRequire?: boolean;
   fromResolvedEntry?: string;
 };
@@ -1016,12 +1017,56 @@ export function getInstalledPackageEntry(
     getPackageExportsTarget(pkg, packageName, packageJson.exports),
     opts?.conditions
   );
+  if (exportsEntry) {
+    const exportsPath = path.join(installed.dir, exportsEntry);
+    return resolveExportsTargetFile(exportsPath, opts?.resolveExtensions) ?? exportsPath;
+  }
   const explicitEntry =
-    exportsEntry ||
     (typeof packageJson.module === 'string' ? packageJson.module : undefined) ||
     (typeof packageJson.main === 'string' ? packageJson.main : undefined) ||
     (packageJson.exports === undefined ? 'index.js' : undefined);
   return explicitEntry && path.join(installed.dir, explicitEntry);
+}
+
+/**
+ * Vite's default `resolve.extensions` (from Vite's unexported `DEFAULT_EXTENSIONS`)
+ *
+ * Used to resolve extensions when no configuration context can provide them.
+ */
+const DEFAULT_RESOLVE_EXTENSIONS = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json'];
+const MODULE_EXTENSIONS = new Set([...DEFAULT_RESOLVE_EXTENSIONS, '.cjs', '.cts']);
+
+export function isFile(candidate: string): boolean {
+  try {
+    return statSync(candidate).isFile();
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Maps an export path that lacks an extension in the way Vite does, by appending extensions
+ * to the path in the order specified until something matches.
+ *
+ * If the path already has an extension, it is passed through unmodified.
+ *
+ * Returns undefined if no match can be found.
+ */
+function resolveExportsTargetFile(
+  target: string,
+  extensions: readonly string[] = DEFAULT_RESOLVE_EXTENSIONS
+): string | undefined {
+  const ext = path.extname(target);
+  if (ext && (MODULE_EXTENSIONS.has(ext) || extensions.includes(ext))) return target;
+  if (isFile(target)) return target;
+  for (const ext of extensions) {
+    if (isFile(target + ext)) return target + ext;
+  }
+  for (const ext of extensions) {
+    const candidate = path.join(target, 'index' + ext);
+    if (isFile(candidate)) return candidate;
+  }
+  return undefined;
 }
 
 /** Detect Vite 8+ (Rolldown) from the Vite version on the plugin hook context. */
