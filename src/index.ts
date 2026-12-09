@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'fs';
+import { existsSync, readFileSync } from 'fs';
 import { createRequire } from 'module';
 import * as path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'url';
@@ -77,6 +77,7 @@ import {
   getPackageName,
   getPackageNameFromNodeModulePath,
   hasPackageDependency,
+  isFile,
   isPackageExportAvailable,
   resolveImportPath,
   resolveModulePath,
@@ -527,14 +528,6 @@ function collectLinkedSharedEntries(
   }
 
   return [...additions];
-}
-
-function isFile(candidate: string): boolean {
-  try {
-    return statSync(candidate).isFile();
-  } catch {
-    return false;
-  }
 }
 
 // React Router's build plugin appends a synthetic `?__react-router-build-client-route`
@@ -1334,7 +1327,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         consumer?: string;
         build?: { ssr?: boolean | string };
         isProduction?: boolean;
-        resolve?: { conditions?: string[] };
+        resolve?: { conditions?: string[]; extensions?: string[] };
       };
     };
   };
@@ -1406,7 +1399,8 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       command,
       options,
       getLoadHookExportConditions(context, loadOptions),
-      importFalseExportUsage
+      importFalseExportUsage,
+      context.environment?.config?.resolve?.extensions
     );
     return 'refreshed';
   };
