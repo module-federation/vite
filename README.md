@@ -297,7 +297,9 @@ The manifest lists remote modules Vite detects through imports. When an app only
 
 Client builds with Vite's `build.manifest` enabled (`true` or a custom path)
 emit `.vite/mf-preload.json` in `build.outDir` whenever the host waits for
-federation initialization and `build.modulePreload !== false`. This
+federation initialization and `build.modulePreload !== false`. Both options are
+read from the client environment, so frameworks that enable `build.manifest`
+per environment, not at the root, such as React Router, get the file too. This
 works with both `hostInitInjectLocation: "html"` and `"entry"`, including builds
 without an HTML asset (for example Nitro, custom SSR, or CMS templates). SSR
 builds do not emit this file. Multiple federation configurations in one client
@@ -323,8 +325,9 @@ URL. `remoteEntries` contains remote entry URLs as configured (including
 root-relative URLs); use these unchanged. The lists use the same targets as the
 plugin's HTML hints and include transitive static imports, excluding lazy share
 providers. They do not include remote chunks whose hashes are only known to the
-remote build. If you use `experimental.renderBuiltUrl`, apply the corresponding
-URL mapping in your renderer as well.
+remote build, nor React Router route modules, which React Router already
+preloads for each document. If you use `experimental.renderBuiltUrl`, apply the
+corresponding URL mapping in your renderer as well.
 
 Only statically known module/ESM entry URLs are included. Unresolved relative
 URLs, script remotes, and entries registered only at runtime are omitted.

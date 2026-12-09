@@ -102,9 +102,13 @@ const HOST_INIT_PRELOAD_CHUNKS: ReadonlyArray<(name: string) => boolean> = [
 // The app entry is the HTML entry chunk, not any chunk named 'index': Rollup
 // also names a lazy chunk 'index' when its facade module is an `index.tsx`
 // file, and preloading those defeats code splitting. MF's own entry chunks
-// are already marked non-entry by `mf:normalize-entry-chunks`.
+// are already marked non-entry by `mf:normalize-entry-chunks`. React Router
+// builds every route module as an entry and preloads each document's own
+// routes, so its route entries are not part of host init.
 const isHostInitPreloadSeed = (chunk: Rollup.OutputChunk) =>
-  chunk.isEntry || HOST_INIT_PRELOAD_CHUNKS.some((match) => match(chunk.name));
+  (chunk.isEntry &&
+    !(chunk.facadeModuleId && isReactRouterClientRouteInput(chunk.facadeModuleId))) ||
+  HOST_INIT_PRELOAD_CHUNKS.some((match) => match(chunk.name));
 
 // Chunks the generated remote entry warms for its consumers as soon as it
 // evaluates: everything its own container init/get path needs. Deliberately
@@ -408,6 +412,11 @@ const addEntry = ({
   // One plugin instance can serve several environments, and `viteConfig` is then
   // the last one resolved: ask the hook's own environment whether it builds for a server.
   const isSsrBuild = (ctx: unknown) => isServerBuildContext(ctx, viteConfig);
+  // Build options are per environment too: React Router enables `build.manifest`
+  // in its environments, never at the root. Vite 5 hooks have no environment.
+  const getBuildOptions = (ctx: unknown) =>
+    (ctx as { environment?: { config?: { build?: ResolvedConfig['build'] } } }).environment?.config
+      ?.build ?? viteConfig.build;
 
   function isLoadedFirstClientBuildFor(shareStrategy: string | undefined, isSsr: boolean) {
     return !isSsr && shareStrategy === 'loaded-first';
@@ -1252,13 +1261,14 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         }
         if (skipSvelteKitSsrBuild(this)) return;
         const isSsr = isSsrBuild(this);
+        const buildOptions = getBuildOptions(this);
         if (
           entryName === 'remoteEntry' &&
           emitFileId &&
           fileName &&
           !isSsr &&
           (_options as { format?: string })?.format === 'es' &&
-          viteConfig?.build?.modulePreload !== false
+          buildOptions?.modulePreload !== false
         ) {
           // Not this.getFileName(emitFileId): with several federation configs
           // in one build, rolldown dedupes the emitted-chunk refs (all named
@@ -1277,7 +1287,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         // Server-rendered documents have no HTML asset to rewrite. Expose the
         // same targets without a base so their renderer can resolve the URLs.
         const preloads =
-          waitsForInit && !isSsr && viteConfig.build.modulePreload !== false
+          waitsForInit && !isSsr && buildOptions?.modulePreload !== false
             ? collectHostInitPreloads(
                 bundle,
                 getRemoteEntryPreloadUrls(isSsr),
@@ -1291,7 +1301,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
             : undefined;
         // Opt in through Vite's own manifest flag: renderers that compute
         // preloads already enable it, other builds get no extra file.
-        if (preloads && viteConfig.build.manifest) {
+        if (preloads && buildOptions?.manifest) {
           const manifestFileName = '.vite/mf-preload.json';
           const existing = bundle[manifestFileName];
           if (existing?.type === 'asset') {

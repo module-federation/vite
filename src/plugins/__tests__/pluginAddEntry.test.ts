@@ -2621,6 +2621,8 @@ describe('pluginAddEntry', () => {
       manifest = true,
       ssr = false,
       consumer,
+      environmentBuild,
+      extraChunks = {},
       entryName = 'hostInit',
     }: {
       inject?: 'html' | 'entry';
@@ -2629,6 +2631,8 @@ describe('pluginAddEntry', () => {
       manifest?: boolean | string;
       ssr?: boolean;
       consumer?: 'client' | 'server';
+      environmentBuild?: { manifest?: boolean | string; modulePreload?: boolean };
+      extraChunks?: Record<string, object>;
       entryName?: string;
     } = {}) {
       mockHasPackageDependency.mockReturnValue(false);
@@ -2684,6 +2688,7 @@ describe('pluginAddEntry', () => {
           name: 'lazy',
           fileName: 'assets/lazy.js',
         },
+        ...extraChunks,
       } as unknown as Rollup.OutputBundle;
       runConfigResolved(plugin, {
         root: '/repo/host',
@@ -2692,10 +2697,14 @@ describe('pluginAddEntry', () => {
         build: { rollupOptions: {}, modulePreload, manifest, ssr },
       } as unknown as ResolvedConfig);
       const emitFile = vi.fn((_file: Rollup.EmittedFile) => 'ref');
+      const environment =
+        consumer || environmentBuild
+          ? { name: 'custom', config: { consumer: consumer ?? 'client', build: environmentBuild } }
+          : undefined;
       const ctx = {
         emitFile,
         getFileName: () => 'assets/hostInit.js',
-        ...(consumer ? { environment: { name: 'custom', config: { consumer } } } : {}),
+        ...(environment ? { environment } : {}),
       } as unknown as Rollup.PluginContext;
       runBuildStart(plugin, ctx, {} as Rollup.NormalizedInputOptions);
       runGenerateBundle(plugin, ctx, {} as Rollup.NormalizedOutputOptions, bundle);
@@ -2753,6 +2762,74 @@ describe('pluginAddEntry', () => {
     it('uses the client hook environment when the last resolved config is SSR', () => {
       expect(buildPreloads({ ssr: true, consumer: 'client' }).asset).toBeDefined();
     });
+
+    it('emits when only the client environment enables build.manifest', () => {
+      // React Router sets `build.manifest` per environment, not at the top level.
+      const { asset } = buildPreloads({
+        manifest: false,
+        environmentBuild: { manifest: true, modulePreload: true },
+      });
+      expect(asset).toBeDefined();
+    });
+
+    it('does not emit when the client environment disables build.manifest', () => {
+      const { asset, bundle } = buildPreloads({
+        html: true,
+        environmentBuild: { manifest: false, modulePreload: true },
+      });
+      expect(asset).toBeUndefined();
+      expect(String((bundle['index.html'] as Rollup.OutputAsset).source)).toContain(
+        'rel="modulepreload"'
+      );
+    });
+
+    it('drops the asset and HTML hints when the client environment disables modulePreload', () => {
+      const { asset, bundle } = buildPreloads({
+        html: true,
+        environmentBuild: { manifest: true, modulePreload: false },
+      });
+      expect(asset).toBeUndefined();
+      expect(String((bundle['index.html'] as Rollup.OutputAsset).source)).not.toContain(
+        'modulepreload'
+      );
+    });
+
+    it.each(['html', 'entry'] as const)(
+      'leaves React Router route entries out with %s injection',
+      (inject) => {
+        const { asset } = buildPreloads({
+          inject,
+          extraChunks: {
+            'assets/root.js': {
+              type: 'chunk',
+              name: 'root',
+              isEntry: true,
+              fileName: 'assets/root.js',
+              facadeModuleId: '/repo/host/app/root.tsx?__react-router-build-client-route',
+              imports: ['assets/helper.js', 'assets/route-only.js'],
+            },
+            'assets/route-only.js': {
+              type: 'chunk',
+              name: 'route-only',
+              fileName: 'assets/route-only.js',
+            },
+            'assets/home-clientLoader.js': {
+              type: 'chunk',
+              name: 'home-clientLoader',
+              isEntry: true,
+              fileName: 'assets/home-clientLoader.js',
+              facadeModuleId: '/repo/host/app/routes/home.tsx?route-chunk=clientLoader',
+            },
+          },
+        });
+        expect(asset).toBeDefined();
+        expect(JSON.parse(String(asset!.source)).hostInit).toEqual([
+          'assets/hostInit.js',
+          'assets/app.js',
+          'assets/helper.js',
+        ]);
+      }
+    );
   });
 
   it('injects host init chunk-chain modulepreloads during build', () => {
