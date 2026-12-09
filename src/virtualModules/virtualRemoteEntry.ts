@@ -1907,6 +1907,14 @@ export function generateRemoteEntry(
           };
           lifecycle.pinned.reveal();
           return args;
+        },
+        beforeInitContainer(args) {
+          // A Webpack host's scope is cloned for the runtime, but Webpack
+          // containers reject init() with any scope object other than their own.
+          for (const { host, runtime, isWebpackScope } of Object.values(__mfRuntimeShareScopes)) {
+            if (isWebpackScope && args.shareScope === runtime) args.shareScope = host;
+          }
+          return args;
         }
       };
     }
