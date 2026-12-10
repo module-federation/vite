@@ -1043,7 +1043,18 @@ export function proxySharedModule(options: {
             return;
           }
           if (shouldSkipTaggedImporterProxy(key, LOAD_SHARE_TAG)) return;
-          if (shouldSkipTaggedImporterProxy(key, PREBUILD_TAG)) return;
+          if (shouldSkipTaggedImporterProxy(key, PREBUILD_TAG)) {
+            // A plugin that resolves the fallback's import again from another importer (Nuxt
+            // pins `vue`) gets the wrapper, which would make the fallback import itself (#1638).
+            const resolved = await this.resolve(source, importer, {
+              ...resolveOptions,
+              skipSelf: true,
+            });
+            if (!resolved?.id.includes(LOAD_SHARE_TAG)) return resolved;
+            return tryResolveFromProjectRoot(
+              getPrebuildResolutionSource(sharedSource, shared[key])
+            );
+          }
           const shareSource =
             key === 'vue' && sharedSource.startsWith('vue/dist/') ? key : sharedSource;
           if (
