@@ -4122,7 +4122,7 @@ describe('vite:module-federation-early-init', () => {
     expect(config.optimizeDeps.needsInterop).toBeUndefined();
   });
 
-  it('resolves only the dts hints runtime plugin for optimizeDeps', () => {
+  it('nests only the dts hints runtime plugin for optimizeDeps', () => {
     const dtsHintsPlugin = '@module-federation/dts-plugin/dynamic-remote-type-hints-plugin';
     const userPlugin = '@module-federation/runtime-core';
     const plugin = (
@@ -4147,13 +4147,7 @@ describe('vite:module-federation-early-init', () => {
 
     expect(config.optimizeDeps.include).not.toContain(dtsHintsPlugin);
     expect(config.optimizeDeps.include).toContain(userPlugin);
-    expect(
-      config.optimizeDeps.include.some(
-        (dep: string) =>
-          dep.includes('@module-federation/dts-plugin') &&
-          dep.includes('dynamic-remote-type-hints-plugin')
-      )
-    ).toBe(true);
+    expect(config.optimizeDeps.include).toContain(`@module-federation/vite > ${dtsHintsPlugin}`);
   });
 
   it('aliases runtime to the ESM entry for non-Rolldown optimizeDeps', () => {
