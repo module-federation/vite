@@ -138,3 +138,46 @@ describe('generateRuntimePluginOption - safe JS literal', () => {
     expect(() => new Function(`return (${code});`)()).not.toThrow();
   });
 });
+
+describe('serializeRuntimeOptions edge values', () => {
+  const evaluate = (code: string) => new Function(`return (${code});`)();
+
+  it('keeps -0', () => {
+    expect(Object.is(evaluate(serializeRuntimeOptions({ zero: -0 })).zero, -0)).toBe(true);
+  });
+
+  it('keeps a symbol without a description distinct from Symbol("")', () => {
+    const { bare, empty } = evaluate(
+      serializeRuntimeOptions({ bare: Symbol(), empty: Symbol('') })
+    );
+    expect(bare.description).toBeUndefined();
+    expect(empty.description).toBe('');
+  });
+
+  it('serializes an invalid Date instead of throwing', () => {
+    const { date } = evaluate(serializeRuntimeOptions({ date: new Date(Number.NaN) }));
+    expect(date).toBeInstanceOf(Date);
+    expect(Number.isNaN(date.getTime())).toBe(true);
+  });
+
+  it.each([
+    ['serializeRuntimeOptions', (value: unknown) => serializeRuntimeOptions({ value })],
+    ['toSafeJsLiteral', (value: unknown) => `{ value: ${toSafeJsLiteral(value)} }`],
+  ])('keeps a JSON-parsed __proto__ key as data with %s', (_name, serialize) => {
+    const value = JSON.parse('{"__proto__": {"polluted": true}, "a": 1}');
+    const rebuilt = evaluate(serialize(value)).value;
+    expect(Object.getPrototypeOf(rebuilt)).toBe(Object.prototype);
+    expect(Object.hasOwn(rebuilt, '__proto__')).toBe(true);
+    expect(rebuilt.polluted).toBeUndefined();
+    expect(rebuilt.a).toBe(1);
+  });
+
+  it.each(['async', 'class', 'function', "'a-b'", '"quoted"', 'get ', 'set '])(
+    'rebuilds a method written as %s()',
+    (name) => {
+      const holder = evaluate(`{ ${name}() { return 7 } }`);
+      const method = Object.values(holder)[0];
+      expect(evaluate(serializeRuntimeOptions({ method })).method()).toBe(7);
+    }
+  );
+});

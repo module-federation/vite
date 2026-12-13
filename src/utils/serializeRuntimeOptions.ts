@@ -10,6 +10,10 @@ const UNSAFE_JS_CHAR_MAP: Record<string, string> = {
   '\u2029': '\\u2029',
 };
 const UNSAFE_JS_CHAR_PATTERN = /[<\u2028\u2029]/g;
+// As a JSON key, `"__proto__"` is an own property; in a JS object literal it sets
+// the prototype instead. Only the computed form defines the property. A raw `"`
+// cannot occur inside a JSON string, so this only ever matches a key.
+const PROTO_KEY_PATTERN = /([{,])"__proto__":/g;
 
 export function toSafeJsLiteral(value: unknown): string {
   const json = JSON.stringify(value);
@@ -17,7 +21,9 @@ export function toSafeJsLiteral(value: unknown): string {
   // than a string. Interpolating that into a template literal previously produced
   // the bare `undefined` keyword in the generated code; preserve that behavior.
   if (json === undefined) return 'undefined';
-  return json.replace(UNSAFE_JS_CHAR_PATTERN, (char) => UNSAFE_JS_CHAR_MAP[char]);
+  return json
+    .replace(UNSAFE_JS_CHAR_PATTERN, (char) => UNSAFE_JS_CHAR_MAP[char])
+    .replace(PROTO_KEY_PATTERN, '$1["__proto__"]:');
 }
 
 const JS_IDENTIFIER_START = '[$_\\p{ID_Start}]';
@@ -54,20 +60,26 @@ export function serializeRuntimeOptions(options: Record<string, unknown>): strin
     const type = typeof val;
 
     if (type === 'string') return toSafeJsLiteral(val);
-    if (type === 'number' || type === 'boolean') return String(val);
+    if (type === 'number') return Object.is(val, -0) ? '-0' : String(val);
+    if (type === 'boolean') return String(val);
     if (type === 'undefined') return 'undefined';
 
     // Handle Symbol
     if (type === 'symbol') {
-      const desc = val.description ?? '';
-      return `Symbol(${toSafeJsLiteral(desc)})`;
+      const desc = val.description;
+      return desc === undefined ? 'Symbol()' : `Symbol(${toSafeJsLiteral(desc)})`;
     }
 
     // Handle Function (returns the function's source code)
     if (type === 'function') return functionToExpression(val);
 
     // 2. Handle special built-in objects
-    if (val instanceof Date) return `new Date(${toSafeJsLiteral(val.toISOString())})`;
+    if (val instanceof Date) {
+      // toISOString() throws a RangeError for an invalid date.
+      return Number.isNaN(val.getTime())
+        ? 'new Date(NaN)'
+        : `new Date(${toSafeJsLiteral(val.toISOString())})`;
+    }
     if (val instanceof RegExp) {
       return `new RegExp(${toSafeJsLiteral(val.source)}, ${toSafeJsLiteral(val.flags)})`;
     }
@@ -99,7 +111,7 @@ export function serializeRuntimeOptions(options: Record<string, unknown>): strin
         const properties: string[] = [];
         for (const key in val) {
           if (Object.hasOwn(val, key)) {
-            properties.push(`${toSafeJsLiteral(key)}: ${valueToCode(val[key])}`);
+            properties.push(`${propertyKeyToCode(key)}: ${valueToCode(val[key])}`);
           }
         }
         return `{${properties.join(', ')}}`;
@@ -119,14 +131,33 @@ export function serializeRuntimeOptions(options: Record<string, unknown>): strin
   // Iterate over the properties of the root 'options' object
   for (const key in options) {
     if (Object.hasOwn(options, key)) {
-      topLevelProps.push(`${toSafeJsLiteral(key)}: ${valueToCode(options[key])}`);
+      topLevelProps.push(`${propertyKeyToCode(key)}: ${valueToCode(options[key])}`);
     }
   }
 
   return `{${topLevelProps.join(', ')}}`;
 }
 
+/**
+ * `"__proto__": value` in an object literal sets the prototype instead of
+ * defining an own property (a JSON-parsed option can carry one); only the
+ * computed form `["__proto__"]: value` defines the property.
+ */
+function propertyKeyToCode(key: string): string {
+  const literal = toSafeJsLiteral(key);
+  return key === '__proto__' ? `[${literal}]` : literal;
+}
+
 const NATIVE_FUNCTION_SOURCE = /\{\s*\[native code\]\s*\}\s*$/;
+
+// A method name is an identifier, a string literal or a number (`'a-b'() {}`).
+const METHOD_NAME = String.raw`(?:[$_\p{ID_Start}][$\u200C\u200D\p{ID_Continue}]*|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\d[\w.]*)`;
+const METHOD_SHORTHAND_PATTERNS: Array<[RegExp, string]> = [
+  [new RegExp(String.raw`^async\s*\*\s*${METHOD_NAME}\s*(\([\s\S]*)$`, 'u'), 'async function* '],
+  [new RegExp(String.raw`^\*\s*${METHOD_NAME}\s*(\([\s\S]*)$`, 'u'), 'function* '],
+  [new RegExp(String.raw`^async\s+${METHOD_NAME}\s*(\([\s\S]*)$`, 'u'), 'async function '],
+  [new RegExp(String.raw`^${METHOD_NAME}\s*(\([\s\S]*)$`, 'u'), 'function '],
+];
 
 /**
  * Turns `Function#toString()` output into a JS expression that is valid as an
@@ -145,31 +176,31 @@ function functionToExpression(fn: Function): string {
     return 'undefined';
   }
 
-  if (NATIVE_FUNCTION_SOURCE.test(source) || /^(async\s+)?(?:get|set)\s+/.test(source)) {
+  if (
+    NATIVE_FUNCTION_SOURCE.test(source) ||
+    /^(async\s+)?(?:get|set)\s+(?:[$_\p{ID_Start}["'\d]|#)/u.test(source)
+  ) {
     return 'undefined';
   }
 
   // FunctionExpression, AsyncFunction, Generator, ClassExpression, or ArrowFunction.
+  // Methods named `async`, `class` or `function` start the same way, so a source
+  // that does not parse as an expression is tried as method shorthand below.
   if (
-    /^(async\s+)?function\b/.test(source) ||
-    /^(async\s*)?\(/.test(source) ||
-    /^class\b/.test(source) ||
-    /^(async\s+)?[$_\p{ID_Start}][$\p{ID_Continue}]*\s*=>/u.test(source)
+    (/^(async\s+)?function\b/.test(source) ||
+      /^(async\s*)?\(/.test(source) ||
+      /^class\b/.test(source) ||
+      /^(async\s+)?[$_\p{ID_Start}][$\p{ID_Continue}]*\s*=>/u.test(source)) &&
+    isParsableExpression(source)
   ) {
-    return isParsableExpression(source) ? source : 'undefined';
+    return source;
   }
 
   // Method shorthand. Drop the method name: object methods may use reserved
   // words, while function declarations may not (`default() {}` is valid but
   // `function default() {}` is not). Computed names cannot be reconstructed
   // safely from Function#toString, so they fall through to `undefined`.
-  const methodPatterns: Array<[RegExp, string]> = [
-    [/^async\s*\*\s*[$_\p{ID_Start}][$\p{ID_Continue}]*\s*(\([\s\S]*)$/u, 'async function* '],
-    [/^\*\s*[$_\p{ID_Start}][$\p{ID_Continue}]*\s*(\([\s\S]*)$/u, 'function* '],
-    [/^async\s+[$_\p{ID_Start}][$\p{ID_Continue}]*\s*(\([\s\S]*)$/u, 'async function '],
-    [/^[$_\p{ID_Start}][$\p{ID_Continue}]*\s*(\([\s\S]*)$/u, 'function '],
-  ];
-  for (const [pattern, prefix] of methodPatterns) {
+  for (const [pattern, prefix] of METHOD_SHORTHAND_PATTERNS) {
     const match = source.match(pattern);
     if (!match) continue;
     const expression = `${prefix}${match[1]}`;
