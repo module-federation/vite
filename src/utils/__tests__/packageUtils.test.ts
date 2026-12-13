@@ -836,6 +836,35 @@ describe('isPackageExportAvailable', () => {
     expect(isPackageExportAvailable(`${packageName}/some/other`, { cwd: hostDir })).toBe(true);
   });
 
+  it.each([
+    [{ '.': { browser: null, default: './server.js' } }, ['browser', 'import', 'default'], false],
+    [{ '.': { browser: null, default: './server.js' } }, ['node', 'import', 'default'], true],
+    [
+      { '.': { import: { browser: null }, default: './index.cjs' } },
+      ['browser', 'import', 'default'],
+      false,
+    ],
+    [{ '.': [null, './index.js'] }, ['browser', 'import', 'default'], true],
+  ])(
+    'lets a null target in %j decide for conditions %j, as Node does',
+    (exportsField, conditions, available) => {
+      const packageName = 'mf-test-null-target';
+      const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-null-target-'));
+      tempDirs.push(root);
+
+      const hostDir = path.join(root, 'apps/host');
+      const packageDir = path.join(hostDir, 'node_modules', packageName);
+      mkdirSync(packageDir, { recursive: true });
+      writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
+      writeFileSync(
+        path.join(packageDir, 'package.json'),
+        JSON.stringify({ name: packageName, exports: exportsField })
+      );
+
+      expect(isPackageExportAvailable(packageName, { cwd: hostDir, conditions })).toBe(available);
+    }
+  );
+
   it('rejects a package root that only publishes subpaths (no "." export)', () => {
     const packageName = 'mf-test-no-root-export';
     const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-no-root-export-'));
