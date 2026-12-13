@@ -34,7 +34,7 @@ import {
   isSsrFetchBodyTooLargeError,
   readResponseTextBounded,
 } from './fetchWithTimeout';
-import { decodeViteId, EXTERNAL_URL_RE, isHttpUrl } from './buildPaths';
+import { decodeViteId, EXTERNAL_URL_RE, isAbsoluteUrl, isHttpUrl } from './buildPaths';
 import { createCodePositionMap } from './codePositionMap';
 import { CodeRewriter } from './codeRewriter';
 import { mfWarn } from './logger';
@@ -367,6 +367,18 @@ const _fs = () => nodeImport('fs') as Promise<typeof import('fs')>;
 const _crypto = () => nodeImport('crypto') as Promise<typeof import('crypto')>;
 const _module = () => nodeImport('module') as Promise<typeof import('module')>;
 const _url = () => nodeImport('url') as Promise<typeof import('url')>;
+
+/**
+ * The URL Node imports `filePath` from. `file://${filePath}` is not one: `#`, `?`
+ * and `%` keep their URL meaning (a project in `~/C#/app` imports `~/C`), a `"`
+ * would end the generated string literal, and Windows paths need `file:///C:/`.
+ * Values that are already URLs pass through unchanged.
+ */
+async function toFileImportUrl(filePath: string): Promise<string> {
+  if (isAbsoluteUrl(filePath)) return filePath;
+  const { pathToFileURL } = await _url();
+  return pathToFileURL(filePath).href;
+}
 
 // RemoteInfo mirrors the shape from @module-federation/runtime-core so the
 // loadEntry hook is compatible with the runtime's lifecycle signature.
@@ -1188,7 +1200,7 @@ function getRequireShimUrl(
     const { writeFileSync } = await _fs();
     const file = join(tmpDir, `node-module-${hashString(contextKey)}.mjs`);
     writeFileSync(file, createRequireShimSource(sharedPkgMap), 'utf8');
-    return `file://${file}`;
+    return toFileImportUrl(file);
   })();
   requireShimCache.set(cacheKey, promise);
   void promise.catch(() => {
@@ -1316,31 +1328,30 @@ function transformSsrCode(
   code: string,
   base: string,
   specifiers: SsrModuleSpecifier[],
-  sharedImports?: Map<string, string>,
+  sharedImportUrls?: Map<string, string>,
   requireShimUrl?: string,
   tempFileUrlMap?: Map<string, string>
 ): string {
   const rewriter = new CodeRewriter(code);
   for (const { start, end, value } of specifiers) {
     if (requireShimUrl && isNodeModuleSpecifier(value)) {
-      rewriter.overwrite(start, end, `"${requireShimUrl}"`);
+      rewriter.overwrite(start, end, JSON.stringify(requireShimUrl));
       continue;
     }
     // Relative specifiers become absolute HTTP URLs. Bare shared package
-    // specifiers become absolute file:// paths so all temp-file modules use
+    // specifiers become absolute file:// URLs so all temp-file modules use
     // the same physical module instance as the host app. Without this, Node
     // resolves bare "react" from the workspace root which may be a different
     // version than the one bundled into the host's server.
-    const resolvedShared = sharedImports?.get(value);
+    const resolvedShared = sharedImportUrls?.get(value);
     const relativeUrl = isRelativeSpecifier(value) ? new URL(value, base).href : undefined;
     // Apply the temp-file map to both normalized relative imports and absolute
     // HTTP imports, while keeping the rewrite scoped to actual specifiers.
     const absoluteHttpUrl = isHttpUrl(value) ? value : undefined;
     const httpUrl = relativeUrl ?? absoluteHttpUrl;
     const tempFileUrl = httpUrl ? tempFileUrlMap?.get(httpUrl) : undefined;
-    const replacement =
-      tempFileUrl ?? relativeUrl ?? (resolvedShared && `file://${resolvedShared}`);
-    if (replacement) rewriter.overwrite(start, end, `"${replacement}"`);
+    const replacement = tempFileUrl ?? relativeUrl ?? resolvedShared;
+    if (replacement) rewriter.overwrite(start, end, JSON.stringify(replacement));
   }
   return neutralizeBrowserPreloadHelpers(rewriter.toString());
 }
@@ -1367,8 +1378,8 @@ function isVitePreloadHelperSpecifier(specifier: string): boolean {
   return specifier.includes('preload-helper');
 }
 
-function getTempFileImportUrl(filePath: string, versionKey: string): string {
-  return `file://${filePath}?v=${encodeURIComponent(versionKey)}`;
+async function getTempFileImportUrl(filePath: string, versionKey: string): Promise<string> {
+  return `${await toFileImportUrl(filePath)}?v=${encodeURIComponent(versionKey)}`;
 }
 
 type TempFileGraphOptions = {
@@ -1474,13 +1485,24 @@ async function fetchEsmToTempFile(url: string, graph: TempFileGraph): Promise<st
         // Keep every generated edge on the same versioned ESM URL as the
         // root import. Without this query, a cycle back to the root resolves
         // `file:///.../root.js` separately from `file:///.../root.js?v=...`.
-        subMap.set(u, getTempFileImportUrl(tmpPath, versionKey));
+        subMap.set(u, await getTempFileImportUrl(tmpPath, versionKey));
       })
     );
 
     // Expand wildcard shared entries to the concrete subpaths used by this
     // module before rewriting imports to host-resolved file URLs.
     const sharedImports = sharedPkgMap && (await resolveSharedImports(specifiers, sharedPkgMap));
+    const sharedImportUrls =
+      sharedImports &&
+      new Map(
+        await Promise.all(
+          Array.from(
+            sharedImports,
+            async ([specifier, resolved]) =>
+              [specifier, await toFileImportUrl(resolved)] as [string, string]
+          )
+        )
+      );
 
     // Transform code: absolute HTTP URLs → file:// paths for temp files,
     // and bare shared package specifiers → absolute file:// paths.
@@ -1488,7 +1510,7 @@ async function fetchEsmToTempFile(url: string, graph: TempFileGraph): Promise<st
       sharedPkgMap?.size && specifiers.some(({ value }) => isNodeModuleSpecifier(value))
         ? await getRequireShimUrl(tmpDir, sharedPkgMap, contextKey)
         : undefined;
-    code = transformSsrCode(code, base, specifiers, sharedImports, requireShimUrl, subMap);
+    code = transformSsrCode(code, base, specifiers, sharedImportUrls, requireShimUrl, subMap);
 
     const { writeFileSync } = await _fs();
     writeFileSync(tmpFile, code, 'utf8');
@@ -1548,7 +1570,7 @@ async function importTempModule(
 ): Promise<{ init: unknown; get: unknown }> {
   // The version query busts Node's ESM module cache (and any stale resolution
   // state) when a remote redeploys: same temp path + new version → fresh module.
-  return (await import(/* @vite-ignore */ `${filePath}?v=${encodeURIComponent(versionKey)}`)) as {
+  return (await import(/* @vite-ignore */ await getTempFileImportUrl(filePath, versionKey))) as {
     init: unknown;
     get: unknown;
   };
