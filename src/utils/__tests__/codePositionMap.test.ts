@@ -124,4 +124,28 @@ describe('createCodePositionMap', () => {
       expect(positions[source.indexOf('/ divisor')]).toBe(1);
     }
   );
+
+  it.each([
+    ['an apostrophe', "const Banner = () => <p>Don't miss it</p>;\nexport const answer = 1;"],
+    ['a quotation mark', 'const Quote = () => <q>"Hello</q>;\nexport const answer = 1;'],
+  ])('keeps the code after %s in JSX text', (_name, source) => {
+    const positions = createCodePositionMap(source);
+
+    expect(positions[source.indexOf('export')]).toBe(1);
+  });
+
+  it.each([
+    ['`export default`', `export default"it's"; export const answer = 1;`],
+    ['a quoted method name', `const o = { get"it's"() { return 1 } }; export const answer = 1;`],
+    ['a CRLF line continuation', 'const s = "a\\\r\nit\'s"; export const answer = 1;'],
+    [
+      'a JSX attribute over two lines',
+      `const A = <a title="first\nit's">x</a>; export const answer = 1;`,
+    ],
+  ])('masks a string after %s', (_name, source) => {
+    const positions = createCodePositionMap(source);
+
+    expect(positions[source.indexOf("it's")]).toBe(0);
+    expect(positions[source.indexOf('export const answer')]).toBe(1);
+  });
 });

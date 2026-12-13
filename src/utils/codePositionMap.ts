@@ -14,6 +14,29 @@ const REGEX_PREFIX_KEYWORDS = new Set([
   'yield',
 ]);
 const CONTROL_PAREN_KEYWORDS = new Set(['if', 'while', 'for', 'with', 'switch', 'catch']);
+// Words a string literal may directly follow without whitespace (`return"x"`,
+// `export default"x"`, `import'x'`, `as'name'`, and the quoted method names of
+// minified code: `get"a-b"(){}`). After any other word, a quote is not a string start.
+const STRING_PREFIX_WORDS = new Set([
+  ...REGEX_PREFIX_KEYWORDS,
+  'accessor',
+  'as',
+  'async',
+  'default',
+  'export',
+  'extends',
+  'from',
+  'get',
+  'import',
+  'is',
+  'keyof',
+  'module',
+  'of',
+  'readonly',
+  'satisfies',
+  'set',
+  'static',
+]);
 
 // The scanner tests every character, so ASCII is answered by char code and only
 // other characters reach the equivalent Unicode regex.
@@ -71,6 +94,61 @@ function isJsxClosingTagSlash(code: string, slashIndex: number): boolean {
   while (isWhitespace(code[cursor])) cursor++;
 
   return code[cursor] === '>';
+}
+
+function previousCodeChar(code: string, index: number, positions: Uint8Array): string | undefined {
+  let previous = index - 1;
+  while (previous >= 0 && (isWhitespace(code[previous]) || !positions[previous])) previous--;
+  return previous >= 0 ? code[previous] : undefined;
+}
+
+/**
+ * A quote right after a word that cannot precede a string is not a string start:
+ * an identifier followed by a string literal is a syntax error, so this is JSX
+ * text such as the apostrophe in `<p>Don't</p>`.
+ */
+function followsNonPrefixWord(code: string, quoteIndex: number): boolean {
+  if (!isIdentifierPart(code[quoteIndex - 1])) return false;
+  let wordStart = quoteIndex - 1;
+  while (wordStart > 0 && isIdentifierPart(code[wordStart - 1])) wordStart--;
+  return !STRING_PREFIX_WORDS.has(code.slice(wordStart, quoteIndex));
+}
+
+/**
+ * End (exclusive) of the quoted string opening at `start`, or `undefined` when the
+ * quote cannot open one. A JavaScript string literal cannot contain a raw line
+ * break, so a quote left open at the end of its line is JSX text (`<p>Don't</p>`)
+ * rather than a string; scanning on would mask everything up to the next quote of
+ * the same kind, possibly at the end of the file. A JSX attribute value
+ * (`title="…"`, after `=`) may span lines and keeps scanning to its closing quote,
+ * or stays masked through EOF when it has none.
+ */
+function findQuotedStringEnd(
+  code: string,
+  start: number,
+  positions: Uint8Array
+): number | undefined {
+  if (followsNonPrefixWord(code, start)) return undefined;
+  const quote = code[start];
+  let index = start + 1;
+  let canSpanLines: boolean | undefined;
+  while (index < code.length) {
+    const char = code[index];
+    if (char === '\\') {
+      // A line continuation may be `\` followed by CRLF.
+      index += code[index + 1] === '\r' && code[index + 2] === '\n' ? 3 : 2;
+      continue;
+    }
+    if (char === quote) return index + 1;
+    if (char === '\n' || char === '\r') {
+      canSpanLines ??= previousCodeChar(code, start, positions) === '=';
+      if (!canSpanLines) return undefined;
+    }
+    index++;
+  }
+  // The end of the file ends the line too.
+  canSpanLines ??= previousCodeChar(code, start, positions) === '=';
+  return canSpanLines ? code.length : undefined;
 }
 
 /** Mark comments, string/template literals, and regular expressions as non-code. */
@@ -138,20 +216,16 @@ export function createCodePositionMap(
       continue;
     }
     if (char === '"' || char === "'") {
-      const quote = char;
-      const start = index++;
-      while (index < code.length) {
-        if (code[index] === '\\') {
-          index += 2;
-          continue;
-        }
-        if (code[index] === quote) {
-          index++;
-          break;
-        }
+      const end = findQuotedStringEnd(code, index, positions);
+      if (end === undefined) {
+        // Not a string literal: JSX text such as `<p>Don't</p>`. Treat the quote
+        // as an ordinary character so it cannot mask the code that follows.
         index++;
+        canStartRegex = false;
+        continue;
       }
-      mask(start, index);
+      mask(index, end);
+      index = end;
       canStartRegex = false;
       continue;
     }
