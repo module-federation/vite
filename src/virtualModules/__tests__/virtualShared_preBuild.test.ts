@@ -505,6 +505,7 @@ vi.mock('fs', () => ({
       filePath.endsWith('/repo/packages/multi-declarator.js') ||
       filePath.endsWith('/repo/packages/postfix-multi-declarator.js') ||
       filePath.endsWith('/repo/packages/semicolonless-jsx.jsx') ||
+      filePath.endsWith('/repo/packages/jsx-apostrophe.jsx') ||
       filePath.endsWith('/repo/packages/string-export-list.js') ||
       filePath.endsWith('/repo/packages/trailing-comma-export-list.js') ||
       filePath.endsWith('/repo/packages/default-reexport-list.js') ||
@@ -648,6 +649,13 @@ export function pick<
     }
     if (filePath.endsWith('/repo/packages/postfix-multi-declarator.js')) {
       return 'export let first = count++ / total, second = /x/;';
+    }
+    if (filePath.endsWith('/repo/packages/jsx-apostrophe.jsx')) {
+      return `export function Banner() {
+  return <p>Don't miss it</p>
+}
+
+export const value = 1`;
     }
     if (filePath.endsWith('/repo/packages/semicolonless-jsx.jsx')) {
       return `export const a = 1, b = 2
@@ -2465,6 +2473,28 @@ describe('writeLoadShareModule', () => {
       'b',
       'later',
     ]);
+  });
+
+  it('keeps the exports after an apostrophe in JSX text', () => {
+    const pkg = 'mock-package-with-reserved';
+    const mockShareItem: ShareItem = {
+      name: pkg,
+      from: '',
+      version: '1.0.0',
+      shareConfig: {
+        import: '/repo/packages/jsx-apostrophe.jsx',
+        singleton: true,
+        strictVersion: false,
+        requiredVersion: '^1.0.0',
+      },
+      scope: 'default',
+    };
+
+    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+
+    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+
+    expectLiveSingletonProxy(generatedCode, pkg, ['Banner', 'value']);
   });
 
   it('does not treat string-named export lists as complete', () => {
