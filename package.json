@@ -79,7 +79,8 @@
   "dependencies": {
     "@module-federation/dts-plugin": "2.9.7",
     "@module-federation/runtime": "2.9.7",
-    "@module-federation/sdk": "2.9.7"
+    "@module-federation/sdk": "2.9.7",
+    "parse5": "8.1.1"
   },
   "devDependencies": {
     "@playwright/test": "1.62.0",

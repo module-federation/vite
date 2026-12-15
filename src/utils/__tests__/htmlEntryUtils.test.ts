@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   findModuleImportDescriptors,
   findModuleImportSources,
@@ -283,6 +283,75 @@ describe('getScannableModuleSource', () => {
 });
 
 describe('rewriteEntryScripts', () => {
+  it.each([
+    ['classic script with data-type', '<script data-type="module" src="/ignored.js"></script>'],
+    ['HTML comment', '<!-- <script type="module" src="/ignored.js"></script> -->'],
+    ['template content', '<template><script type=module src=/ignored.js></script></template>'],
+    ['noscript content', '<noscript><script type=module src=/ignored.js></script></noscript>'],
+  ])('does not treat %s as an entry script', (_name, html) => {
+    const proxy = vi.fn(() => '/proxy.js');
+    expect(rewriteEntryScripts(html, proxy)).toBe(html);
+    expect(proxy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      '<script type="module" data-src="/lazy.js" src="/a.js" defer></script>',
+      '<script type="module" data-src="/lazy.js" src="/proxy.js" defer></script>',
+      '/a.js',
+    ],
+    [
+      '<script type=module src=/a.js?v=1></script>',
+      '<script type=module src="/proxy.js"></script>',
+      '/a.js?v=1',
+    ],
+    [
+      '<SCRIPT TYPE = "Module" SRC = "/a.js" data-label="A > B"></SCRIPT>',
+      '<SCRIPT TYPE = "Module" src="/proxy.js" data-label="A > B"></SCRIPT>',
+      '/a.js',
+    ],
+    [
+      '<script data-label="A > B vite-ignore here" type="module" src="/a.js"></script>',
+      '<script data-label="A > B vite-ignore here" type="module" src="/proxy.js"></script>',
+      '/a.js',
+    ],
+    [
+      '<script type=module src="/a.js?v=1&amp;lang=en"></script>',
+      '<script type=module src="/proxy.js"></script>',
+      '/a.js?v=1&lang=en',
+    ],
+  ])('rewrites only the parsed src attribute in %s', (html, expected, src) => {
+    const proxy = vi.fn(() => '/proxy.js');
+    expect(rewriteEntryScripts(html, proxy)).toBe(expected);
+    expect(proxy).toHaveBeenCalledExactlyOnceWith(src);
+  });
+
+  it('still finds the entry after comment-like text in a real inline script', () => {
+    const inline = '<script>const marker = "<!--";</script>';
+    const html = inline + '<script type="module" src="/a.js"></script>';
+    const proxy = vi.fn(() => '/proxy.js');
+    expect(rewriteEntryScripts(html, proxy)).toBe(
+      inline + '<script type="module" src="/proxy.js"></script>'
+    );
+    expect(proxy).toHaveBeenCalledExactlyOnceWith('/a.js');
+  });
+
+  it('keeps the first duplicate attribute, as parsed by a browser', () => {
+    const html = '<script type=module src="/a.js" src="/ignored.js"></script>';
+    const proxy = vi.fn(() => '/proxy.js');
+    expect(rewriteEntryScripts(html, proxy)).toBe(
+      '<script type=module src="/proxy.js" src="/ignored.js"></script>'
+    );
+    expect(proxy).toHaveBeenCalledExactlyOnceWith('/a.js');
+  });
+
+  it('writes a valid quoted HTML attribute for the proxy URL', () => {
+    const html = '<script type=module src="/a.js"></script>';
+    expect(rewriteEntryScripts(html, () => '/proxy.js?v=1&language=en')).toBe(
+      '<script type=module src="/proxy.js?v=1&amp;language=en"></script>'
+    );
+  });
+
   it('rewrites a module script tag to a proxy src', () => {
     const html = '<html><body><script type="module" src="/src/main.js"></script></body></html>';
     const result = rewriteEntryScripts(html, (src) => `/proxy?entry=${encodeURIComponent(src)}`);

@@ -1,3 +1,4 @@
+import { html as htmlNames, parse, type DefaultTreeAdapterTypes } from 'parse5';
 import { createCodePositionMap } from './codePositionMap';
 
 export interface ModuleImportDescriptor {
@@ -169,18 +170,45 @@ export function rewriteEntryScripts(
   html: string,
   createProxySrc: (entrySrc: string) => string
 ): string {
-  const scriptTagRegex =
-    /<script\b(?=[^>]*\btype=["']module["'])(?=[^>]*\bsrc=["'][^"']+["'])([^>]*)>/gi;
+  // Source locations let us replace just the real src attribute without
+  // reserializing the document or mistaking comments and script text for tags.
+  const document = parse(html, { sourceCodeLocationInfo: true });
+  const pending: DefaultTreeAdapterTypes.Node[] = [document];
+  const entries: { start: number; end: number; src: string }[] = [];
+  while (pending.length > 0) {
+    const node = pending.pop()!;
+    // Template contents live in a separate fragment and are not active scripts.
+    if ('childNodes' in node) {
+      for (const child of node.childNodes) pending.push(child);
+    }
+    if (
+      !('tagName' in node) ||
+      node.tagName !== 'script' ||
+      node.namespaceURI !== htmlNames.NS.HTML
+    ) {
+      continue;
+    }
+    if (node.attrs.find(({ name }) => name === 'type')?.value.toLowerCase() !== 'module') {
+      continue;
+    }
+    if (node.attrs.some(({ name }) => name === 'vite-ignore')) continue;
 
-  return html.replace(scriptTagRegex, (match, attrs) => {
-    if (/\svite-ignore(?:\s|=|\/|$)/i.test(attrs)) return match;
-    const srcMatch = attrs.match(/\bsrc=["']([^"']+)["']/i);
-    if (!srcMatch) return match;
-    const originalSrc = srcMatch[1];
-    if (originalSrc.includes('@vite/client')) return match;
-    const proxySrc = createProxySrc(originalSrc);
-    return match.replace(srcMatch[0], `src=${JSON.stringify(proxySrc)}`);
-  });
+    const src = node.attrs.find(({ name }) => name === 'src')?.value.trim();
+    const location = node.sourceCodeLocation?.attrs?.src;
+    if (!src || !location || src.includes('@vite/client')) continue;
+    entries.push({ start: location.startOffset, end: location.endOffset, src });
+  }
+
+  let offset = 0;
+  let result = '';
+  for (const { start, end, src } of entries.sort((a, b) => a.start - b.start)) {
+    const proxy = createProxySrc(src).replace(/[&"<]/g, (char) =>
+      char === '&' ? '&amp;' : char === '"' ? '&quot;' : '&lt;'
+    );
+    result += html.slice(offset, start) + `src="${proxy}"`;
+    offset = end;
+  }
+  return result + html.slice(offset);
 }
 
 export function injectEntryScript(html: string, initSrc: string): string {

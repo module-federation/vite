@@ -1952,6 +1952,50 @@ describe('pluginAddEntry', () => {
     expect(result).not.toContain('<script type="module">');
   });
 
+  it('rewrites the active dev entry after comments and inline script text', async () => {
+    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-html-attributes-'));
+    const filename = path.join(tempDir, 'index.html');
+    const comment = '<!-- <script type=module src=/old.js></script> -->';
+    const inline = '<script>const marker = "<!--";</script>';
+    const html = `<html><head>${comment}</head><body>${inline}<script type = module data-src="/lazy.js" src=/src/main.tsx></script></body></html>`;
+    try {
+      fs.writeFileSync(filename, html);
+      const [servePlugin] = addEntry({
+        entryName: 'hostInit',
+        entryPath: 'virtual:mf-host-init',
+        inject: 'html',
+      });
+      runConfig(
+        servePlugin,
+        {} as ConfigPluginContext,
+        {},
+        { command: 'serve', mode: 'development' }
+      );
+      runConfigResolved(servePlugin, {
+        base: '/',
+        root: tempDir,
+        build: { rollupOptions: {} },
+      } as unknown as ResolvedConfig);
+
+      const result = await runTransformIndexHtml(servePlugin, html, {
+        filename,
+        path: '/index.html',
+        server: undefined,
+        originalUrl: '/index.html',
+      });
+      expect(typeof result).toBe('string');
+      if (typeof result !== 'string')
+        throw new Error('transformIndexHtml should return html string');
+      expect(result).toContain(comment);
+      expect(result).toContain(inline);
+      expect(result).toContain(
+        `<script type = module data-src="/lazy.js" src="${toViteEncodedId('virtual:mf-html-entry-proxy?')}`
+      );
+    } finally {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
   it('resolves virtual dev html entries through Vite before bootstrapping', async () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-html-virtual-entry-'));
     fs.writeFileSync(path.join(tempDir, 'index.html'), '<html></html>');
