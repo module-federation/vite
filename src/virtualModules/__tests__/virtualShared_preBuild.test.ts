@@ -4815,6 +4815,31 @@ describe('writeLoadShareModule', () => {
     expect(writeSyncSpy.mock.calls.at(-1)?.[0]).toContain('import * as __mfLocalShare');
   });
 
+  it('defers react-dom/client fallbacks in dev remotes that have their own remotes', () => {
+    // Regression (#1646): the static local renderer was evaluated against the
+    // host's react and failed React's version check.
+    const shareItem: ShareItem = {
+      name: 'react-dom/client',
+      from: '',
+      version: '19.2.0',
+      shareConfig: { singleton: true, strictVersion: false, requiredVersion: '^19.0.0' },
+      scope: 'default',
+    };
+    const options = (exposes?: Record<string, string>) =>
+      normalizeModuleFederationOptions({
+        name: 'app1',
+        exposes,
+        remotes: { remote: 'remote@http://localhost:5001/remoteEntry.js' },
+        shared: { 'react-dom/client': { singleton: true } },
+      });
+
+    writeLoadShareModule('react-dom/client', shareItem, 'serve', options({ './A': './src/A' }));
+    expect(writeSyncSpy.mock.calls.at(-1)?.[0]).not.toContain('import * as __mfLocalShare');
+
+    writeLoadShareModule('react-dom/client', shareItem, 'serve', options());
+    expect(writeSyncSpy.mock.calls.at(-1)?.[0]).toContain('import * as __mfLocalShare');
+  });
+
   it('keeps the static react-dom/client fallback in vinext entry-injected hosts', () => {
     // vinext's browser bootstrap calls hydrateRoot before a deferred import binds.
     hasPackageDependencyMock.mockImplementation((pkg) => pkg === 'vinext');
