@@ -96,10 +96,11 @@ function isJsxClosingTagSlash(code: string, slashIndex: number): boolean {
   return code[cursor] === '>';
 }
 
-function previousCodeChar(code: string, index: number, positions: Uint8Array): string | undefined {
+/** Index of the last code character before `index`, skipping whitespace and masked text; -1 if none. */
+function previousCodeIndex(code: string, index: number, positions: Uint8Array): number {
   let previous = index - 1;
   while (previous >= 0 && (isWhitespace(code[previous]) || !positions[previous])) previous--;
-  return previous >= 0 ? code[previous] : undefined;
+  return previous;
 }
 
 /**
@@ -141,13 +142,13 @@ function findQuotedStringEnd(
     }
     if (char === quote) return index + 1;
     if (char === '\n' || char === '\r') {
-      canSpanLines ??= previousCodeChar(code, start, positions) === '=';
+      canSpanLines ??= code[previousCodeIndex(code, start, positions)] === '=';
       if (!canSpanLines) return undefined;
     }
     index++;
   }
   // The end of the file ends the line too.
-  canSpanLines ??= previousCodeChar(code, start, positions) === '=';
+  canSpanLines ??= code[previousCodeIndex(code, start, positions)] === '=';
   return canSpanLines ? code.length : undefined;
 }
 
@@ -275,8 +276,7 @@ export function createCodePositionMap(
       const isControlParen = CONTROL_PAREN_KEYWORDS.has(word);
       canStartRegex = REGEX_PREFIX_KEYWORDS.has(word);
       if (isControlParen || canStartRegex) {
-        let previous = start - 1;
-        while (previous >= 0 && (isWhitespace(code[previous]) || !positions[previous])) previous--;
+        const previous = previousCodeIndex(code, start, positions);
         // A property named `if`/`else`/etc. is not a keyword: `a.else / 2` is a division.
         // A spread (`...await /re/`) keeps the keyword.
         if (code[previous] === '.' && code[previous - 1] !== '.') canStartRegex = false;
