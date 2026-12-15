@@ -1492,20 +1492,13 @@ async function fetchEsmToTempFile(url: string, graph: TempFileGraph): Promise<st
     // Expand wildcard shared entries to the concrete subpaths used by this
     // module before rewriting imports to host-resolved file URLs.
     const sharedImports = sharedPkgMap && (await resolveSharedImports(specifiers, sharedPkgMap));
-    const sharedImportUrls =
-      sharedImports &&
-      new Map(
-        await Promise.all(
-          Array.from(
-            sharedImports,
-            async ([specifier, resolved]) =>
-              [specifier, await toFileImportUrl(resolved)] as [string, string]
-          )
-        )
-      );
+    const sharedImportUrls = new Map<string, string>();
+    for (const [specifier, resolved] of sharedImports ?? []) {
+      sharedImportUrls.set(specifier, await toFileImportUrl(resolved));
+    }
 
-    // Transform code: absolute HTTP URLs → file:// paths for temp files,
-    // and bare shared package specifiers → absolute file:// paths.
+    // Transform code: absolute HTTP URLs → file:// URLs for temp files,
+    // and bare shared package specifiers → absolute file:// URLs.
     const requireShimUrl =
       sharedPkgMap?.size && specifiers.some(({ value }) => isNodeModuleSpecifier(value))
         ? await getRequireShimUrl(tmpDir, sharedPkgMap, contextKey)
