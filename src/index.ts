@@ -1548,6 +1548,33 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
           const mfChunk = mfChunkName(id);
           if (mfChunk) return mfChunk;
           if (typeof userManualChunks === 'function') {
+            // Skip modules that are in Rollup's graph only because something called `this.load()`
+            // on them. Vite 5–7's CommonJS plugin does that from resolveId for every CommonJS
+            // candidate, including the subpaths shared entry lookups probe (react/jsx-runtime,
+            // react-dom/profiling, ...) when the app never imports them. Rollup never links such
+            // a module but still offers it to manualChunks, and rendering it in a manual chunk
+            // crashes.
+            const info = (
+              rest[0] as
+                | {
+                    getModuleInfo?: (id: string) => {
+                      isEntry: boolean;
+                      importers: readonly string[];
+                      dynamicImporters: readonly string[];
+                      implicitlyLoadedAfterOneOf?: readonly string[];
+                    } | null;
+                  }
+                | undefined
+            )?.getModuleInfo?.(id);
+            if (
+              info &&
+              !info.isEntry &&
+              info.importers.length === 0 &&
+              info.dynamicImporters.length === 0 &&
+              !info.implicitlyLoadedAfterOneOf?.length
+            ) {
+              return undefined;
+            }
             return userManualChunks(id, ...rest) ?? undefined;
           }
           return undefined;
