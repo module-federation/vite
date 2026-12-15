@@ -2301,17 +2301,23 @@ export function writeLoadShareModule(
     // solid-js/web re-exports solid-js at evaluation time and would snapshot its unbound exports.
     pkg !== 'solid-js' &&
     !isSharedSingletonConsumedByPeer(pkg, options, true);
+  // A dev remote that also has remotes must not evaluate its unused local
+  // react-dom/client either: it fails React's version check against the
+  // host's react (#1646).
+  const servesRemoteSingletonFallback =
+    command !== 'build' &&
+    isSingleton &&
+    (isRemoteOnlyContainer(options) ||
+      (pkg === REACT_DOM_CLIENT_SHARE && isRemoteContainer(options)));
   const usesDeferredSingletonFallback =
     hasCompleteExportCoverage &&
     shareItem.shareConfig.eager !== true &&
     (isWorkspacePackage ||
       negotiatesSingletonWithRemotes ||
-      (command !== 'build' && isRemoteOnlyContainer(options) && isSingleton) ||
+      servesRemoteSingletonFallback ||
       (command === 'build' &&
         isRemoteContainer(options) &&
         !isSharedSingletonConsumedByPeer(pkg, options, true)));
-  const servesRemoteSingletonFallback =
-    command !== 'build' && isRemoteOnlyContainer(options) && isSingleton;
   const isConsumedByPeerSingleton = isSharedSingletonConsumedByPeer(pkg, options);
   const usesEntryInjectedRemoteFallback =
     hasCompleteExportCoverage &&
