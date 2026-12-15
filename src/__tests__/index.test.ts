@@ -1445,7 +1445,12 @@ describe('module-federation-esm-shims', () => {
     // Only `this.load()` put this one in the graph; Rollup crashes rendering it in a manual chunk.
     expect(output.manualChunks('/node_modules/react/jsx-runtime.js', meta)).toBeUndefined();
     expect(userManualChunks).not.toHaveBeenCalled();
-    for (const id of Object.keys(infos).slice(1)) {
+    for (const id of [
+      '/node_modules/react/index.js',
+      '/node_modules/lazy/index.js',
+      '/node_modules/implicit/index.js',
+      '/node_modules/entry/index.js',
+    ]) {
       expect(output.manualChunks(id, meta)).toBe('vendor');
     }
     expect(userManualChunks).toHaveBeenCalledTimes(4);
