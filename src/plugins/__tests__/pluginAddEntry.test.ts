@@ -1897,7 +1897,23 @@ describe('pluginAddEntry', () => {
     expect(result?.code).toContain('await initHost();');
   });
 
-  it('rewrites dev html entry scripts to external proxy modules instead of inline scripts', async () => {
+  const entryHtmlCases = [
+    {
+      name: 'rewrites dev HTML entry scripts to external proxy modules',
+      beforeEntry: '',
+      attrs: 'type="module"',
+      src: '"/src/main.tsx"',
+    },
+    {
+      name: 'rewrites the active entry after comments and inline script text',
+      beforeEntry:
+        '<!-- <script type=module src=/old.js></script> --><script>const marker = "<!--";</script>',
+      attrs: 'type = module data-src="/lazy.js"',
+      src: '/src/main.tsx',
+    },
+  ];
+
+  it.each(entryHtmlCases)('$name', async ({ beforeEntry, attrs, src }) => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-html-'));
     fs.writeFileSync(path.join(tempDir, 'index.html'), '<html></html>');
 
@@ -1934,7 +1950,7 @@ describe('pluginAddEntry', () => {
 
     const result = await runTransformIndexHtml(
       servePlugin,
-      '<html><head><script type="module" src="/@vite/client"></script></head><body><script type="module" src="/src/main.tsx"></script></body></html>',
+      `<html><head><script type="module" src="/@vite/client"></script></head><body>${beforeEntry}<script ${attrs} src=${src}></script></body></html>`,
       {
         filename: path.join(tempDir, 'index.html'),
         path: '/index.html',
@@ -1947,53 +1963,12 @@ describe('pluginAddEntry', () => {
     if (typeof result !== 'string') throw new Error('transformIndexHtml should return html string');
 
     expect(result).toContain('src="/@vite/client"');
-    expect(result).toContain(`src="${toViteEncodedId('virtual:mf-html-entry-proxy?')}`);
+    if (beforeEntry) expect(result).toContain(beforeEntry);
+    expect(result).toContain(
+      `<script ${attrs} src="${toViteEncodedId('virtual:mf-html-entry-proxy?')}`
+    );
     expect(result).not.toContain('await import(');
     expect(result).not.toContain('<script type="module">');
-  });
-
-  it('rewrites the active dev entry after comments and inline script text', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-html-attributes-'));
-    const filename = path.join(tempDir, 'index.html');
-    const comment = '<!-- <script type=module src=/old.js></script> -->';
-    const inline = '<script>const marker = "<!--";</script>';
-    const html = `<html><head>${comment}</head><body>${inline}<script type = module data-src="/lazy.js" src=/src/main.tsx></script></body></html>`;
-    try {
-      fs.writeFileSync(filename, html);
-      const [servePlugin] = addEntry({
-        entryName: 'hostInit',
-        entryPath: 'virtual:mf-host-init',
-        inject: 'html',
-      });
-      runConfig(
-        servePlugin,
-        {} as ConfigPluginContext,
-        {},
-        { command: 'serve', mode: 'development' }
-      );
-      runConfigResolved(servePlugin, {
-        base: '/',
-        root: tempDir,
-        build: { rollupOptions: {} },
-      } as unknown as ResolvedConfig);
-
-      const result = await runTransformIndexHtml(servePlugin, html, {
-        filename,
-        path: '/index.html',
-        server: undefined,
-        originalUrl: '/index.html',
-      });
-      expect(typeof result).toBe('string');
-      if (typeof result !== 'string')
-        throw new Error('transformIndexHtml should return html string');
-      expect(result).toContain(comment);
-      expect(result).toContain(inline);
-      expect(result).toContain(
-        `<script type = module data-src="/lazy.js" src="${toViteEncodedId('virtual:mf-html-entry-proxy?')}`
-      );
-    } finally {
-      fs.rmSync(tempDir, { recursive: true, force: true });
-    }
   });
 
   it('resolves virtual dev html entries through Vite before bootstrapping', async () => {
