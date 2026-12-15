@@ -3,6 +3,8 @@ node_modules
 !integration/fixtures/react-skew-host/node_modules/**
 !integration/fixtures/react-skew-remote/node_modules/
 !integration/fixtures/react-skew-remote/node_modules/**
+!integration/fixtures/react-vendor-chunks/node_modules/
+!integration/fixtures/react-vendor-chunks/node_modules/**
 dist
 .DS_Store
 .idea

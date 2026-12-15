@@ -1418,6 +1418,39 @@ describe('module-federation-esm-shims', () => {
     expect(mfWarn).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves modules nothing imports out of user manualChunks', () => {
+    const plugin = getEsmShimsPlugin();
+    const userManualChunks = vi.fn((_id: string) => 'vendor');
+    const output: any = { manualChunks: userManualChunks };
+    const config: any = { build: { rollupOptions: { output } } };
+
+    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+
+    const moduleInfo = (info: object) => ({
+      isEntry: false,
+      importers: [],
+      dynamicImporters: [],
+      implicitlyLoadedAfterOneOf: [],
+      ...info,
+    });
+    const infos: Record<string, ReturnType<typeof moduleInfo>> = {
+      '/node_modules/react/jsx-runtime.js': moduleInfo({}),
+      '/node_modules/react/index.js': moduleInfo({ importers: ['/src/main.js'] }),
+      '/node_modules/lazy/index.js': moduleInfo({ dynamicImporters: ['/src/main.js'] }),
+      '/node_modules/implicit/index.js': moduleInfo({ implicitlyLoadedAfterOneOf: ['/src/a.js'] }),
+      '/node_modules/entry/index.js': moduleInfo({ isEntry: true }),
+    };
+    const meta = { getModuleInfo: (id: string) => infos[id] ?? null };
+
+    // Only `this.load()` put this one in the graph; Rollup crashes rendering it in a manual chunk.
+    expect(output.manualChunks('/node_modules/react/jsx-runtime.js', meta)).toBeUndefined();
+    expect(userManualChunks).not.toHaveBeenCalled();
+    for (const id of Object.keys(infos).slice(1)) {
+      expect(output.manualChunks(id, meta)).toBe('vendor');
+    }
+    expect(userManualChunks).toHaveBeenCalledTimes(4);
+  });
+
   it('ignores the object form of manualChunks on the rollup path and warns', () => {
     const plugin = getEsmShimsPlugin();
     const runtimeInitId = virtualRuntimeInitStatus.getImportId();
