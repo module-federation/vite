@@ -155,6 +155,9 @@ vi.mock('../../utils/packageUtils', async (importOriginal) => ({
     if (pkg === 'mock-package-nested-template-literal') {
       return '/repo/apps/remote/node_modules/mock-package-nested-template-literal/index.js';
     }
+    if (pkg === 'mock-package-export-in-identifiers') {
+      return '/repo/apps/remote/node_modules/mock-package-export-in-identifiers/index.js';
+    }
     if (pkg === 'mock-package-export-method-call') {
       return '/repo/apps/remote/node_modules/mock-package-export-method-call/index.js';
     }
@@ -744,6 +747,14 @@ export const buttonBase = 1;`;
         "const text = `${`'`}`;",
         'export const answer = text.length;',
         'export const guarded = `${(() => { if (true) /"/.test("x"); })()}`, afterGuard = 2;',
+      ].join('\n');
+    }
+    if (filePath.endsWith('node_modules/mock-package-export-in-identifiers/index.js')) {
+      return [
+        'const $export = globalThis;',
+        'class $1dfb119a$export$cc77c4ff {}',
+        '$export.formatters = [$1dfb119a$export$cc77c4ff];',
+        'export {$1dfb119a$export$cc77c4ff as NumberFormatter};',
       ].join('\n');
     }
     if (filePath.endsWith('node_modules/mock-package-export-method-call/index.js')) {
@@ -3378,6 +3389,12 @@ describe('writeLoadShareModule', () => {
 
   it('detects named exports when `export` appears as a method name', () => {
     expect(getSharedNamedExports('mock-package-export-method-call')).toEqual(['toJwk']);
+  });
+
+  it('detects named exports when `export` is part of an identifier', () => {
+    expect(getSharedNamedExports('mock-package-export-in-identifiers')).toEqual([
+      'NumberFormatter',
+    ]);
   });
 
   it('detects named exports when a member named `export` is assigned', () => {
