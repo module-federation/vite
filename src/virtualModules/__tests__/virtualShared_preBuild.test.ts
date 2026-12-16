@@ -155,6 +155,15 @@ vi.mock('../../utils/packageUtils', async (importOriginal) => ({
     if (pkg === 'mock-package-nested-template-literal') {
       return '/repo/apps/remote/node_modules/mock-package-nested-template-literal/index.js';
     }
+    if (pkg === 'mock-package-export-unicode-prefix') {
+      return '/repo/apps/remote/node_modules/mock-package-export-unicode-prefix/index.js';
+    }
+    if (pkg === 'mock-package-export-unicode-suffix') {
+      return '/repo/apps/remote/node_modules/mock-package-export-unicode-suffix/index.js';
+    }
+    if (pkg === 'mock-package-export-private-field') {
+      return '/repo/apps/remote/node_modules/mock-package-export-private-field/index.js';
+    }
     if (pkg === 'mock-package-export-in-identifiers') {
       return '/repo/apps/remote/node_modules/mock-package-export-in-identifiers/index.js';
     }
@@ -748,6 +757,15 @@ export const buttonBase = 1;`;
         'export const answer = text.length;',
         'export const guarded = `${(() => { if (true) /"/.test("x"); })()}`, afterGuard = 2;',
       ].join('\n');
+    }
+    if (filePath.endsWith('node_modules/mock-package-export-unicode-prefix/index.js')) {
+      return 'const μexport = 1; export const a = μexport;';
+    }
+    if (filePath.endsWith('node_modules/mock-package-export-unicode-suffix/index.js')) {
+      return 'const exportÉ = 1; export const a = exportÉ;';
+    }
+    if (filePath.endsWith('node_modules/mock-package-export-private-field/index.js')) {
+      return 'class A { #export = 1; get v() { return this.#export } } export const a = new A().v;';
     }
     if (filePath.endsWith('node_modules/mock-package-export-in-identifiers/index.js')) {
       return [
@@ -3396,6 +3414,13 @@ describe('writeLoadShareModule', () => {
       'NumberFormatter',
     ]);
   });
+
+  it.each(['unicode-prefix', 'unicode-suffix', 'private-field'])(
+    'detects named exports when `export` touches a non-ASCII or private name (%s)',
+    (name) => {
+      expect(getSharedNamedExports(`mock-package-export-${name}`)).toEqual(['a']);
+    }
+  );
 
   it('detects named exports when a member named `export` is assigned', () => {
     expect(getSharedNamedExports('mock-package-export-member-assignment')).toEqual([
