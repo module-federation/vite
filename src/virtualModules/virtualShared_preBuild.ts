@@ -14,7 +14,11 @@ import { createRequire } from 'module';
 import * as path from 'node:path';
 import { pathToFileURL } from 'url';
 import { createCodePositionMap } from '../utils/codePositionMap';
-import { isValidJsIdentifier, JS_IDENTIFIER_PATTERN } from '../utils/serializeRuntimeOptions';
+import {
+  isValidJsIdentifier,
+  JS_IDENTIFIER_CONTINUE,
+  JS_IDENTIFIER_PATTERN,
+} from '../utils/serializeRuntimeOptions';
 import { mfWarn } from '../utils/logger';
 import {
   getNormalizeModuleFederationOptions,
@@ -182,7 +186,8 @@ function isMemberName(source: string, index: number, codePositions: Uint8Array):
 
 /** TypeScript `export = value`; an assignment to a member named `export` (`e.export = 'export'`) is not one. */
 function hasExportAssignment(source: string, codePositions: Uint8Array): boolean {
-  const regex = /\bexport\s*=/g;
+  // `\b` alone would match `$export`, `#export` and `μexport`.
+  const regex = new RegExp(`(?<!#|${JS_IDENTIFIER_CONTINUE})export\\s*=`, 'gu');
   let match: RegExpExecArray | null;
   while ((match = regex.exec(source)) !== null) {
     if (codePositions[match.index] && !isMemberName(source, match.index, codePositions))
@@ -782,7 +787,11 @@ function getNamedExportsViaRegex(
   // Regex extraction must fail closed. Valid syntax can still escape these
   // patterns, and silently treating an unmatched declaration as
   // default-only would mix a cache-backed default with local named exports.
-  const exportKeywordRegex = /\bexport\b/g;
+  // Parcel names bindings `$<hash>$export$<hash>`, which `\b` alone would match.
+  const exportKeywordRegex = new RegExp(
+    `(?<!#|${JS_IDENTIFIER_CONTINUE})export(?!${JS_IDENTIFIER_CONTINUE})`,
+    'gu'
+  );
   while ((match = exportKeywordRegex.exec(source)) !== null) {
     if (!codePositions[match.index]) continue;
     if (recognizedExportStarts.has(match.index)) continue;
