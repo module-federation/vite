@@ -1,4 +1,3 @@
-import { html as htmlNames, parse, type DefaultTreeAdapterTypes } from 'parse5';
 import { createCodePositionMap } from './codePositionMap';
 
 export interface ModuleImportDescriptor {
@@ -161,54 +160,90 @@ export function sanitizeDevEntryPath(devEntryPath: string): string {
   return devEntryPath.replace(/\\\\?/g, '/');
 }
 
+// Elements whose content is text or inert, so a `<script` inside is not a tag.
+const INERT_ELEMENTS = new Set(
+  'script style textarea title template noscript xmp iframe noembed noframes'.split(' ')
+);
+const TAG_NAME = /<([a-z][^\s/>]*)/iy;
+const ATTRIBUTE = /[\s/]*([^\s/>=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*)))?/dy;
+const CHAR_REFS: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' };
+
 /**
  * Rewrites entry module script tags to point at an external wrapper module.
  * The wrapper can then sequence federation init before the app entry without
  * relying on CSP-breaking inline `<script type="module">`.
+ *
+ * Start tags are tokenized (comments, inert element content and attribute
+ * boundaries are honored) so only the real `src` attribute is replaced and the
+ * rest of the markup is left byte-for-byte intact.
  */
 export function rewriteEntryScripts(
   html: string,
   createProxySrc: (entrySrc: string) => string
 ): string {
-  // Source locations let us replace just the real src attribute without
-  // reserializing the document or mistaking comments and script text for tags.
-  const document = parse(html, { sourceCodeLocationInfo: true });
-  const pending: DefaultTreeAdapterTypes.Node[] = [document];
-  const entries: { start: number; end: number; src: string }[] = [];
-  while (pending.length > 0) {
-    const node = pending.pop()!;
-    // Template contents live in a separate fragment and are not active scripts.
-    if ('childNodes' in node) {
-      for (const child of node.childNodes) pending.push(child);
-    }
-    if (
-      !('tagName' in node) ||
-      node.tagName !== 'script' ||
-      node.namespaceURI !== htmlNames.NS.HTML
-    ) {
-      continue;
-    }
-    if (node.attrs.find(({ name }) => name === 'type')?.value.toLowerCase() !== 'module') {
-      continue;
-    }
-    if (node.attrs.some(({ name }) => name === 'vite-ignore')) continue;
-
-    const src = node.attrs.find(({ name }) => name === 'src')?.value.trim();
-    const location = node.sourceCodeLocation?.attrs?.src;
-    if (!src || !location || src.includes('@vite/client')) continue;
-    entries.push({ start: location.startOffset, end: location.endOffset, src });
-  }
-
-  let offset = 0;
   let result = '';
-  for (const { start, end, src } of entries.sort((a, b) => a.start - b.start)) {
-    const proxy = createProxySrc(src).replace(/[&"<]/g, (char) =>
-      char === '&' ? '&amp;' : char === '"' ? '&quot;' : '&lt;'
-    );
-    result += html.slice(offset, start) + `src="${proxy}"`;
-    offset = end;
+  let copied = 0;
+  let index = 0;
+  while ((index = html.indexOf('<', index)) !== -1) {
+    if (html.startsWith('<!--', index)) {
+      const end = html.indexOf('-->', index + 4);
+      if (end === -1) break;
+      index = end + 3;
+      continue;
+    }
+    TAG_NAME.lastIndex = index;
+    const tag = TAG_NAME.exec(html);
+    if (!tag) {
+      index++;
+      continue;
+    }
+    const name = tag[1].toLowerCase();
+    // Like a browser, the first occurrence of a duplicated attribute wins.
+    const attrs = new Map<string, { value: string; start: number; end: number }>();
+    let position = TAG_NAME.lastIndex;
+    ATTRIBUTE.lastIndex = position;
+    for (let attr = ATTRIBUTE.exec(html); attr; attr = ATTRIBUTE.exec(html)) {
+      position = ATTRIBUTE.lastIndex;
+      const key = attr[1].toLowerCase();
+      if (attrs.has(key)) continue;
+      const value = attr[2] ?? attr[3] ?? attr[4] ?? '';
+      attrs.set(key, { value, start: attr.indices![1]![0], end: position });
+    }
+    const close = html.indexOf('>', position);
+    if (close === -1) break;
+    index = close + 1;
+
+    const src = attrs.get('src');
+    const entrySrc = src?.value
+      .replace(/&(?:#(\d+)|#x([\da-f]+)|(amp|quot|apos|lt|gt));/gi, (_, dec, hex, named) =>
+        named
+          ? CHAR_REFS[named.toLowerCase()]
+          : String.fromCodePoint(dec ? +dec : parseInt(hex, 16))
+      )
+      .trim();
+    if (
+      name === 'script' &&
+      src &&
+      entrySrc &&
+      attrs.get('type')?.value.toLowerCase() === 'module' &&
+      !attrs.has('vite-ignore') &&
+      !entrySrc.includes('@vite/client')
+    ) {
+      const proxy = createProxySrc(entrySrc).replace(/[&"<]/g, (char) =>
+        char === '&' ? '&amp;' : char === '"' ? '&quot;' : '&lt;'
+      );
+      result += html.slice(copied, src.start) + `src="${proxy}"`;
+      copied = src.end;
+    }
+    if (INERT_ELEMENTS.has(name)) {
+      const endTag = new RegExp(`</${name}[\\s/>]`, 'gi');
+      endTag.lastIndex = index;
+      const end = endTag.exec(html);
+      if (!end) break;
+      index = end.index;
+    }
   }
-  return result + html.slice(offset);
+  return result + html.slice(copied);
 }
 
 export function injectEntryScript(html: string, initSrc: string): string {
