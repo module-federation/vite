@@ -171,7 +171,13 @@ const CHAR_REF =
 const TAG_NAME = /<(\/?)([a-z][^\t\n\f\r />]*)/iy;
 const ATTRIBUTE =
   /[\t\n\f\r /]*([^\t\n\f\r />][^\t\n\f\r />=]*)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|(["'])|([^\t\n\f\r >]*)))?/dy;
+const FOREIGN_BREAKOUT =
+  /^(?:b|big|blockquote|body|br|center|code|dd|div|dl|dt|em|embed|h[1-6]|head|hr|i|img|li|listing|menu|meta|nobr|ol|p|pre|ruby|s|small|span|strong|strike|sub|sup|table|tt|u|ul|var|font)$/;
 const COMMENT_END = /(?<=<!--)-?>|--!?>/g;
+// Numeric references to C1 controls map to Windows-1252, as in browsers.
+const C1_REFS =
+  '\u20ac\x81\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\x8d\u017d\x8f' +
+  '\x90\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\x9d\u017e\u0178';
 const CHAR_REFS: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' };
 
 /**
@@ -191,12 +197,25 @@ export function rewriteEntryScripts(
   let copied = 0;
   let index = 0;
   let templateDepth = 0;
+  // SVG/MathML follow XML-like rules: no text elements, `/>` closes, and a
+  // `<script>` there is not an HTML script. Each array holds the open elements
+  // of one foreign root; a string on top is the integration point (e.g.
+  // `foreignObject`) whose content is HTML again until its end tag.
+  const foreign: (string[] | string)[] = [];
+  // HTML elements opened outside any foreign root: the end tag of one of them
+  // also ends a foreign root left unclosed inside it.
+  const htmlOpen: string[] = [];
   while ((index = html.indexOf('<', index)) !== -1) {
     if (html.startsWith('<!--', index)) {
       // `<!-->` and `<!--->` are empty comments; `--!>` also closes one.
       COMMENT_END.lastIndex = index + 4;
       if (!COMMENT_END.test(html)) break;
       index = COMMENT_END.lastIndex;
+      continue;
+    }
+    if (Array.isArray(foreign[foreign.length - 1]) && html.startsWith('<![CDATA[', index)) {
+      index = html.indexOf(']]>', index);
+      if (index === -1) break;
       continue;
     }
     if (/^<(?:[!?]|\/[^a-z])/i.test(html.slice(index, index + 3))) {
@@ -229,6 +248,59 @@ export function rewriteEntryScripts(
     const close = html.indexOf('>', position);
     if (close === -1) break;
     index = close + 1;
+    if (tag[1] && name === foreign[foreign.length - 1]) foreign.pop();
+    let frame = foreign[foreign.length - 1];
+    // These HTML tags end an unclosed foreign root, as in a browser.
+    if (
+      Array.isArray(frame) &&
+      (tag[1] ? name === 'p' || name === 'br' : FOREIGN_BREAKOUT.test(name)) &&
+      (name !== 'font' || ['color', 'face', 'size'].some((key) => attrs.has(key)))
+    ) {
+      foreign.pop();
+      frame = foreign[foreign.length - 1];
+    }
+    const selfClosing = close > position && html[close - 1] === '/';
+    if (Array.isArray(frame)) {
+      if (tag[1]) {
+        // The end tag closes the nearest open foreign element of that name,
+        // even one in an enclosing foreign root.
+        let depth = foreign.length - 1;
+        for (; depth >= 0; depth--) {
+          const outer = foreign[depth];
+          const open = Array.isArray(outer) ? outer.lastIndexOf(name) : -1;
+          if (open === -1) continue;
+          (outer as string[]).length = open;
+          foreign.length = open ? depth + 1 : depth;
+          break;
+        }
+        const ancestor = depth < 0 ? htmlOpen.lastIndexOf(name) : -1;
+        if (ancestor !== -1) {
+          htmlOpen.length = ancestor;
+          foreign.length = 0;
+        }
+      } else if (!selfClosing) {
+        frame.push(name);
+        const encoding =
+          frame[0] === 'math' &&
+          name === 'annotation-xml' &&
+          attrs.get('encoding')?.value.toLowerCase();
+        if (
+          (frame[0] === 'svg' ? /^(?:foreignobject|desc|title)$/ : /^m(?:[ions]|text)$/).test(
+            name
+          ) ||
+          encoding === 'text/html' ||
+          encoding === 'application/xhtml+xml'
+        ) {
+          foreign.push(name);
+        }
+      }
+      continue;
+    }
+    if (!foreign.length) {
+      const open = tag[1] ? htmlOpen.lastIndexOf(name) : htmlOpen.push(name) && -1;
+      if (open !== -1) htmlOpen.length = open;
+    }
+    if (!tag[1] && !selfClosing && (name === 'svg' || name === 'math')) foreign.push([name]);
     // End tags are tokenized like start tags, so one left unclosed consumes
     // the markup up to the next `>`.
     if (name === 'template') templateDepth = Math.max(0, templateDepth + (tag[1] ? -1 : 1));
@@ -236,13 +308,16 @@ export function rewriteEntryScripts(
 
     // Numeric and legacy named references also decode without a `;`.
     const decode = (value?: string) =>
-      value?.replace(/\r\n?/g, '\n').replace(CHAR_REF, (_, dec, hex, named) => {
-        if (named) return CHAR_REFS[named.toLowerCase()];
-        if (!dec && !hex) return "'";
-        const code = dec ? +dec : parseInt(hex, 16);
-        const valid = code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff);
-        return valid ? String.fromCodePoint(code) : '\ufffd';
-      });
+      value
+        ?.replace(/\r\n?/g, '\n')
+        .replace(/\0/g, '\ufffd')
+        .replace(CHAR_REF, (_, dec, hex, named) => {
+          if (named) return CHAR_REFS[named.toLowerCase()];
+          if (!dec && !hex) return "'";
+          const code = dec ? +dec : parseInt(hex, 16);
+          const valid = code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff);
+          return valid ? (C1_REFS[code - 0x80] ?? String.fromCodePoint(code)) : '\ufffd';
+        });
     const src = attrs.get('src');
     const entrySrc = decode(src?.value)?.trim();
     if (
