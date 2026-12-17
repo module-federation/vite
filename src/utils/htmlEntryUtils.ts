@@ -160,10 +160,13 @@ export function sanitizeDevEntryPath(devEntryPath: string): string {
   return devEntryPath.replace(/\\\\?/g, '/');
 }
 
-// Elements whose content is text or inert, so a `<script` inside is not a tag.
-const INERT_ELEMENTS = new Set(
-  'script style textarea title template noscript xmp iframe noembed noframes'.split(' ')
+// Elements whose content is text, so a `<script` inside is not a tag.
+const TEXT_ELEMENTS = new Set(
+  'script style textarea title noscript xmp iframe noembed noframes'.split(' ')
 );
+const SCRIPT_BOUNDARY = /<!--|-->|<(\/?)script[\s/>]/gi;
+const CHAR_REF =
+  /&(?:#(\d+);?|#[xX]([\da-fA-F]+);?|(amp|AMP|quot|QUOT|lt|LT|gt|GT)(?:;|(?![=a-zA-Z\d]))|apos;)/g;
 const TAG_NAME = /<(\/?)([a-z][^\s/>]*)/iy;
 const ATTRIBUTE = /[\s/]*([^\s/>][^\s/>=]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|(["'])|([^\s>]*)))?/dy;
 const COMMENT_END = /(?<=<!--)-?>|--!?>/g;
@@ -185,6 +188,7 @@ export function rewriteEntryScripts(
   let result = '';
   let copied = 0;
   let index = 0;
+  let templateDepth = 0;
   while ((index = html.indexOf('<', index)) !== -1) {
     if (html.startsWith('<!--', index)) {
       // `<!-->` and `<!--->` are empty comments; `--!>` also closes one.
@@ -225,18 +229,23 @@ export function rewriteEntryScripts(
     index = close + 1;
     // End tags are tokenized like start tags, so one left unclosed consumes
     // the markup up to the next `>`.
+    if (name === 'template') templateDepth = Math.max(0, templateDepth + (tag[1] ? -1 : 1));
     if (tag[1]) continue;
 
+    // Numeric and legacy named references also decode without a `;`.
     const decode = (value?: string) =>
-      value?.replace(/&(?:#(\d+)|#x([\da-f]+)|(amp|quot|apos|lt|gt));/gi, (_, dec, hex, named) =>
-        named
-          ? CHAR_REFS[named.toLowerCase()]
-          : String.fromCodePoint(dec ? +dec : parseInt(hex, 16))
-      );
+      value?.replace(CHAR_REF, (_, dec, hex, named) => {
+        if (named) return CHAR_REFS[named.toLowerCase()];
+        if (!dec && !hex) return "'";
+        const code = dec ? +dec : parseInt(hex, 16);
+        const valid = code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff);
+        return valid ? String.fromCodePoint(code) : '\ufffd';
+      });
     const src = attrs.get('src');
     const entrySrc = decode(src?.value)?.trim();
     if (
       name === 'script' &&
+      templateDepth === 0 &&
       src &&
       entrySrc &&
       decode(attrs.get('type')?.value)?.toLowerCase() === 'module' &&
@@ -250,20 +259,25 @@ export function rewriteEntryScripts(
       copied = src.end;
     }
     if (name === 'plaintext') break;
-    if (INERT_ELEMENTS.has(name)) {
-      // Templates nest; every other inert element ends at its first end tag.
-      const boundary = new RegExp(`<(/?)${name}[\\s/>]`, 'gi');
-      boundary.lastIndex = index;
-      let depth = 1;
-      let end: RegExpExecArray | null;
-      while ((end = boundary.exec(html))) {
-        if (end[1]) depth--;
-        else if (name === 'template') depth++;
-        if (depth === 0) break;
-      }
-      if (!end) break;
-      index = end.index;
+    if (!TEXT_ELEMENTS.has(name)) continue;
+    // `<!--` inside a script changes which `</script>` ends it: 0 is plain
+    // script text, 1 is after `<!--`, 2 is after a further `<script`.
+    const boundary = name === 'script' ? SCRIPT_BOUNDARY : new RegExp(`<(/)${name}[\\s/>]`, 'gi');
+    boundary.lastIndex = index;
+    let escape = 0;
+    let end: RegExpExecArray | null;
+    while ((end = boundary.exec(html))) {
+      if (end[0] === '<!--') {
+        escape ||= 1;
+        // `<!-->` opens and closes at once, so let `-->` reuse the dashes.
+        boundary.lastIndex = end.index + 2;
+      } else if (end[0] === '-->') escape = 0;
+      else if (!end[1]) escape = escape && 2;
+      else if (escape < 2) break;
+      else escape = 1;
     }
+    if (!end) break;
+    index = end.index;
   }
   return result + html.slice(copied);
 }
