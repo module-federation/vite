@@ -1872,31 +1872,36 @@ export function generateRemoteEntry(
     const __mfRuntimeShareLifecycles = new Map();
     ${
       options.shareStrategy === 'loaded-first'
-        ? `const __mfConfiguredRemoteNames = new Set(usedRemotes.map(remote => remote.name));
-    // Keep an explicit runtime override visible by its public name without
-    // displacing the configured entry used by transformed imports.
+        ? `// Resolve configured remotes only when the runtime actually requests one.
+    // Keep explicit registrations and the normal runtime registration lifecycle intact.
+    const __mfResolveConfiguredRemote = (origin, matches) => {
+      if (origin.options.remotes.some(matches)) return;
+      const remote = usedRemotes.find(matches);
+      if (remote) origin.registerRemotes([{ ...remote }]);
+    };
     const __mfApplicationRemotePlugin = {
       name: 'vite-loaded-first-application-remote-plugin',
-      beforeRegisterRemote(args) {
-        const { name, alias } = args.remote;
-        if (__mfConfiguredRemoteNames.has(name)) return args;
-        for (const remote of args.origin.options.remotes) {
-          if (__mfConfiguredRemoteNames.has(remote.name) &&
-              (remote.alias === name || (alias && remote.alias === alias))) {
-            delete remote.alias;
-          }
-        }
+      beforeRequest(args) {
+        const { id, origin } = args;
+        const matches = (name) => name && (id === name || id.startsWith(name + '/'));
+        __mfResolveConfiguredRemote(origin, remote => matches(remote.name) || matches(remote.alias));
         return args;
+      },
+      beforePreloadRemote({ origin, preloadOps }) {
+        for (const { nameOrAlias } of preloadOps) {
+          __mfResolveConfiguredRemote(origin, remote =>
+            remote.name === nameOrAlias || remote.alias === nameOrAlias
+          );
+        }
       },
     };`
         : ''
     }
     const initRes = runtimeInit({
       name: mfName,
-      // Register metadata only; loaded-first still defers network loading.
-      remotes: usedRemotes,
+      remotes: ${options.shareStrategy === 'loaded-first' ? '[]' : 'usedRemotes'},
       shared: usedShared,
-      plugins: [${options.shareStrategy === 'loaded-first' ? '__mfApplicationRemotePlugin, ' : ''}__mfSharePinLifecyclePlugin(), __mfRealNameSnapshotPlugin(), ${hasTreeShakingShared ? '__mfTreeShakingSnapshotPlugin(),' : ''} ...__browserPlugins, ...__ssrPlugins],
+      plugins: [__mfSharePinLifecyclePlugin(), __mfRealNameSnapshotPlugin(), ${hasTreeShakingShared ? '__mfTreeShakingSnapshotPlugin(),' : ''} ...__browserPlugins, ...__ssrPlugins${options.shareStrategy === 'loaded-first' ? ', __mfApplicationRemotePlugin' : ''}],
       ${options.shareStrategy ? `shareStrategy: '${options.shareStrategy}'` : ''}
     });
     ${
