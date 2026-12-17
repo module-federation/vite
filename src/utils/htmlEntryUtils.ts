@@ -204,7 +204,17 @@ export function rewriteEntryScripts(
   const foreign: (string[] | string)[] = [];
   // HTML elements opened outside any foreign root: the end tag of one of them
   // also ends a foreign root left unclosed inside it.
-  const htmlOpen: string[] = [];
+  const htmlOpen = new Map<string, number>();
+  // Open-name counts keep stray end tags from rescanning deep stacks.
+  const foreignOpen = new Map<string, number>();
+  const count = (names: Map<string, number>, name: string, by: number) =>
+    names.set(name, (names.get(name) ?? 0) + by);
+  const closeForeign = (length: number) => {
+    while (foreign.length > length) {
+      const closed = foreign.pop();
+      if (Array.isArray(closed)) for (const name of closed) count(foreignOpen, name, -1);
+    }
+  };
   while ((index = html.indexOf('<', index)) !== -1) {
     if (html.startsWith('<!--', index)) {
       // `<!-->` and `<!--->` are empty comments; `--!>` also closes one.
@@ -256,7 +266,7 @@ export function rewriteEntryScripts(
       (tag[1] ? name === 'p' || name === 'br' : FOREIGN_BREAKOUT.test(name)) &&
       (name !== 'font' || ['color', 'face', 'size'].some((key) => attrs.has(key)))
     ) {
-      foreign.pop();
+      closeForeign(foreign.length - 1);
       frame = foreign[foreign.length - 1];
     }
     const selfClosing = close > position && html[close - 1] === '/';
@@ -264,22 +274,23 @@ export function rewriteEntryScripts(
       if (tag[1]) {
         // The end tag closes the nearest open foreign element of that name,
         // even one in an enclosing foreign root.
-        let depth = foreign.length - 1;
+        let depth = foreignOpen.get(name) ? foreign.length - 1 : -1;
         for (; depth >= 0; depth--) {
           const outer = foreign[depth];
           const open = Array.isArray(outer) ? outer.lastIndexOf(name) : -1;
           if (open === -1) continue;
-          (outer as string[]).length = open;
-          foreign.length = open ? depth + 1 : depth;
+          closeForeign(depth + 1);
+          for (const closed of (outer as string[]).splice(open)) count(foreignOpen, closed, -1);
+          if (!open) foreign.pop();
           break;
         }
-        const ancestor = depth < 0 ? htmlOpen.lastIndexOf(name) : -1;
-        if (ancestor !== -1) {
-          htmlOpen.length = ancestor;
-          foreign.length = 0;
+        if (depth < 0 && htmlOpen.get(name)) {
+          count(htmlOpen, name, -1);
+          closeForeign(0);
         }
       } else if (!selfClosing) {
         frame.push(name);
+        count(foreignOpen, name, 1);
         const encoding =
           frame[0] === 'math' &&
           name === 'annotation-xml' &&
@@ -296,11 +307,11 @@ export function rewriteEntryScripts(
       }
       continue;
     }
-    if (!foreign.length) {
-      const open = tag[1] ? htmlOpen.lastIndexOf(name) : htmlOpen.push(name) && -1;
-      if (open !== -1) htmlOpen.length = open;
+    if (!foreign.length && (!tag[1] || htmlOpen.get(name))) count(htmlOpen, name, tag[1] ? -1 : 1);
+    if (!tag[1] && !selfClosing && (name === 'svg' || name === 'math')) {
+      foreign.push([name]);
+      count(foreignOpen, name, 1);
     }
-    if (!tag[1] && !selfClosing && (name === 'svg' || name === 'math')) foreign.push([name]);
     // End tags are tokenized like start tags, so one left unclosed consumes
     // the markup up to the next `>`.
     if (name === 'template') templateDepth = Math.max(0, templateDepth + (tag[1] ? -1 : 1));
