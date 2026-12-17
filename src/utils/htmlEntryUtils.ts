@@ -164,11 +164,13 @@ export function sanitizeDevEntryPath(devEntryPath: string): string {
 const TEXT_ELEMENTS = new Set(
   'script style textarea title noscript xmp iframe noembed noframes'.split(' ')
 );
-const SCRIPT_BOUNDARY = /<!--|-->|<(\/?)script[\s/>]/gi;
+const SCRIPT_BOUNDARY = /<!--|-->|<(\/?)script[\t\n\f\r />]/gi;
 const CHAR_REF =
   /&(?:#(\d+);?|#[xX]([\da-fA-F]+);?|(amp|AMP|quot|QUOT|lt|LT|gt|GT)(?:;|(?![=a-zA-Z\d]))|apos;)/g;
-const TAG_NAME = /<(\/?)([a-z][^\s/>]*)/iy;
-const ATTRIBUTE = /[\s/]*([^\s/>][^\s/>=]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|(["'])|([^\s>]*)))?/dy;
+// HTML whitespace is narrower than `\s`, which also matches e.g. NBSP.
+const TAG_NAME = /<(\/?)([a-z][^\t\n\f\r />]*)/iy;
+const ATTRIBUTE =
+  /[\t\n\f\r /]*([^\t\n\f\r />][^\t\n\f\r />=]*)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|(["'])|([^\t\n\f\r >]*)))?/dy;
 const COMMENT_END = /(?<=<!--)-?>|--!?>/g;
 const CHAR_REFS: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' };
 
@@ -262,7 +264,8 @@ export function rewriteEntryScripts(
     if (!TEXT_ELEMENTS.has(name)) continue;
     // `<!--` inside a script changes which `</script>` ends it: 0 is plain
     // script text, 1 is after `<!--`, 2 is after a further `<script`.
-    const boundary = name === 'script' ? SCRIPT_BOUNDARY : new RegExp(`<(/)${name}[\\s/>]`, 'gi');
+    const boundary =
+      name === 'script' ? SCRIPT_BOUNDARY : new RegExp(`<(/)${name}[\\t\\n\\f\\r />]`, 'gi');
     boundary.lastIndex = index;
     let escape = 0;
     let end: RegExpExecArray | null;
