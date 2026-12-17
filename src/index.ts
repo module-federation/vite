@@ -119,6 +119,7 @@ import {
   LOAD_SHARE_TAG,
   PREBUILD_TAG,
   refreshRemoteModuleForEnvironment,
+  LOCAL_SHARED_IMPORT_MAP_ID,
   REMOTE_ENTRY_ID,
   setWorkspaceEntryConditions,
   TREE_SHAKING_GRAPH_QUERY,
@@ -229,7 +230,7 @@ function isFederationBootstrapModule(id: string, runtimeInitId: string): boolean
     id.includes('virtual:mf-exposes') ||
     id.includes(HOST_AUTO_INIT_TAG) ||
     id.includes(PENDING_SHARES_TAG) ||
-    id.includes('virtual:mf-localSharedImportMap') ||
+    id.includes(LOCAL_SHARED_IMPORT_MAP_ID) ||
     id.includes(runtimeInitId) ||
     id.includes('__mf_v__runtimeInit__mf_v__') ||
     isSharedCacheHelpersId(id) ||
@@ -239,29 +240,11 @@ function isFederationBootstrapModule(id: string, runtimeInitId: string): boolean
 }
 
 function isFederationFallbackDynamicImporter(importer: string): boolean {
-  return importer.includes('virtual:mf-localSharedImportMap') || importer.includes(LOAD_SHARE_TAG);
-}
-
-function isFederationFallbackRoot(id: string, info: ChunkModuleInfo | null): boolean {
-  if (id.includes(PREBUILD_TAG) || id.includes(TREE_SHAKING_PROVIDER_TAG)) {
-    return true;
-  }
-  return Boolean(info?.dynamicImporters?.some(isFederationFallbackDynamicImporter));
+  return importer.includes(LOCAL_SHARED_IMPORT_MAP_ID) || importer.includes(LOAD_SHARE_TAG);
 }
 
 function hashChunkKey(key: string): string {
   return createHash('sha256').update(key).digest('hex').slice(0, 8);
-}
-
-function getFallbackChunkName(fallbackRoot: string): string {
-  const match = fallbackRoot.match(/([^/\\]+__prebuild__[^/\\]+)/);
-  if (match) {
-    return match[1]
-      .replace(/^\0+/, '')
-      .replace(/\.js$/, '')
-      .replace(/[^a-zA-Z0-9._-]/g, '_');
-  }
-  return `${PREBUILD_TAG}${hashChunkKey(fallbackRoot)}`;
 }
 
 function getFederationReachability(
@@ -304,8 +287,11 @@ function getFederationReachability(
     }
 
     const info = safeGetChunkModuleInfo(graph, cur);
-    const isFallbackRoot = isFederationFallbackRoot(cur, info);
-    if (isFallbackRoot) {
+    if (
+      cur.includes(PREBUILD_TAG) ||
+      cur.includes(TREE_SHAKING_PROVIDER_TAG) ||
+      info?.dynamicImporters?.some(isFederationFallbackDynamicImporter)
+    ) {
       fallbackRoots.add(cur);
     }
 
@@ -364,7 +350,13 @@ function getFederationDependencyChunkName(
     return `mf-shared-deps-${hashChunkKey(fallbackRoots.join('\0'))}`;
   }
   if (fallbackRoots.length === 1) {
-    return getFallbackChunkName(fallbackRoots[0]);
+    const match = fallbackRoots[0].match(/([^/\\]+__prebuild__[^/\\]+)/);
+    return match
+      ? match[1]
+          .replace(/^\0+/, '')
+          .replace(/\.js$/, '')
+          .replace(/[^a-zA-Z0-9._-]/g, '_')
+      : `${PREBUILD_TAG}${hashChunkKey(fallbackRoots[0])}`;
   }
   return `${PREBUILD_TAG}shared-${hashChunkKey(fallbackRoots.join('\0'))}`;
 }
@@ -1461,7 +1453,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         id.includes(getPendingSharesPath(options)) ||
         id.includes(REMOTE_ENTRY_ID) ||
         id.includes(virtualExposesId) ||
-        id.includes('virtual:mf-localSharedImportMap') ||
+        id.includes(LOCAL_SHARED_IMPORT_MAP_ID) ||
         id.includes(LOAD_SHARE_TAG) ||
         id.includes(PREBUILD_TAG) ||
         id.includes(TREE_SHAKING_PROVIDER_TAG) ||
