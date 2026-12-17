@@ -1488,10 +1488,17 @@ describe('module-federation-esm-shims', () => {
       '\0virtual:mf:__mfe_internal__host__mf_owner__1__prebuild__react__prebuild__.js';
     const prebuildReactDom =
       '\0virtual:mf:__mfe_internal__host__mf_owner__1__prebuild__react_mf_2_dom__prebuild__.js';
+    // Imports its fallback statically, as a host without exposes does.
+    const loadShareReact =
+      '\0virtual:mf:__mfe_internal__host__mf_owner__1__loadShare__react__loadShare__.js';
     const infos: Record<string, ReturnType<typeof moduleInfo>> = {
       [remoteEntry]: moduleInfo({ isEntry: true }),
       [localImportMap]: moduleInfo({ dynamicImporters: [remoteEntry] }),
-      [prebuildReact]: moduleInfo({ dynamicImporters: [localImportMap] }),
+      [loadShareReact]: moduleInfo({ importers: ['/src/main.js'] }),
+      [prebuildReact]: moduleInfo({
+        importers: [loadShareReact],
+        dynamicImporters: [localImportMap],
+      }),
       [prebuildReactDom]: moduleInfo({ dynamicImporters: [localImportMap] }),
       '/src/main.js': moduleInfo({ isEntry: true }),
       '/node_modules/@module-federation/runtime/dist/index.js': moduleInfo({
@@ -1522,7 +1529,8 @@ describe('module-federation-esm-shims', () => {
         importers: ['/src/main.js'],
       }),
     };
-    const graph = { getModuleInfo: (id: string) => infos[id] ?? null };
+    const getModuleInfo = vi.fn((id: string) => infos[id] ?? null);
+    const graph = { getModuleInfo };
 
     // Rollup (Vite 5–7): federation runtime, shared fallbacks, their transitive
     // deps, and shared CJS helpers are isolated before user manualChunks runs.
@@ -1572,6 +1580,11 @@ describe('module-federation-esm-shims', () => {
     );
     expect(withUserName('\0commonjsHelpers.js', graph)).toBe(commonjsHelpersChunk);
     expect(withUserName('/node_modules/@emotion/react/index.js', graph)).toBeNull();
+
+    // Rolldown up to 1.2.5 passes a new context to every call: the cache must still hit.
+    getModuleInfo.mockClear();
+    withUserName('/node_modules/scheduler/index.js', { getModuleInfo });
+    expect(getModuleInfo).not.toHaveBeenCalled();
 
     const withoutUserName = federationNameFn(rolldownWithoutUserGroup) as (
       id: string,

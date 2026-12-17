@@ -164,12 +164,51 @@ createRoot(document.querySelector('#app')).render(
 }
 
 describe('user vendor chunk with shared packages', () => {
+  // Rolldown rejects `includeDependenciesRecursively: false` on a group under these signatures.
+  it.runIf(isVite8Plus).each(['strict', 'exports-only'] as const)(
+    'builds with preserveEntrySignatures %s',
+    async (preserveEntrySignatures) => {
+      const workspace = await mkdtemp(path.join(tmpdir(), 'mf-vendor-chunk-signatures-'));
+      try {
+        await createVendorChunkApp(workspace);
+        await expect(
+          build({
+            root: workspace,
+            logLevel: 'silent',
+            build: {
+              write: false,
+              target: 'chrome91',
+              rolldownOptions: {
+                input: path.join(workspace, 'main.js'),
+                preserveEntrySignatures,
+                output: { codeSplitting: { groups: [{ name: 'vendor', test: /node_modules/ }] } },
+              },
+            } as never,
+            plugins: [
+              federation({
+                name: 'vendorChunkHost',
+                filename: 'remoteEntry.js',
+                exposes: { './ThemeName': path.join(workspace, 'exposed-module.js') },
+                shared: { react: { singleton: true }, 'react-dom': { singleton: true } },
+                dts: false,
+              }),
+            ],
+          })
+        ).resolves.toBeDefined();
+      } finally {
+        await rm(workspace, { recursive: true, force: true });
+      }
+    }
+  );
+
   it.each([
-    ['html hostInit', 'html' as const],
-    ['entry hostInit', 'entry' as const],
+    ['html hostInit', 'html' as const, false],
+    ['entry hostInit', 'entry' as const, false],
+    // Without `exposes` the loadShare wrappers import their fallbacks statically.
+    ['remotes and no exposes', 'html' as const, true],
   ])(
     'renders a host with %s whose vendor chunk contains libraries reading shared React on load',
-    async (_label, hostInitInjectLocation) => {
+    async (_label, hostInitInjectLocation, remotesOnly) => {
       const workspace = await mkdtemp(path.join(tmpdir(), 'mf-vendor-chunk-startup-'));
       let server: StaticServer | undefined;
       let browser: Awaited<ReturnType<typeof createBrowser>> | undefined;
@@ -210,8 +249,22 @@ describe('user vendor chunk with shared packages', () => {
               name: 'vendorChunkHost',
               filename: 'remoteEntry.js',
               hostInitInjectLocation,
-              exposes: { './ThemeName': path.join(appRoot, 'exposed-module.js') },
-              shared: { react: { singleton: true }, 'react-dom': { singleton: true } },
+              ...(remotesOnly
+                ? {
+                    remotes: {
+                      remote: {
+                        type: 'module',
+                        name: 'remote',
+                        entry: 'http://127.0.0.1:9/remoteEntry.js',
+                      },
+                    },
+                  }
+                : { exposes: { './ThemeName': path.join(appRoot, 'exposed-module.js') } }),
+              shared: {
+                react: { singleton: true },
+                'react-dom': { singleton: true },
+                ...(remotesOnly ? { 'theme-lib': {} } : {}),
+              },
               dts: false,
             }),
           ],
@@ -228,7 +281,7 @@ describe('user vendor chunk with shared packages', () => {
         }>;
         const vendorChunk = chunks.find((chunk) => chunk.name === 'vendor');
         expect(vendorChunk).toBeDefined();
-        expect(vendorChunk!.moduleIds.some((id) => id.includes('theme-lib'))).toBe(true);
+        expect(vendorChunk!.moduleIds.some((id) => id.includes('theme-lib'))).toBe(!remotesOnly);
         expect(vendorChunk!.moduleIds.some((id) => id.includes('cjs-vendor-lib'))).toBe(true);
         // Federation runtime, shared fallbacks, and their transitive deps stay out of vendor.
         expect(
@@ -238,6 +291,16 @@ describe('user vendor chunk with shared packages', () => {
               /[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/.test(id)
           )
         ).toBe(false);
+        // Shares stay out of the runtime chunk: there they would load with the runtime and
+        // close a cycle with their loadShare wrappers.
+        expect(
+          chunks
+            .filter((chunk) => chunk.name === 'mf-runtime')
+            .flatMap((chunk) => chunk.moduleIds)
+            .filter((id) =>
+              /[\\/]node_modules[\\/](?:react|react-dom|scheduler|theme-lib)[\\/]/.test(id)
+            )
+        ).toEqual([]);
         // Vendor must not pull in lazy fallback chunks, and federation/fallback chunks must not import vendor.
         expect(vendorChunk!.imports.some((dep) => dep.includes('__prebuild__'))).toBe(false);
         for (const chunk of chunks) {
