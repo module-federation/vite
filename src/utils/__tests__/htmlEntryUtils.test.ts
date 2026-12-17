@@ -288,6 +288,15 @@ describe('rewriteEntryScripts', () => {
     ['HTML comment', '<!-- <script type="module" src="/ignored.js"></script> -->'],
     ['template content', '<template><script type=module src=/ignored.js></script></template>'],
     ['noscript content', '<noscript><script type=module src=/ignored.js></script></noscript>'],
+    ['inline script text', '<script>x = "<script type=module src=/ignored.js>"</script>'],
+    ['escaped script text', '<script><!--<script></script><script type=module src=/ignored.js>'],
+    ['textarea content', '<textarea><script type=module src=/ignored.js></script></textarea>'],
+    ['title content', '<title><script type=module src=/ignored.js></script></title>'],
+    ['plaintext content', '<plaintext><script type=module src=/ignored.js></script>'],
+    ['a nested template', '<template><template></template><script type=module src=/i.js>'],
+    ['an unterminated attribute', '<div title="x><script type=module src=/ignored.js></script>'],
+    ['a processing instruction', '<?php <script type=module src=/ignored.js></script> ?>'],
+    ['an SVG script', '<svg><script type=module src=/ignored.js></script></svg>'],
   ])('does not treat %s as an entry script', (_name, html) => {
     const proxy = vi.fn(() => '/proxy.js');
     expect(rewriteEntryScripts(html, proxy)).toBe(html);
@@ -324,6 +333,35 @@ describe('rewriteEntryScripts', () => {
     const proxy = vi.fn(() => '/proxy.js');
     expect(rewriteEntryScripts(html, proxy)).toBe(expected);
     expect(proxy).toHaveBeenCalledExactlyOnceWith(src);
+  });
+
+  it.each([
+    '<!-->',
+    '<!--->',
+    '<!-- a --!>',
+    '<!doctype html><?xml version="1.0"?></ x>',
+    '<script><!--<script></script>--></script>',
+    '<template><p></template>',
+    '<textarea><!--</textarea>',
+    '</title><div title="a>b" data-a=\'<template>\'>',
+    '<svg><style/><title/><![CDATA[<template>]]></svg>',
+    '<svg><foreignObject>',
+    '<math><annotation-xml encoding="text/html">',
+    '<svg><style><p>',
+  ])('finds the entry after %s', (prefix) => {
+    const proxy = vi.fn(() => '/proxy.js');
+    expect(rewriteEntryScripts(prefix + '<script type=module src=/a.js></script>', proxy)).toBe(
+      prefix + '<script type=module src="/proxy.js"></script>'
+    );
+    expect(proxy).toHaveBeenCalledExactlyOnceWith('/a.js');
+  });
+
+  it('decodes character references in type and src', () => {
+    const proxy = vi.fn(() => '/proxy.js');
+    expect(
+      rewriteEntryScripts('<script type="&#109;odule" src="/a&#x2e;js?a&amp&lt=1"></script>', proxy)
+    ).toBe('<script type="&#109;odule" src="/proxy.js"></script>');
+    expect(proxy).toHaveBeenCalledExactlyOnceWith('/a.js?a&&lt=1');
   });
 
   it('still finds the entry after comment-like text in a real inline script', () => {
