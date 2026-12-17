@@ -164,8 +164,8 @@ export function sanitizeDevEntryPath(devEntryPath: string): string {
 const INERT_ELEMENTS = new Set(
   'script style textarea title template noscript xmp iframe noembed noframes'.split(' ')
 );
-const TAG_NAME = /<([a-z][^\s/>]*)/iy;
-const ATTRIBUTE = /[\s/]*([^\s/>][^\s/>=]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*)))?/dy;
+const TAG_NAME = /<(\/?)([a-z][^\s/>]*)/iy;
+const ATTRIBUTE = /[\s/]*([^\s/>][^\s/>=]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|(["'])|([^\s>]*)))?/dy;
 const COMMENT_END = /(?<=<!--)-?>|--!?>/g;
 const CHAR_REFS: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' };
 
@@ -193,8 +193,9 @@ export function rewriteEntryScripts(
       index = COMMENT_END.lastIndex;
       continue;
     }
-    if (html[index + 1] === '!' || html[index + 1] === '?') {
-      // Doctype, CDATA and processing instructions end at the first `>`.
+    if (/^<(?:[!?]|\/[^a-z])/i.test(html.slice(index, index + 3))) {
+      // Doctype, CDATA, processing instructions and nameless end tags end at
+      // the first `>`.
       index = html.indexOf('>', index);
       if (index === -1) break;
       continue;
@@ -205,21 +206,26 @@ export function rewriteEntryScripts(
       index++;
       continue;
     }
-    const name = tag[1].toLowerCase();
+    const name = tag[2].toLowerCase();
     // Like a browser, the first occurrence of a duplicated attribute wins.
     const attrs = new Map<string, { value: string; start: number; end: number }>();
     let position = TAG_NAME.lastIndex;
     ATTRIBUTE.lastIndex = position;
     for (let attr = ATTRIBUTE.exec(html); attr; attr = ATTRIBUTE.exec(html)) {
       position = ATTRIBUTE.lastIndex;
+      // An unterminated quoted value swallows the rest of the document.
+      if (attr[4]) return result + html.slice(copied);
       const key = attr[1].toLowerCase();
       if (attrs.has(key)) continue;
-      const value = attr[2] ?? attr[3] ?? attr[4] ?? '';
+      const value = attr[2] ?? attr[3] ?? attr[5] ?? '';
       attrs.set(key, { value, start: attr.indices![1]![0], end: position });
     }
     const close = html.indexOf('>', position);
     if (close === -1) break;
     index = close + 1;
+    // End tags are tokenized like start tags, so one left unclosed consumes
+    // the markup up to the next `>`.
+    if (tag[1]) continue;
 
     const decode = (value?: string) =>
       value?.replace(/&(?:#(\d+)|#x([\da-f]+)|(amp|quot|apos|lt|gt));/gi, (_, dec, hex, named) =>
