@@ -192,7 +192,7 @@ export function rewriteEntryScripts(
   while ((index = html.indexOf('<', index)) !== -1) {
     if (html.startsWith('<!--', index)) {
       // `<!-->` and `<!--->` are empty comments; `--!>` also closes one.
-      COMMENT_END.lastIndex = index + 2;
+      COMMENT_END.lastIndex = index + 4;
       if (!COMMENT_END.test(html)) break;
       index = COMMENT_END.lastIndex;
       continue;
@@ -234,7 +234,7 @@ export function rewriteEntryScripts(
 
     // Numeric and legacy named references also decode without a `;`.
     const decode = (value?: string) =>
-      value?.replace(CHAR_REF, (_, dec, hex, named) => {
+      value?.replace(/\r\n?/g, '\n').replace(CHAR_REF, (_, dec, hex, named) => {
         if (named) return CHAR_REFS[named.toLowerCase()];
         if (!dec && !hex) return "'";
         const code = dec ? +dec : parseInt(hex, 16);
