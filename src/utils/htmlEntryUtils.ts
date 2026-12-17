@@ -165,7 +165,8 @@ const INERT_ELEMENTS = new Set(
   'script style textarea title template noscript xmp iframe noembed noframes'.split(' ')
 );
 const TAG_NAME = /<([a-z][^\s/>]*)/iy;
-const ATTRIBUTE = /[\s/]*([^\s/>=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*)))?/dy;
+const ATTRIBUTE = /[\s/]*([^\s/>][^\s/>=]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]*)))?/dy;
+const COMMENT_END = /(?<=<!--)-?>|--!?>/g;
 const CHAR_REFS: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' };
 
 /**
@@ -186,9 +187,16 @@ export function rewriteEntryScripts(
   let index = 0;
   while ((index = html.indexOf('<', index)) !== -1) {
     if (html.startsWith('<!--', index)) {
-      const end = html.indexOf('-->', index + 4);
-      if (end === -1) break;
-      index = end + 3;
+      // `<!-->` and `<!--->` are empty comments; `--!>` also closes one.
+      COMMENT_END.lastIndex = index + 2;
+      if (!COMMENT_END.test(html)) break;
+      index = COMMENT_END.lastIndex;
+      continue;
+    }
+    if (html[index + 1] === '!' || html[index + 1] === '?') {
+      // Doctype, CDATA and processing instructions end at the first `>`.
+      index = html.indexOf('>', index);
+      if (index === -1) break;
       continue;
     }
     TAG_NAME.lastIndex = index;
@@ -213,19 +221,19 @@ export function rewriteEntryScripts(
     if (close === -1) break;
     index = close + 1;
 
-    const src = attrs.get('src');
-    const entrySrc = src?.value
-      .replace(/&(?:#(\d+)|#x([\da-f]+)|(amp|quot|apos|lt|gt));/gi, (_, dec, hex, named) =>
+    const decode = (value?: string) =>
+      value?.replace(/&(?:#(\d+)|#x([\da-f]+)|(amp|quot|apos|lt|gt));/gi, (_, dec, hex, named) =>
         named
           ? CHAR_REFS[named.toLowerCase()]
           : String.fromCodePoint(dec ? +dec : parseInt(hex, 16))
-      )
-      .trim();
+      );
+    const src = attrs.get('src');
+    const entrySrc = decode(src?.value)?.trim();
     if (
       name === 'script' &&
       src &&
       entrySrc &&
-      attrs.get('type')?.value.toLowerCase() === 'module' &&
+      decode(attrs.get('type')?.value)?.toLowerCase() === 'module' &&
       !attrs.has('vite-ignore') &&
       !entrySrc.includes('@vite/client')
     ) {
@@ -235,10 +243,18 @@ export function rewriteEntryScripts(
       result += html.slice(copied, src.start) + `src="${proxy}"`;
       copied = src.end;
     }
+    if (name === 'plaintext') break;
     if (INERT_ELEMENTS.has(name)) {
-      const endTag = new RegExp(`</${name}[\\s/>]`, 'gi');
-      endTag.lastIndex = index;
-      const end = endTag.exec(html);
+      // Templates nest; every other inert element ends at its first end tag.
+      const boundary = new RegExp(`<(/?)${name}[\\s/>]`, 'gi');
+      boundary.lastIndex = index;
+      let depth = 1;
+      let end: RegExpExecArray | null;
+      while ((end = boundary.exec(html))) {
+        if (end[1]) depth--;
+        else if (name === 'template') depth++;
+        if (depth === 0) break;
+      }
       if (!end) break;
       index = end.index;
     }
