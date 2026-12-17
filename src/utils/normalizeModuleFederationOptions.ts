@@ -446,11 +446,19 @@ function normalizeShareItem(
     );
   }
 
-  const config = typeof shareItem === 'object' ? shareItem : {};
+  // `pkg: '^1.2.0'` is the webpack/rspack shorthand for `pkg: { requiredVersion: '^1.2.0' }`.
+  const isVersionShorthand =
+    typeof shareItem === 'string' && shareItem !== key && isUsableRequiredVersion(shareItem);
+  const config =
+    typeof shareItem === 'object'
+      ? shareItem
+      : isVersionShorthand
+        ? { requiredVersion: shareItem }
+        : {};
   const { version, requiredVersion } = resolveSharedVersion(key, config, getPackageDetectionCwd());
   if (typeof shareItem === 'string') {
     const result: ShareItem = {
-      name: shareItem,
+      name: isVersionShorthand ? key : shareItem,
       version,
       scope: defaultShareScope,
       from: '',

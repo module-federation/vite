@@ -1049,6 +1049,23 @@ describe('normalizeModuleFederationOption', () => {
         }
       });
 
+      it('reads a version string as the shared requiredVersion', () => {
+        writeFixture({ react: '19.2.7' });
+        const shared = normalizeModuleFederationOptions({
+          ...minimalOptions,
+          shared: { react: '^19.0.0' },
+        }).shared;
+        expect(shared.react).toMatchObject({
+          name: 'react',
+          version: '19.2.7',
+          shareConfig: { requiredVersion: '^19.0.0' },
+        });
+
+        resolveSharedVersions(shared, fixtureRoot);
+        expect(shared.react.version).toBe('19.2.7');
+        expect(shared.react.shareConfig.requiredVersion).toBe('^19.0.0');
+      });
+
       it('ignores a dist-tag requiredVersion and falls back to installed version', () => {
         writeFixture({});
         const shared = normalizeModuleFederationOptions({
