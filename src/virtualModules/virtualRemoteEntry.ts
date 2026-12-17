@@ -71,7 +71,7 @@ export function addUsedShares(pkg: string, options: NormalizedModuleFederationOp
 export function addConfiguredShare(pkg: string, options: NormalizedModuleFederationOptions) {
   getUsedShares(options).add(pkg);
 }
-const LOCAL_SHARED_IMPORT_MAP_ID = 'virtual:mf-localSharedImportMap';
+export const LOCAL_SHARED_IMPORT_MAP_ID = 'virtual:mf-localSharedImportMap';
 export const LAZY_CONSUME_ONLY_SHARES_PLACEHOLDER = '__MF_LAZY_CONSUME_ONLY_SHARES__';
 
 const localOwnerIds = new WeakMap<NormalizedModuleFederationOptions, number>();
