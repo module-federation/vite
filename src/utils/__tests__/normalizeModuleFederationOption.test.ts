@@ -438,6 +438,24 @@ describe('normalizeModuleFederationOption', () => {
       });
     });
 
+    it('should keep a URL or path remote string whole when it contains "@"', () => {
+      const remotes = normalizeModuleFederationOptions({
+        ...minimalOptions,
+        remotes: {
+          cdn: 'https://unpkg.com/my-remote@1.2.0/dist/mf-manifest.json',
+          local: '../packages/@acme/remote/dist/mf-manifest.json',
+        },
+      }).remotes;
+      expect(remotes.cdn).toMatchObject({
+        entry: 'https://unpkg.com/my-remote@1.2.0/dist/mf-manifest.json',
+        entryGlobalName: 'https://unpkg.com/my-remote@1.2.0/dist/mf-manifest.json',
+      });
+      expect(remotes.local).toMatchObject({
+        entry: '../packages/@acme/remote/dist/mf-manifest.json',
+        entryGlobalName: '../packages/@acme/remote/dist/mf-manifest.json',
+      });
+    });
+
     it('should normalize a remote with an object value', () => {
       expect(
         normalizeModuleFederationOptions({
