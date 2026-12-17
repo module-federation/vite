@@ -500,9 +500,52 @@ describe('plain runtime API during SSR startup', () => {
   );
 
   it.each(['dev', 'client'] as const)(
-    'preserves nested plain runtime calls on the %s client',
+    'registers loaded-first browser remotes without fetching them on %s startup',
     async (mode) => {
-      const { host, parent } = await topology(mode);
+      const configured = await remote('configured');
+      const override = await remote('override');
+      const app = await application(configured.entry, 'loaded-first');
+      await appendFile(
+        path.join(app.root, 'probe.js'),
+        `
+        import { registerRemotes } from '@module-federation/runtime';
+        export const replace = () => registerRemotes([
+          { name: 'replacement', alias: 'products', entry: ${JSON.stringify(override.entry)}, type: 'module' },
+        ]);
+        `
+      );
+      const origin = await deploy(app, mode);
+      const browser = await createBrowser();
+      cleanup.push(() => browser.close());
+      const page = await browser.newPage();
+      await page.goto(origin);
+      await page.waitForFunction('globalThis.runtimeProbe !== undefined');
+      expect(configured.requests).toEqual([]);
+      expect(await page.evaluate('globalThis.runtimeProbe.probe()')).toMatchObject({
+        owner: app.name,
+        target: 'configured',
+      });
+
+      await page.reload();
+      await page.waitForFunction('globalThis.runtimeProbe !== undefined');
+      await page.evaluate('globalThis.runtimeProbe.replace()');
+      expect(await page.evaluate('globalThis.runtimeProbe.probe()')).toMatchObject({
+        owner: app.name,
+        target: 'override',
+      });
+    },
+    30_000
+  );
+
+  it.each([
+    ['dev', 'version-first'],
+    ['client', 'version-first'],
+    ['dev', 'loaded-first'],
+    ['client', 'loaded-first'],
+  ] as const)(
+    'preserves nested plain runtime calls on the %s client (%s)',
+    async (mode, strategy) => {
+      const { host, parent } = await topology(mode, strategy);
       const origin = await deploy(host, mode);
       const browser = await createBrowser();
       cleanup.push(() => browser.close());

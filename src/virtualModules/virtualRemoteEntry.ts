@@ -1870,11 +1870,33 @@ export function generateRemoteEntry(
     let __mfRuntimeShareLoadId = 0;
     const __mfRuntimeShareSelections = new Map();
     const __mfRuntimeShareLifecycles = new Map();
+    ${
+      options.shareStrategy === 'loaded-first'
+        ? `const __mfConfiguredRemoteNames = new Set(usedRemotes.map(remote => remote.name));
+    // Keep an explicit runtime override visible by its public name without
+    // displacing the configured entry used by transformed imports.
+    const __mfApplicationRemotePlugin = {
+      name: 'vite-loaded-first-application-remote-plugin',
+      beforeRegisterRemote(args) {
+        const { name, alias } = args.remote;
+        if (__mfConfiguredRemoteNames.has(name)) return args;
+        for (const remote of args.origin.options.remotes) {
+          if (__mfConfiguredRemoteNames.has(remote.name) &&
+              (remote.alias === name || (alias && remote.alias === alias))) {
+            delete remote.alias;
+          }
+        }
+        return args;
+      },
+    };`
+        : ''
+    }
     const initRes = runtimeInit({
       name: mfName,
-      remotes: ${options.shareStrategy === 'loaded-first' ? '[]' : 'usedRemotes'},
+      // Register metadata only; loaded-first still defers network loading.
+      remotes: usedRemotes,
       shared: usedShared,
-      plugins: [__mfSharePinLifecyclePlugin(), __mfRealNameSnapshotPlugin(), ${hasTreeShakingShared ? '__mfTreeShakingSnapshotPlugin(),' : ''} ...__browserPlugins, ...__ssrPlugins],
+      plugins: [${options.shareStrategy === 'loaded-first' ? '__mfApplicationRemotePlugin, ' : ''}__mfSharePinLifecyclePlugin(), __mfRealNameSnapshotPlugin(), ${hasTreeShakingShared ? '__mfTreeShakingSnapshotPlugin(),' : ''} ...__browserPlugins, ...__ssrPlugins],
       ${options.shareStrategy ? `shareStrategy: '${options.shareStrategy}'` : ''}
     });
     ${

@@ -5020,7 +5020,7 @@ describe('virtualRemoteEntry', () => {
     }
   );
 
-  it('does not register remotes during remoteEntry init with loaded-first', async () => {
+  it('passes loaded-first remote metadata to runtime init without eagerly loading it', async () => {
     optionsMock.shareStrategy = 'loaded-first';
     const mod = await import('../virtualRemoteEntry');
 
@@ -5047,8 +5047,8 @@ describe('virtualRemoteEntry', () => {
       'serve'
     );
 
-    expect(code).toContain('remotes: []');
-    expect(code).not.toContain('remotes: usedRemotes');
+    expect(code).toContain('remotes: usedRemotes');
+    expect(code).not.toContain('remotes: []');
     expect(code).not.toContain('const deferredRemotes =');
     expect(code).not.toContain('initRes.options.remotes.push(...deferredRemotes);');
     const materializedBridgeCode = code.slice(
