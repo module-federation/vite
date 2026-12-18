@@ -530,15 +530,26 @@ describe('plain runtime API during SSR startup', () => {
     30_000
   );
 
-  it.each(['dev', 'client'] as const)(
-    'registers loaded-first browser remotes without fetching them on %s startup',
-    async (mode) => {
+  it.each([
+    ['dev', 'html'],
+    ['client', 'html'],
+    ['dev', 'entry'],
+    ['client', 'entry'],
+  ] as const)(
+    'registers loaded-first browser remotes lazily in %s with %s injection',
+    async (mode, hostInitInjectLocation) => {
       const configured = await remote('configured');
       const override = await remote('override');
       const unused = await remote('unused');
-      const app = await application(configured.manifest, 'loaded-first', false, 'html', {
-        productsLong: { name: 'productsLong', type: 'module', entry: unused.entry },
-      });
+      const app = await application(
+        configured.manifest,
+        'loaded-first',
+        false,
+        hostInitInjectLocation,
+        {
+          productsLong: { name: 'productsLong', type: 'module', entry: unused.entry },
+        }
+      );
       await appendFile(
         path.join(app.root, 'probe.js'),
         `
