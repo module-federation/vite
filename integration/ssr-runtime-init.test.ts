@@ -40,8 +40,37 @@ async function remote(target: string) {
   const requests: string[] = [];
   const server = createHttpServer((request, response) => {
     requests.push(request.url!);
-    response.setHeader('content-type', 'text/javascript');
     response.setHeader('access-control-allow-origin', '*');
+    if (request.url === '/mf-manifest.json') {
+      response.setHeader('content-type', 'application/json');
+      response.end(
+        JSON.stringify({
+          id: target,
+          name: target,
+          metaData: {
+            name: target,
+            type: 'app',
+            buildInfo: { buildVersion: '1.0.0', buildName: target },
+            remoteEntry: { name: 'remoteEntry.js', path: '', type: 'module' },
+            types: { path: '', name: '' },
+            globalName: target,
+            publicPath: 'auto',
+          },
+          shared: [],
+          remotes: [],
+          exposes: [
+            {
+              id: target + ':value',
+              name: 'value',
+              assets: { js: { async: [], sync: [] }, css: { async: [], sync: [] } },
+              path: './value',
+            },
+          ],
+        })
+      );
+      return;
+    }
+    response.setHeader('content-type', 'text/javascript');
     response.end(`const exposes = [];
       export function init() {}
       export function get(expose) {
@@ -58,14 +87,16 @@ async function remote(target: string) {
       )
   );
   const address = server.address() as { port: number };
-  return { entry: `http://127.0.0.1:${address.port}/remoteEntry.js`, requests };
+  const url = `http://127.0.0.1:${address.port}`;
+  return { entry: `${url}/remoteEntry.js`, manifest: `${url}/mf-manifest.json`, requests };
 }
 
 async function application(
   entry: string,
   shareStrategy: 'version-first' | 'loaded-first' = 'version-first',
   exposes = false,
-  hostInitInjectLocation: 'html' | 'entry' = 'html'
+  hostInitInjectLocation: 'html' | 'entry' = 'html',
+  additionalRemotes: Record<string, { name: string; type: 'module'; entry: string }> = {}
 ): Promise<Application> {
   const root = await directory();
   const name = path.basename(root);
@@ -116,7 +147,7 @@ async function application(
         federation({
           name,
           filename: 'remoteEntry.js',
-          remotes: { products: { name: 'products', type: 'module', entry } },
+          remotes: { ...additionalRemotes, products: { name: 'products', type: 'module', entry } },
           dts: false,
           shareStrategy,
           hostInitInjectLocation,
@@ -499,10 +530,88 @@ describe('plain runtime API during SSR startup', () => {
     30_000
   );
 
-  it.each(['dev', 'client'] as const)(
-    'preserves nested plain runtime calls on the %s client',
-    async (mode) => {
-      const { host, parent } = await topology(mode);
+  it.each([
+    ['dev', 'html'],
+    ['client', 'html'],
+    ['dev', 'entry'],
+    ['client', 'entry'],
+  ] as const)(
+    'registers loaded-first browser remotes lazily in %s with %s injection',
+    async (mode, hostInitInjectLocation) => {
+      const configured = await remote('configured');
+      const override = await remote('override');
+      const unused = await remote('unused');
+      const app = await application(
+        configured.manifest,
+        'loaded-first',
+        false,
+        hostInitInjectLocation,
+        {
+          productsLong: { name: 'productsLong', type: 'module', entry: unused.entry },
+        }
+      );
+      await appendFile(
+        path.join(app.root, 'probe.js'),
+        `
+        import { preloadRemote, registerRemotes } from '@module-federation/runtime';
+        export const preload = () => preloadRemote([{ nameOrAlias: 'products', exposes: ['value'] }]);
+        const override = { name: 'replacement', entry: ${JSON.stringify(override.entry)}, type: 'module' };
+        export const replace = () => registerRemotes([{ ...override, alias: 'products' }]);
+        export const ignoreDuplicate = () => {
+          registerRemotes([{ ...override, alias: 'other' }]);
+          registerRemotes([{ ...override, alias: 'products' }]);
+        };
+        `
+      );
+      const origin = await deploy(app, mode);
+      const browser = await createBrowser();
+      cleanup.push(() => browser.close());
+      const page = await browser.newPage();
+      await page.goto(origin);
+      await page.waitForFunction('globalThis.runtimeProbe !== undefined');
+      expect(configured.requests).toEqual([]);
+      expect(unused.requests).toEqual([]);
+      expect(await page.evaluate('globalThis.runtimeProbe.probe()')).toMatchObject({
+        owner: app.name,
+        target: 'configured',
+      });
+      await page.evaluate('globalThis.runtimeProbe.ignoreDuplicate()');
+      expect(await page.evaluate('globalThis.runtimeProbe.probe()')).toMatchObject({
+        owner: app.name,
+        target: 'configured',
+      });
+
+      await page.reload();
+      await page.waitForFunction('globalThis.runtimeProbe !== undefined');
+      const beforePreload = configured.requests.length;
+      await page.evaluate('globalThis.runtimeProbe.preload()');
+      expect(configured.requests.slice(beforePreload)).toContain('/mf-manifest.json');
+      expect(await page.evaluate('globalThis.runtimeProbe.probe()')).toMatchObject({
+        owner: app.name,
+        target: 'configured',
+      });
+
+      await page.reload();
+      await page.waitForFunction('globalThis.runtimeProbe !== undefined');
+      await page.evaluate('globalThis.runtimeProbe.replace()');
+      expect(await page.evaluate('globalThis.runtimeProbe.probe()')).toMatchObject({
+        owner: app.name,
+        target: 'override',
+      });
+      expect(unused.requests).toEqual([]);
+    },
+    30_000
+  );
+
+  it.each([
+    ['dev', 'version-first'],
+    ['client', 'version-first'],
+    ['dev', 'loaded-first'],
+    ['client', 'loaded-first'],
+  ] as const)(
+    'preserves nested plain runtime calls on the %s client (%s)',
+    async (mode, strategy) => {
+      const { host, parent } = await topology(mode, strategy);
       const origin = await deploy(host, mode);
       const browser = await createBrowser();
       cleanup.push(() => browser.close());

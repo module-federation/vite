@@ -1870,11 +1870,38 @@ export function generateRemoteEntry(
     let __mfRuntimeShareLoadId = 0;
     const __mfRuntimeShareSelections = new Map();
     const __mfRuntimeShareLifecycles = new Map();
+    ${
+      options.shareStrategy === 'loaded-first'
+        ? `// Resolve configured remotes only when the runtime actually requests one.
+    // Keep explicit registrations and the normal runtime registration lifecycle intact.
+    const __mfResolveConfiguredRemote = (origin, matches) => {
+      if (origin.options.remotes.some(matches)) return;
+      const remote = usedRemotes.find(matches);
+      if (remote) origin.registerRemotes([{ ...remote }]);
+    };
+    const __mfApplicationRemotePlugin = {
+      name: 'vite-loaded-first-application-remote-plugin',
+      beforeRequest(args) {
+        const { id, origin } = args;
+        const matches = (name) => name && (id === name || id.startsWith(name + '/'));
+        __mfResolveConfiguredRemote(origin, remote => matches(remote.name) || matches(remote.alias));
+        return args;
+      },
+      beforePreloadRemote({ origin, preloadOps }) {
+        for (const { nameOrAlias } of preloadOps) {
+          __mfResolveConfiguredRemote(origin, remote =>
+            remote.name === nameOrAlias || remote.alias === nameOrAlias
+          );
+        }
+      },
+    };`
+        : ''
+    }
     const initRes = runtimeInit({
       name: mfName,
       remotes: ${options.shareStrategy === 'loaded-first' ? '[]' : 'usedRemotes'},
       shared: usedShared,
-      plugins: [__mfSharePinLifecyclePlugin(), __mfRealNameSnapshotPlugin(), ${hasTreeShakingShared ? '__mfTreeShakingSnapshotPlugin(),' : ''} ...__browserPlugins, ...__ssrPlugins],
+      plugins: [__mfSharePinLifecyclePlugin(), __mfRealNameSnapshotPlugin(), ${hasTreeShakingShared ? '__mfTreeShakingSnapshotPlugin(),' : ''} ...__browserPlugins, ...__ssrPlugins${options.shareStrategy === 'loaded-first' ? ', __mfApplicationRemotePlugin' : ''}],
       ${options.shareStrategy ? `shareStrategy: '${options.shareStrategy}'` : ''}
     });
     ${
