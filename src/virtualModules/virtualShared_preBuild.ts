@@ -230,18 +230,21 @@ function isKeywordAt(
   );
 }
 
-/** TypeScript `export = value`; an assignment to a member named `export` (`e.export = 'export'`) is not one. */
-function hasExportAssignment(source: string, codePositions: Uint8Array): boolean {
-  // `\b` alone would match `$export`, `#export` and `μexport`.
-  const regex = new RegExp(`(?<!#|${JS_IDENTIFIER_CONTINUE})export\\s*=`, 'gu');
+/** Unsupported export syntax only matters at module scope. */
+function hasUnsupportedTopLevelExport(
+  source: string,
+  codePositions: Uint8Array,
+  topLevel: Uint8Array
+): boolean {
+  // Import-equals aliases, export assignments, decorators, and string namespace names
+  // are not handled by the named-export extractor.
+  const regex = /export(?:\s+import\s+|\s*=|\s+@|\s*\*\s*as\s*['"])/g;
   let match: RegExpExecArray | null;
   while ((match = regex.exec(source)) !== null) {
-    if (codePositions[match.index] && !isMemberName(source, match.index, codePositions))
-      return true;
+    if (isKeywordAt(source, match.index, codePositions, topLevel)) return true;
   }
   return false;
 }
-
 /**
  * True when the file contains a top-level static `import`/`export` declaration.
  * Local identifiers named `module` or `exports` (webpack/rspack helpers,
@@ -696,13 +699,7 @@ function getNamedExportsViaRegex(
       scanState.complete = false;
     }
   }
-  if (
-    hasCodeMatch(source, /export\s+import\s+/g, codePositions) ||
-    hasExportAssignment(source, codePositions)
-  ) {
-    scanState.complete = false;
-  }
-  if (hasCodeMatch(source, /export\s+@/g, codePositions)) {
+  if (hasUnsupportedTopLevelExport(source, codePositions, topLevel)) {
     scanState.complete = false;
   }
 
@@ -773,9 +770,6 @@ function getNamedExportsViaRegex(
     if (!isKeywordAt(source, match.index, codePositions, topLevel)) continue;
     recognizedExportStarts.add(match.index);
     if (isValidEsmExportName(match[1])) names.add(match[1]);
-  }
-  if (hasCodeMatch(source, /export\s*\*\s*as\s*['"]/g, codePositions)) {
-    scanState.complete = false;
   }
 
   // Handle `export * from './module'` re-exports

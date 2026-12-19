@@ -524,6 +524,8 @@ vi.mock('fs', () => ({
       filePath.endsWith('/repo/packages/string-namespace-export.js') ||
       filePath.endsWith('/repo/packages/nested-destructuring.js') ||
       filePath.endsWith('/repo/packages/nested-ts-exports.ts') ||
+      filePath.endsWith('/repo/packages/nested-ts-export-alias.ts') ||
+      filePath.endsWith('/repo/packages/nested-ts-export-enum.ts') ||
       filePath.endsWith('/repo/packages/export-as-name.js') ||
       filePath.endsWith('/repo/packages/defaulted-destructuring.js') ||
       filePath.endsWith('/repo/packages/typed-destructuring.ts') ||
@@ -671,6 +673,18 @@ export namespace Shapes {
 }
 
 export const value = 1`;
+    }
+    if (filePath.endsWith('/repo/packages/nested-ts-export-alias.ts')) {
+      return [
+        'export namespace Shapes {',
+        '  namespace Internal { export const width = 1; }',
+        '  export import Alias = Internal;',
+        '}',
+        'export const value = 2;',
+      ].join('\n');
+    }
+    if (filePath.endsWith('/repo/packages/nested-ts-export-enum.ts')) {
+      return 'enum Actions { export = 1 }; export const value = Actions.export;';
     }
     if (filePath.endsWith('/repo/packages/export-as-name.js')) {
       return `export const config = { export: true }
@@ -2523,6 +2537,33 @@ describe('writeLoadShareModule', () => {
 
     expectLiveSingletonProxy(generatedCode, pkg, ['Shapes', 'value']);
   });
+
+  it.each([
+    ['nested-ts-export-alias.ts', ['Shapes', 'value']],
+    ['nested-ts-export-enum.ts', ['value']],
+  ] as const)(
+    'keeps the proxy live when only nested code uses export syntax (%s)',
+    (file, names) => {
+      const pkg = 'mock-package-with-reserved';
+      const mockShareItem: ShareItem = {
+        name: pkg,
+        from: '',
+        version: '1.0.0',
+        shareConfig: {
+          import: '/repo/packages/' + file,
+          singleton: true,
+          strictVersion: false,
+          requiredVersion: '^1.0.0',
+        },
+        scope: 'default',
+      };
+
+      writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+
+      const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+      expectLiveSingletonProxy(generatedCode, pkg, [...names]);
+    }
+  );
 
   it('does not read a member or identifier ending in export as an export', () => {
     const pkg = 'mock-package-with-reserved';
