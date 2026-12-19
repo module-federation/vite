@@ -204,14 +204,16 @@ function isMemberName(source: string, index: number, codePositions: Uint8Array):
   return source[previousCodeIndex] === '.';
 }
 
-const IDENTIFIER_PART_RE = /[$\u200C\u200D\p{ID_Continue}]/u;
+/** Ends in a character that continues a name, so a keyword right after it is part of that name. */
+const ENDS_IN_NAME_PART = new RegExp(`(?:#|${JS_IDENTIFIER_CONTINUE})$`, 'u');
 
 /**
  * True when the keyword a scanner regex matched at `index` is real top-level
- * syntax: code outside every block, not the tail of a longer identifier
- * (`reexport`), and not a member name (`obj.export`). Semicolon-less code can put
- * a declaration right after either one (`x = obj.export⏎const a = 1`), which
- * would otherwise read as an export.
+ * syntax: code outside every block, not the tail of a longer name (`reexport`,
+ * `$export`, `μexport`, `#export`, the same rule as `exportKeywordRegex`), and
+ * not a member name (`obj.export`). Semicolon-less code can put a declaration
+ * right after either one (`x = obj.export⏎const a = 1`), which would otherwise
+ * read as an export.
  */
 function isKeywordAt(
   source: string,
@@ -222,7 +224,8 @@ function isKeywordAt(
   return (
     !!codePositions[index] &&
     !!topLevel[index] &&
-    !IDENTIFIER_PART_RE.test(source[index - 1] ?? '') &&
+    // Two code units, so a name part outside the BMP is read as one code point.
+    !ENDS_IN_NAME_PART.test(source.slice(Math.max(0, index - 2), index)) &&
     !isMemberName(source, index, codePositions)
   );
 }

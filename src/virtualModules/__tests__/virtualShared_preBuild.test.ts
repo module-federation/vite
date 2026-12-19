@@ -678,7 +678,13 @@ config.export
 function helper() {}
 export const reexport = true
 const flag = reexport
-class Local {}`;
+class Local {}
+const $export = 1
+const μexport = 2
+$export
+function viaDollar() {}
+μexport
+function viaUnicode() {}`;
     }
     if (filePath.endsWith('/repo/packages/postfix-multi-declarator.js')) {
       return 'export let first = count++ / total, second = /x/;';
