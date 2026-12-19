@@ -14,7 +14,11 @@ import { createRequire } from 'module';
 import * as path from 'node:path';
 import { pathToFileURL } from 'url';
 import { createCodePositionMap } from '../utils/codePositionMap';
-import { isValidJsIdentifier, JS_IDENTIFIER_PATTERN } from '../utils/serializeRuntimeOptions';
+import {
+  isValidJsIdentifier,
+  JS_IDENTIFIER_CONTINUE,
+  JS_IDENTIFIER_PATTERN,
+} from '../utils/serializeRuntimeOptions';
 import { mfWarn } from '../utils/logger';
 import {
   getNormalizeModuleFederationOptions,
@@ -225,7 +229,8 @@ function isKeywordAt(
 
 /** TypeScript `export = value`; an assignment to a member named `export` (`e.export = 'export'`) is not one. */
 function hasExportAssignment(source: string, codePositions: Uint8Array): boolean {
-  const regex = /\bexport\s*=/g;
+  // `\b` alone would match `$export`, `#export` and `μexport`.
+  const regex = new RegExp(`(?<!#|${JS_IDENTIFIER_CONTINUE})export\\s*=`, 'gu');
   let match: RegExpExecArray | null;
   while ((match = regex.exec(source)) !== null) {
     if (codePositions[match.index] && !isMemberName(source, match.index, codePositions))
@@ -827,7 +832,11 @@ function getNamedExportsViaRegex(
   // Regex extraction must fail closed. Valid syntax can still escape these
   // patterns, and silently treating an unmatched declaration as
   // default-only would mix a cache-backed default with local named exports.
-  const exportKeywordRegex = /\bexport\b/g;
+  // Parcel names bindings `$<hash>$export$<hash>`, which `\b` alone would match.
+  const exportKeywordRegex = new RegExp(
+    `(?<!#|${JS_IDENTIFIER_CONTINUE})export(?!${JS_IDENTIFIER_CONTINUE})`,
+    'gu'
+  );
   while ((match = exportKeywordRegex.exec(source)) !== null) {
     if (!codePositions[match.index] || !topLevel[match.index]) continue;
     if (recognizedExportStarts.has(match.index)) continue;
@@ -2346,17 +2355,23 @@ export function writeLoadShareModule(
     // solid-js/web re-exports solid-js at evaluation time and would snapshot its unbound exports.
     pkg !== 'solid-js' &&
     !isSharedSingletonConsumedByPeer(pkg, options, true);
+  // A dev remote that also has remotes must not evaluate its unused local
+  // react-dom/client either: it fails React's version check against the
+  // host's react (#1646).
+  const servesRemoteSingletonFallback =
+    command !== 'build' &&
+    isSingleton &&
+    (isRemoteOnlyContainer(options) ||
+      (pkg === REACT_DOM_CLIENT_SHARE && isRemoteContainer(options)));
   const usesDeferredSingletonFallback =
     hasCompleteExportCoverage &&
     shareItem.shareConfig.eager !== true &&
     (isWorkspacePackage ||
       negotiatesSingletonWithRemotes ||
-      (command !== 'build' && isRemoteOnlyContainer(options) && isSingleton) ||
+      servesRemoteSingletonFallback ||
       (command === 'build' &&
         isRemoteContainer(options) &&
         !isSharedSingletonConsumedByPeer(pkg, options, true)));
-  const servesRemoteSingletonFallback =
-    command !== 'build' && isRemoteOnlyContainer(options) && isSingleton;
   const isConsumedByPeerSingleton = isSharedSingletonConsumedByPeer(pkg, options);
   const usesEntryInjectedRemoteFallback =
     hasCompleteExportCoverage &&

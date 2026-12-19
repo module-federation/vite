@@ -1418,6 +1418,182 @@ describe('module-federation-esm-shims', () => {
     expect(mfWarn).toHaveBeenCalledTimes(1);
   });
 
+  it('leaves modules nothing imports out of user manualChunks', () => {
+    const plugin = getEsmShimsPlugin();
+    const userManualChunks = vi.fn((_id: string) => 'vendor');
+    const output: any = { manualChunks: userManualChunks };
+    const config: any = { build: { rollupOptions: { output } } };
+
+    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+
+    const moduleInfo = (info: object) => ({
+      isEntry: false,
+      importers: [],
+      dynamicImporters: [],
+      implicitlyLoadedAfterOneOf: [],
+      ...info,
+    });
+    const infos: Record<string, ReturnType<typeof moduleInfo>> = {
+      '/node_modules/react/jsx-runtime.js': moduleInfo({}),
+      '/node_modules/react/index.js': moduleInfo({ importers: ['/src/main.js'] }),
+      '/node_modules/lazy/index.js': moduleInfo({ dynamicImporters: ['/src/main.js'] }),
+      '/node_modules/implicit/index.js': moduleInfo({ implicitlyLoadedAfterOneOf: ['/src/a.js'] }),
+      '/node_modules/entry/index.js': moduleInfo({ isEntry: true }),
+    };
+    const meta = { getModuleInfo: (id: string) => infos[id] ?? null };
+
+    // Only `this.load()` put this one in the graph; Rollup crashes rendering it in a manual chunk.
+    expect(output.manualChunks('/node_modules/react/jsx-runtime.js', meta)).toBeUndefined();
+    expect(userManualChunks).not.toHaveBeenCalled();
+    for (const id of [
+      '/node_modules/react/index.js',
+      '/node_modules/lazy/index.js',
+      '/node_modules/implicit/index.js',
+      '/node_modules/entry/index.js',
+    ]) {
+      expect(output.manualChunks(id, meta)).toBe('vendor');
+    }
+    expect(userManualChunks).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps federation runtime and shared fallback graphs out of user vendor chunks', () => {
+    const plugin = getEsmShimsPlugin();
+    const userManualChunks = vi.fn((id: string) => (id.includes('node_modules') ? 'vendor' : null));
+    const rollupOutput: any = { manualChunks: userManualChunks };
+    const rolldownWithUserGroup: any = {
+      codeSplitting: {
+        groups: [{ name: 'vendor', test: /node_modules/ }],
+      },
+    };
+    const rolldownWithoutUserGroup: any = {};
+    const config: any = {
+      build: {
+        rollupOptions: { output: rollupOutput },
+        rolldownOptions: { output: [rolldownWithUserGroup, rolldownWithoutUserGroup] },
+      },
+    };
+
+    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+
+    const moduleInfo = (info: object) => ({
+      isEntry: false,
+      importers: [],
+      dynamicImporters: [],
+      implicitlyLoadedAfterOneOf: [],
+      ...info,
+    });
+    const remoteEntry = 'virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js';
+    const localImportMap = '\0virtual:mf-localSharedImportMap:__mfe_internal__host__mf_owner__1';
+    const prebuildReact =
+      '\0virtual:mf:__mfe_internal__host__mf_owner__1__prebuild__react__prebuild__.js';
+    const prebuildReactDom =
+      '\0virtual:mf:__mfe_internal__host__mf_owner__1__prebuild__react_mf_2_dom__prebuild__.js';
+    // Imports its fallback statically, as a host without exposes does.
+    const loadShareReact =
+      '\0virtual:mf:__mfe_internal__host__mf_owner__1__loadShare__react__loadShare__.js';
+    const infos: Record<string, ReturnType<typeof moduleInfo>> = {
+      [remoteEntry]: moduleInfo({ isEntry: true }),
+      [localImportMap]: moduleInfo({ dynamicImporters: [remoteEntry] }),
+      [loadShareReact]: moduleInfo({ importers: ['/src/main.js'] }),
+      [prebuildReact]: moduleInfo({
+        importers: [loadShareReact],
+        dynamicImporters: [localImportMap],
+      }),
+      [prebuildReactDom]: moduleInfo({ dynamicImporters: [localImportMap] }),
+      '/src/main.js': moduleInfo({ isEntry: true }),
+      '/node_modules/@module-federation/runtime/dist/index.js': moduleInfo({
+        importers: [remoteEntry, localImportMap],
+      }),
+      '/node_modules/@module-federation/sdk/dist/index.js': moduleInfo({
+        importers: ['/node_modules/@module-federation/runtime/dist/index.js'],
+      }),
+      '/node_modules/react/index.js': moduleInfo({
+        importers: [prebuildReact],
+      }),
+      '/node_modules/react/cjs/react.production.js': moduleInfo({
+        importers: ['/node_modules/react/index.js', '/node_modules/react-dom/index.js'],
+      }),
+      '/node_modules/react-dom/index.js': moduleInfo({
+        importers: [prebuildReactDom],
+      }),
+      '/node_modules/scheduler/index.js': moduleInfo({
+        importers: ['/node_modules/react-dom/index.js'],
+      }),
+      '\0commonjsHelpers.js': moduleInfo({
+        importers: ['/node_modules/react/index.js', '/node_modules/cjs-vendor/index.js'],
+      }),
+      '/node_modules/cjs-vendor/index.js': moduleInfo({
+        importers: ['/src/main.js'],
+      }),
+      '/node_modules/@emotion/react/index.js': moduleInfo({
+        importers: ['/src/main.js'],
+      }),
+    };
+    const getModuleInfo = vi.fn((id: string) => infos[id] ?? null);
+    const graph = { getModuleInfo };
+
+    // Rollup (Vite 5–7): federation runtime, shared fallbacks, their transitive
+    // deps, and shared CJS helpers are isolated before user manualChunks runs.
+    expect(
+      rollupOutput.manualChunks('/node_modules/@module-federation/sdk/dist/index.js', graph)
+    ).toBe('mf-runtime');
+    const reactFallbackChunk = rollupOutput.manualChunks('/node_modules/react/index.js', graph);
+    const reactDomFallbackChunk = rollupOutput.manualChunks(
+      '/node_modules/react-dom/index.js',
+      graph
+    );
+    const schedulerChunk = rollupOutput.manualChunks('/node_modules/scheduler/index.js', graph);
+    const multiFallbackChunk = rollupOutput.manualChunks(
+      '/node_modules/react/cjs/react.production.js',
+      graph
+    );
+    const commonjsHelpersChunk = rollupOutput.manualChunks('\0commonjsHelpers.js', graph);
+
+    expect(reactFallbackChunk).toContain('__prebuild__react__prebuild__');
+    expect(reactDomFallbackChunk).toContain('__prebuild__react_mf_2_dom__prebuild__');
+    expect(schedulerChunk).toBe(reactDomFallbackChunk);
+    expect(multiFallbackChunk).toMatch(/^__prebuild__shared-/);
+    expect(commonjsHelpersChunk).toMatch(/^mf-shared-deps-/);
+    expect(commonjsHelpersChunk).not.toBe(reactFallbackChunk);
+    expect(userManualChunks).not.toHaveBeenCalled();
+
+    // Non-federation vendor modules still reach user manualChunks.
+    expect(rollupOutput.manualChunks('/node_modules/@emotion/react/index.js', graph)).toBe(
+      'vendor'
+    );
+    expect(rollupOutput.manualChunks('/node_modules/cjs-vendor/index.js', graph)).toBe('vendor');
+    expect(userManualChunks).toHaveBeenCalledTimes(2);
+
+    // Rolldown (Vite 8+): federation name() isolates the same modules when user
+    // groups exist, and leaves automatic chunking untouched when none exist.
+    const withUserName = federationNameFn(rolldownWithUserGroup) as (
+      id: string,
+      ctx?: typeof graph
+    ) => string | null;
+    expect(withUserName('/node_modules/@module-federation/sdk/dist/index.js', graph)).toBe(
+      'mf-runtime'
+    );
+    expect(withUserName('/node_modules/react/index.js', graph)).toBe(reactFallbackChunk);
+    expect(withUserName('/node_modules/scheduler/index.js', graph)).toBe(reactDomFallbackChunk);
+    expect(withUserName('/node_modules/react/cjs/react.production.js', graph)).toBe(
+      multiFallbackChunk
+    );
+    expect(withUserName('\0commonjsHelpers.js', graph)).toBe(commonjsHelpersChunk);
+    expect(withUserName('/node_modules/@emotion/react/index.js', graph)).toBeNull();
+
+    // Rolldown up to 1.2.5 passes a new context to every call: the cache must still hit.
+    getModuleInfo.mockClear();
+    withUserName('/node_modules/scheduler/index.js', { getModuleInfo });
+    expect(getModuleInfo).not.toHaveBeenCalled();
+
+    const withoutUserName = federationNameFn(rolldownWithoutUserGroup) as (
+      id: string,
+      ctx?: typeof graph
+    ) => string | null;
+    expect(withoutUserName('/node_modules/@module-federation/sdk/dist/index.js', graph)).toBeNull();
+    expect(withoutUserName('/node_modules/react/index.js', graph)).toBeNull();
+  });
+
   it('ignores the object form of manualChunks on the rollup path and warns', () => {
     const plugin = getEsmShimsPlugin();
     const runtimeInitId = virtualRuntimeInitStatus.getImportId();
@@ -1802,6 +1978,41 @@ describe('vite:module-federation-early-init', () => {
       expect(code).not.toContain('"no-root-pkg": {');
     } finally {
       exportAvailableMock.mockReset();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('does not materialize the unrequested root of a prefix-only share', () => {
+    // Regression (#1645): `pkg/` also matches the bare `pkg`, so importing
+    // `pkg/button` loaded the whole root barrel and its optional dependencies.
+    const root = mkdtempSync(path.join(tmpdir(), 'mf-prefix-only-root-'));
+    mkdirSync(path.join(root, 'src'));
+    writeFileSync(
+      path.join(root, 'index.html'),
+      '<script type="module" src="/src/main.ts"></script>'
+    );
+    writeFileSync(path.join(root, 'src/main.ts'), 'import "prefix-only-pkg/button"');
+
+    try {
+      const plugins = federation({
+        name: 'prefix-only-root',
+        shared: { 'prefix-only-pkg/': {} },
+      }) as Plugin[];
+      const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
+      const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
+        | (Plugin & { _options: NormalizedModuleFederationOptions })
+        | undefined;
+      if (!early || !owner) throw new Error('module federation plugins not found');
+
+      runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
+        command: 'serve',
+        mode: 'test',
+      });
+
+      const code = generateLocalSharedImportMap(owner._options);
+      expect(code).toContain('"prefix-only-pkg/button": {');
+      expect(code).not.toContain('"prefix-only-pkg": {');
+    } finally {
       rmSync(root, { recursive: true, force: true });
     }
   });

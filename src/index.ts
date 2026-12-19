@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'fs';
 import { createRequire } from 'module';
 import * as path from 'node:path';
@@ -118,6 +119,7 @@ import {
   LOAD_SHARE_TAG,
   PREBUILD_TAG,
   refreshRemoteModuleForEnvironment,
+  LOCAL_SHARED_IMPORT_MAP_ID,
   REMOTE_ENTRY_ID,
   setWorkspaceEntryConditions,
   TREE_SHAKING_GRAPH_QUERY,
@@ -186,11 +188,178 @@ const PRELOAD_HELPER_CHUNK = 'vite-preload-helper';
 const PRELOAD_HELPER_TEST = /\0?vite\/preload-helper/;
 
 type CodeSplittingGroup = {
-  name: string | ((id: string) => string | null);
+  name: string | ((id: string, ctx?: ChunkingModuleGraph) => string | null);
   debugName?: string;
   test?: RegExp;
   priority?: number;
 };
+
+type ChunkModuleInfo = {
+  isEntry?: boolean;
+  importers?: readonly string[];
+  dynamicImporters?: readonly string[];
+  implicitlyLoadedAfterOneOf?: readonly string[];
+};
+
+type ChunkingModuleGraph = {
+  getModuleInfo?: (id: string) => ChunkModuleInfo | null;
+};
+
+type FederationChunkReachability = {
+  hasBootstrap: boolean;
+  fallbackRoots: string[];
+  hasNonFederationRoot: boolean;
+};
+
+function safeGetChunkModuleInfo(
+  graph: ChunkingModuleGraph | undefined,
+  id: string
+): ChunkModuleInfo | null {
+  if (typeof graph?.getModuleInfo !== 'function') return null;
+  try {
+    return graph.getModuleInfo(id);
+  } catch {
+    // Rolldown 1.2.0 throws for some internal ids.
+    return null;
+  }
+}
+
+function isFederationBootstrapModule(id: string, runtimeInitId: string): boolean {
+  return (
+    id.includes(REMOTE_ENTRY_ID) ||
+    id.includes('virtual:mf-exposes') ||
+    id.includes(HOST_AUTO_INIT_TAG) ||
+    id.includes(PENDING_SHARES_TAG) ||
+    id.includes(LOCAL_SHARED_IMPORT_MAP_ID) ||
+    id.includes(runtimeInitId) ||
+    id.includes('__mf_v__runtimeInit__mf_v__') ||
+    isSharedCacheHelpersId(id) ||
+    id.includes(LOAD_SHARE_TAG) ||
+    id.includes(LOAD_REMOTE_TAG)
+  );
+}
+
+function isFederationFallbackDynamicImporter(importer: string): boolean {
+  return importer.includes(LOCAL_SHARED_IMPORT_MAP_ID) || importer.includes(LOAD_SHARE_TAG);
+}
+
+function hashChunkKey(key: string): string {
+  return createHash('sha256').update(key).digest('hex').slice(0, 8);
+}
+
+function getFederationReachability(
+  id: string,
+  graph: ChunkingModuleGraph,
+  runtimeInitId: string,
+  cache: Map<string, FederationChunkReachability>
+): FederationChunkReachability {
+  const existing = cache.get(id);
+  if (existing) return existing;
+
+  let hasBootstrap = false;
+  let hasNonFederationRoot = false;
+  const fallbackRoots = new Set<string>();
+  const visited = new Set<string>();
+  const stack: string[] = [id];
+
+  while (stack.length > 0) {
+    const cur = stack.pop()!;
+    if (visited.has(cur)) continue;
+    visited.add(cur);
+
+    if (cur !== id) {
+      const cached = cache.get(cur);
+      if (cached) {
+        if (cached.hasBootstrap) hasBootstrap = true;
+        if (cached.hasNonFederationRoot) hasNonFederationRoot = true;
+        for (const root of cached.fallbackRoots) fallbackRoots.add(root);
+        continue;
+      }
+    }
+
+    // A wrapper may import its fallback statically (host without exposes,
+    // non-singleton share). That fallback still belongs to the share, not to the
+    // runtime: in `mf-runtime` it would close a cycle with the wrapper chunk.
+    if (cur.includes(LOAD_SHARE_TAG)) continue;
+    if (isFederationBootstrapModule(cur, runtimeInitId)) {
+      hasBootstrap = true;
+      continue;
+    }
+
+    const info = safeGetChunkModuleInfo(graph, cur);
+    if (
+      cur.includes(PREBUILD_TAG) ||
+      cur.includes(TREE_SHAKING_PROVIDER_TAG) ||
+      info?.dynamicImporters?.some(isFederationFallbackDynamicImporter)
+    ) {
+      fallbackRoots.add(cur);
+    }
+
+    const importers = info?.importers ?? [];
+    const hasNonFedDynamic = Boolean(
+      info?.dynamicImporters?.some((imp) => !isFederationFallbackDynamicImporter(imp))
+    );
+    const hasImplicit = Boolean(info?.implicitlyLoadedAfterOneOf?.length);
+    if (info?.isEntry || hasNonFedDynamic || hasImplicit || (!info && cur !== id)) {
+      hasNonFederationRoot = true;
+    }
+
+    for (const importer of importers) {
+      if (!visited.has(importer)) {
+        stack.push(importer);
+      }
+    }
+  }
+
+  const result: FederationChunkReachability = {
+    hasBootstrap,
+    fallbackRoots: [...fallbackRoots].sort(),
+    hasNonFederationRoot,
+  };
+  cache.set(id, result);
+  return result;
+}
+
+// Keep modules statically required by the federation runtime or any shared
+// fallback out of user vendor chunks. Otherwise loading the runtime or a share
+// fallback during init evaluates unrelated vendor libraries before loadShare
+// bindings are populated.
+function getFederationDependencyChunkName(
+  id: string,
+  graph: ChunkingModuleGraph | undefined,
+  runtimeInitId: string,
+  cache: Map<string, FederationChunkReachability>
+): string | null {
+  if (typeof graph?.getModuleInfo !== 'function') return null;
+  if (isFederationBootstrapModule(id, runtimeInitId)) return null;
+
+  const { hasBootstrap, fallbackRoots, hasNonFederationRoot } = getFederationReachability(
+    id,
+    graph,
+    runtimeInitId,
+    cache
+  );
+
+  if (hasBootstrap) {
+    return 'mf-runtime';
+  }
+  if (fallbackRoots.length === 0) {
+    return null;
+  }
+  if (hasNonFederationRoot) {
+    return `mf-shared-deps-${hashChunkKey(fallbackRoots.join('\0'))}`;
+  }
+  if (fallbackRoots.length === 1) {
+    const match = fallbackRoots[0].match(/([^/\\]+__prebuild__[^/\\]+)/);
+    return match
+      ? match[1]
+          .replace(/^\0+/, '')
+          .replace(/\.js$/, '')
+          .replace(/[^a-zA-Z0-9._-]/g, '_')
+      : `${PREBUILD_TAG}${hashChunkKey(fallbackRoots[0])}`;
+  }
+  return `${PREBUILD_TAG}shared-${hashChunkKey(fallbackRoots.join('\0'))}`;
+}
 
 // Federation groups must always outrank user-provided codeSplitting groups so a
 // user group can never capture a runtimeInit/loadShare wrapper or the preload
@@ -199,18 +368,10 @@ type CodeSplittingGroup = {
 const MF_GROUP_PRIORITY = 1_000_000;
 const USER_GROUP_MAX_PRIORITY = MF_GROUP_PRIORITY - 1;
 
-function getBundledDevHtmlPreambleChunk(
-  id: string,
-  ctx: { getModuleInfo(id: string): { importers: readonly string[] } | null }
-): string | null {
-  let importers: readonly string[] | undefined;
-  try {
-    importers = ctx.getModuleInfo(id)?.importers;
-  } catch {
-    // Rolldown 1.2.0 throws for some internal ids.
-    return null;
-  }
-  return importers?.some((importer) => importer.includes('?html-proxy'))
+function getBundledDevHtmlPreambleChunk(id: string, ctx: ChunkingModuleGraph): string | null {
+  return safeGetChunkModuleInfo(ctx, id)?.importers?.some((importer) =>
+    importer.includes('?html-proxy')
+  )
     ? 'mf-html-preamble'
     : null;
 }
@@ -379,7 +540,8 @@ function isFederationHtmlPreloadDependency(dep: string, includeSharedRuntime = f
     (file.includes('preload-helper') ||
       file.includes('rolldown-runtime') ||
       // Rolldown names the runtime chunk `dist`, and so it does any package entry at `dist/index.js`.
-      (file.startsWith('dist-') && federationRuntimeChunkFiles.has(file)))
+      ((file.startsWith('dist-') || file.startsWith('mf-runtime')) &&
+        federationRuntimeChunkFiles.has(file)))
   );
 }
 
@@ -681,14 +843,15 @@ function registerEntryImports(
 // package and requires it synchronously while evaluating, so the root must be
 // seeded with it. The optimizer discovers that edge while scanning, but skips
 // the scan once node_modules/.vite is warm (#1220, #1384). A `pkg/` share also
-// matches the bare `pkg`, so only seed a root the package actually exports:
-// eager hosts emit `import * as x from "<root>"` for every used share (#1322).
+// matches the bare `pkg`, so only seed a root shared by its own key (#1645) that
+// the package actually exports: eager hosts emit `import * as x from "<root>"`
+// for every used share (#1322).
 function materializeSharedRequest(options: NormalizedModuleFederationOptions, request: string) {
   addUsedShares(request, options);
   const packageName = getPackageName(request);
   if (
     packageName !== request &&
-    findSharedKey(packageName, options.shared) &&
+    findSharedKey(packageName, options.shared) === packageName &&
     isPackageExportAvailable(packageName)
   ) {
     addUsedShares(packageName, options);
@@ -1290,7 +1453,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         id.includes(getPendingSharesPath(options)) ||
         id.includes(REMOTE_ENTRY_ID) ||
         id.includes(virtualExposesId) ||
-        id.includes('virtual:mf-localSharedImportMap') ||
+        id.includes(LOCAL_SHARED_IMPORT_MAP_ID) ||
         id.includes(LOAD_SHARE_TAG) ||
         id.includes(PREBUILD_TAG) ||
         id.includes(TREE_SHAKING_PROVIDER_TAG) ||
@@ -1308,6 +1471,9 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
   let command: string;
   let desiredRolldownOutput: OutputNameOptions[] | undefined;
   let isSsrBuild = false;
+  // Rolldown up to 1.2.5 hands every `name()` call a new chunking context, so
+  // the cache lives here and is cleared per output instead of per context.
+  const federationReachability = new Map<string, FederationChunkReachability>();
   let isProduction = false;
   let rootResolveConditions: string[] | undefined;
   let ssrResolveConditions: string[] | undefined;
@@ -1547,6 +1713,33 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
           const mfChunk = mfChunkName(id);
           if (mfChunk) return mfChunk;
           if (typeof userManualChunks === 'function') {
+            if (isFederationBootstrapModule(id, runtimeInitId)) {
+              return undefined;
+            }
+            // Skip modules that are in Rollup's graph only because something called `this.load()`
+            // on them. Vite 5–7's CommonJS plugin does that from resolveId for every CommonJS
+            // candidate, including the subpaths shared entry lookups probe (react/jsx-runtime,
+            // react-dom/profiling, ...) when the app never imports them. Rollup never links such
+            // a module but still offers it to manualChunks, and rendering it in a manual chunk
+            // crashes.
+            const meta = rest[0] as ChunkingModuleGraph | undefined;
+            const info = safeGetChunkModuleInfo(meta, id);
+            if (
+              info &&
+              !info.isEntry &&
+              (info.importers?.length ?? 0) === 0 &&
+              (info.dynamicImporters?.length ?? 0) === 0 &&
+              !info.implicitlyLoadedAfterOneOf?.length
+            ) {
+              return undefined;
+            }
+            const federationDepChunk = getFederationDependencyChunkName(
+              id,
+              meta,
+              runtimeInitId,
+              federationReachability
+            );
+            if (federationDepChunk) return federationDepChunk;
             return userManualChunks(id, ...rest) ?? undefined;
           }
           return undefined;
@@ -1579,13 +1772,20 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       const userGroups = Array.isArray(existingGroups)
         ? existingGroups.filter((group) => !isFederationGroup(group)).map(clampUserGroup)
         : [];
+      // Build only: bundledDev rebuilds never reach the `renderStart` that
+      // clears the reachability cache.
+      const isolateFederationDeps = snapshotOutput && userGroups.length > 0;
       const mfPreloadGroup = {
         name: PRELOAD_HELPER_CHUNK,
         test: PRELOAD_HELPER_TEST,
         priority: MF_GROUP_PRIORITY + 1,
       };
       const mfNameGroup = {
-        name: mfChunkName,
+        name: isolateFederationDeps
+          ? (id: string, ctx?: ChunkingModuleGraph) =>
+              mfChunkName(id) ??
+              getFederationDependencyChunkName(id, ctx, runtimeInitId, federationReachability)
+          : mfChunkName,
         priority: MF_GROUP_PRIORITY,
         ...federationGroupDebugName,
       };
@@ -1889,6 +2089,9 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       name: 'module-federation-esm-shims',
       enforce: 'pre',
       apply: 'build',
+      renderStart() {
+        federationReachability.clear();
+      },
       config(config: UserConfig) {
         isSsrBuild = Boolean(config.build?.ssr);
         // Force loadShare modules and runtimeInitStatus into separate chunks.

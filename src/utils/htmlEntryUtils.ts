@@ -160,27 +160,215 @@ export function sanitizeDevEntryPath(devEntryPath: string): string {
   return devEntryPath.replace(/\\\\?/g, '/');
 }
 
+// Elements whose content is text, so a `<script` inside is not a tag.
+const TEXT_ELEMENTS = new Set(
+  'script style textarea title noscript xmp iframe noembed noframes'.split(' ')
+);
+const SCRIPT_BOUNDARY = /<!--|-->|<(\/?)script[\t\n\f\r />]/gi;
+const CHAR_REF =
+  /&(?:#(\d+);?|#[xX]([\da-fA-F]+);?|(amp|AMP|quot|QUOT|lt|LT|gt|GT)(?:;|(?![=a-zA-Z\d]))|apos;)/g;
+// HTML whitespace is narrower than `\s`, which also matches e.g. NBSP.
+const TAG_NAME = /<(\/?)([a-z][^\t\n\f\r />]*)/iy;
+const ATTRIBUTE =
+  /[\t\n\f\r /]*([^\t\n\f\r />][^\t\n\f\r />=]*)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|(["'])|([^\t\n\f\r >]*)))?/dy;
+const FOREIGN_BREAKOUT =
+  /^(?:b|big|blockquote|body|br|center|code|dd|div|dl|dt|em|embed|h[1-6]|head|hr|i|img|li|listing|menu|meta|nobr|ol|p|pre|ruby|s|small|span|strong|strike|sub|sup|table|tt|u|ul|var|font)$/;
+const COMMENT_END = /(?<=<!--)-?>|--!?>/g;
+// Numeric references to C1 controls map to Windows-1252, as in browsers.
+const C1_REFS =
+  '\u20ac\x81\u201a\u0192\u201e\u2026\u2020\u2021\u02c6\u2030\u0160\u2039\u0152\x8d\u017d\x8f' +
+  '\x90\u2018\u2019\u201c\u201d\u2022\u2013\u2014\u02dc\u2122\u0161\u203a\u0153\x9d\u017e\u0178';
+const CHAR_REFS: Record<string, string> = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' };
+
 /**
  * Rewrites entry module script tags to point at an external wrapper module.
  * The wrapper can then sequence federation init before the app entry without
  * relying on CSP-breaking inline `<script type="module">`.
+ *
+ * Start tags are tokenized (comments, inert element content and attribute
+ * boundaries are honored) so only the real `src` attribute is replaced and the
+ * rest of the markup is left byte-for-byte intact.
  */
 export function rewriteEntryScripts(
   html: string,
   createProxySrc: (entrySrc: string) => string
 ): string {
-  const scriptTagRegex =
-    /<script\b(?=[^>]*\btype=["']module["'])(?=[^>]*\bsrc=["'][^"']+["'])([^>]*)>/gi;
+  let result = '';
+  let copied = 0;
+  let index = 0;
+  let templateDepth = 0;
+  // SVG/MathML follow XML-like rules: no text elements, `/>` closes, and a
+  // `<script>` there is not an HTML script. Each array holds the open elements
+  // of one foreign root; a string on top is the integration point (e.g.
+  // `foreignObject`) whose content is HTML again until its end tag.
+  const foreign: (string[] | string)[] = [];
+  // HTML elements opened outside any foreign root: the end tag of one of them
+  // also ends a foreign root left unclosed inside it.
+  const htmlOpen = new Map<string, number>();
+  // Open-name counts keep stray end tags from rescanning deep stacks.
+  const foreignOpen = new Map<string, number>();
+  const count = (names: Map<string, number>, name: string, by: number) =>
+    names.set(name, (names.get(name) ?? 0) + by);
+  const closeForeign = (length: number) => {
+    while (foreign.length > length) {
+      const closed = foreign.pop();
+      if (Array.isArray(closed)) for (const name of closed) count(foreignOpen, name, -1);
+    }
+  };
+  while ((index = html.indexOf('<', index)) !== -1) {
+    if (html.startsWith('<!--', index)) {
+      // `<!-->` and `<!--->` are empty comments; `--!>` also closes one.
+      COMMENT_END.lastIndex = index + 4;
+      if (!COMMENT_END.test(html)) break;
+      index = COMMENT_END.lastIndex;
+      continue;
+    }
+    if (Array.isArray(foreign[foreign.length - 1]) && html.startsWith('<![CDATA[', index)) {
+      index = html.indexOf(']]>', index);
+      if (index === -1) break;
+      continue;
+    }
+    if (/^<(?:[!?]|\/[^a-z])/i.test(html.slice(index, index + 3))) {
+      // Doctype, CDATA, processing instructions and nameless end tags end at
+      // the first `>`.
+      index = html.indexOf('>', index);
+      if (index === -1) break;
+      continue;
+    }
+    TAG_NAME.lastIndex = index;
+    const tag = TAG_NAME.exec(html);
+    if (!tag) {
+      index++;
+      continue;
+    }
+    const name = tag[2].toLowerCase();
+    // Like a browser, the first occurrence of a duplicated attribute wins.
+    const attrs = new Map<string, { value: string; start: number; end: number }>();
+    let position = TAG_NAME.lastIndex;
+    ATTRIBUTE.lastIndex = position;
+    for (let attr = ATTRIBUTE.exec(html); attr; attr = ATTRIBUTE.exec(html)) {
+      position = ATTRIBUTE.lastIndex;
+      // An unterminated quoted value swallows the rest of the document.
+      if (attr[4]) return result + html.slice(copied);
+      const key = attr[1].toLowerCase();
+      if (attrs.has(key)) continue;
+      const value = attr[2] ?? attr[3] ?? attr[5] ?? '';
+      attrs.set(key, { value, start: attr.indices![1]![0], end: position });
+    }
+    const close = html.indexOf('>', position);
+    if (close === -1) break;
+    index = close + 1;
+    if (tag[1] && name === foreign[foreign.length - 1]) foreign.pop();
+    let frame = foreign[foreign.length - 1];
+    // These HTML tags end an unclosed foreign root, as in a browser.
+    if (
+      Array.isArray(frame) &&
+      (tag[1] ? name === 'p' || name === 'br' : FOREIGN_BREAKOUT.test(name)) &&
+      (name !== 'font' || ['color', 'face', 'size'].some((key) => attrs.has(key)))
+    ) {
+      closeForeign(foreign.length - 1);
+      frame = foreign[foreign.length - 1];
+    }
+    const selfClosing = close > position && html[close - 1] === '/';
+    if (Array.isArray(frame)) {
+      if (tag[1]) {
+        // The end tag closes the nearest open foreign element of that name,
+        // even one in an enclosing foreign root.
+        let depth = foreignOpen.get(name) ? foreign.length - 1 : -1;
+        for (; depth >= 0; depth--) {
+          const outer = foreign[depth];
+          const open = Array.isArray(outer) ? outer.lastIndexOf(name) : -1;
+          if (open === -1) continue;
+          closeForeign(depth + 1);
+          for (const closed of (outer as string[]).splice(open)) count(foreignOpen, closed, -1);
+          if (!open) foreign.pop();
+          break;
+        }
+        if (depth < 0 && htmlOpen.get(name)) {
+          count(htmlOpen, name, -1);
+          closeForeign(0);
+        }
+      } else if (!selfClosing) {
+        frame.push(name);
+        count(foreignOpen, name, 1);
+        const encoding =
+          frame[0] === 'math' &&
+          name === 'annotation-xml' &&
+          attrs.get('encoding')?.value.toLowerCase();
+        if (
+          (frame[0] === 'svg' ? /^(?:foreignobject|desc|title)$/ : /^m(?:[ions]|text)$/).test(
+            name
+          ) ||
+          encoding === 'text/html' ||
+          encoding === 'application/xhtml+xml'
+        ) {
+          foreign.push(name);
+        }
+      }
+      continue;
+    }
+    if (!foreign.length && (!tag[1] || htmlOpen.get(name))) count(htmlOpen, name, tag[1] ? -1 : 1);
+    if (!tag[1] && !selfClosing && (name === 'svg' || name === 'math')) {
+      foreign.push([name]);
+      count(foreignOpen, name, 1);
+    }
+    // End tags are tokenized like start tags, so one left unclosed consumes
+    // the markup up to the next `>`.
+    if (name === 'template') templateDepth = Math.max(0, templateDepth + (tag[1] ? -1 : 1));
+    if (tag[1]) continue;
 
-  return html.replace(scriptTagRegex, (match, attrs) => {
-    if (/\svite-ignore(?:\s|=|\/|$)/i.test(attrs)) return match;
-    const srcMatch = attrs.match(/\bsrc=["']([^"']+)["']/i);
-    if (!srcMatch) return match;
-    const originalSrc = srcMatch[1];
-    if (originalSrc.includes('@vite/client')) return match;
-    const proxySrc = createProxySrc(originalSrc);
-    return match.replace(srcMatch[0], `src=${JSON.stringify(proxySrc)}`);
-  });
+    // Numeric and legacy named references also decode without a `;`.
+    const decode = (value?: string) =>
+      value
+        ?.replace(/\r\n?/g, '\n')
+        .replace(/\0/g, '\ufffd')
+        .replace(CHAR_REF, (_, dec, hex, named) => {
+          if (named) return CHAR_REFS[named.toLowerCase()];
+          if (!dec && !hex) return "'";
+          const code = dec ? +dec : parseInt(hex, 16);
+          const valid = code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff);
+          return valid ? (C1_REFS[code - 0x80] ?? String.fromCodePoint(code)) : '\ufffd';
+        });
+    const src = attrs.get('src');
+    const entrySrc = decode(src?.value)?.trim();
+    if (
+      name === 'script' &&
+      templateDepth === 0 &&
+      src &&
+      entrySrc &&
+      decode(attrs.get('type')?.value)?.toLowerCase() === 'module' &&
+      !attrs.has('vite-ignore') &&
+      !entrySrc.includes('@vite/client')
+    ) {
+      const proxy = createProxySrc(entrySrc).replace(/[&"<]/g, (char) =>
+        char === '&' ? '&amp;' : char === '"' ? '&quot;' : '&lt;'
+      );
+      result += html.slice(copied, src.start) + `src="${proxy}"`;
+      copied = src.end;
+    }
+    if (name === 'plaintext') break;
+    if (!TEXT_ELEMENTS.has(name)) continue;
+    // `<!--` inside a script changes which `</script>` ends it: 0 is plain
+    // script text, 1 is after `<!--`, 2 is after a further `<script`.
+    const boundary =
+      name === 'script' ? SCRIPT_BOUNDARY : new RegExp(`<(/)${name}[\\t\\n\\f\\r />]`, 'gi');
+    boundary.lastIndex = index;
+    let escape = 0;
+    let end: RegExpExecArray | null;
+    while ((end = boundary.exec(html))) {
+      if (end[0] === '<!--') {
+        escape ||= 1;
+        // `<!-->` opens and closes at once, so let `-->` reuse the dashes.
+        boundary.lastIndex = end.index + 2;
+      } else if (end[0] === '-->') escape = 0;
+      else if (!end[1]) escape = escape && 2;
+      else if (escape < 2) break;
+      else escape = 1;
+    }
+    if (!end) break;
+    index = end.index;
+  }
+  return result + html.slice(copied);
 }
 
 export function injectEntryScript(html: string, initSrc: string): string {

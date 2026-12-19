@@ -20,6 +20,7 @@ export {
   getResolvedLocalSharedImportMapId,
   getRemoteEntryId,
   getUsedShares,
+  LOCAL_SHARED_IMPORT_MAP_ID,
   REMOTE_ENTRY_ID,
   refreshHostAutoInit,
   refreshPendingShares,

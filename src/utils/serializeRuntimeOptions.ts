@@ -21,7 +21,7 @@ export function toSafeJsLiteral(value: unknown): string {
 }
 
 const JS_IDENTIFIER_START = '[$_\\p{ID_Start}]';
-const JS_IDENTIFIER_CONTINUE = '[$_\\u200C\\u200D\\p{ID_Continue}]';
+export const JS_IDENTIFIER_CONTINUE = '[$_\\u200C\\u200D\\p{ID_Continue}]';
 export const JS_IDENTIFIER_PATTERN = `${JS_IDENTIFIER_START}${JS_IDENTIFIER_CONTINUE}*`;
 const JS_IDENTIFIER_REGEX = new RegExp(`^${JS_IDENTIFIER_PATTERN}$`, 'u');
 

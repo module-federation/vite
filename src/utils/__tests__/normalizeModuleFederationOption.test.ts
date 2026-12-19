@@ -438,6 +438,24 @@ describe('normalizeModuleFederationOption', () => {
       });
     });
 
+    it('should keep a URL or path remote string whole when it contains "@"', () => {
+      const remotes = normalizeModuleFederationOptions({
+        ...minimalOptions,
+        remotes: {
+          cdn: 'https://unpkg.com/my-remote@1.2.0/dist/mf-manifest.json',
+          local: '../packages/@acme/remote/dist/mf-manifest.json',
+        },
+      }).remotes;
+      expect(remotes.cdn).toMatchObject({
+        entry: 'https://unpkg.com/my-remote@1.2.0/dist/mf-manifest.json',
+        entryGlobalName: 'https://unpkg.com/my-remote@1.2.0/dist/mf-manifest.json',
+      });
+      expect(remotes.local).toMatchObject({
+        entry: '../packages/@acme/remote/dist/mf-manifest.json',
+        entryGlobalName: '../packages/@acme/remote/dist/mf-manifest.json',
+      });
+    });
+
     it('should normalize a remote with an object value', () => {
       expect(
         normalizeModuleFederationOptions({
@@ -1047,6 +1065,23 @@ describe('normalizeModuleFederationOption', () => {
           }).shared;
           expect.soft(shared.react.shareConfig.requiredVersion, range).toBe(range);
         }
+      });
+
+      it('reads a version string as the shared requiredVersion', () => {
+        writeFixture({ react: '19.2.7' });
+        const shared = normalizeModuleFederationOptions({
+          ...minimalOptions,
+          shared: { react: '^19.0.0' },
+        }).shared;
+        expect(shared.react).toMatchObject({
+          name: 'react',
+          version: '19.2.7',
+          shareConfig: { requiredVersion: '^19.0.0' },
+        });
+
+        resolveSharedVersions(shared, fixtureRoot);
+        expect(shared.react.version).toBe('19.2.7');
+        expect(shared.react.shareConfig.requiredVersion).toBe('^19.0.0');
       });
 
       it('ignores a dist-tag requiredVersion and falls back to installed version', () => {
