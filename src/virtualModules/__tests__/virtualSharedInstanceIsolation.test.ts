@@ -476,6 +476,22 @@ describe('stale owner loadShare resolution', () => {
     expect(getOwnedCachedLoadSharePkg(foreignId, currentGen)).toBe(undefined);
   });
 
+  it('tells apart long sibling names that hash to the same readable prefix', () => {
+    const otherInstance = makeOptions('@acme/checkout-micro-frontend-app-b');
+    const currentGen = makeOptions('@acme/checkout-micro-frontend-app-a');
+    const shared = makeShared('react');
+
+    writeLoadShareModule('react', shared['react'], 'serve', otherInstance);
+    writeLoadShareModule('react', shared['react'], 'serve', currentGen);
+
+    expect(
+      getOwnedCachedLoadSharePkg(getLoadShareModulePath('react', otherInstance), currentGen)
+    ).toBe(undefined);
+    expect(
+      getOwnedCachedLoadSharePkg(getLoadShareModulePath('react', currentGen), currentGen)
+    ).toBe('react');
+  });
+
   it('ignores ids that are not loadShare virtual modules', () => {
     const currentGen = makeOptions('stale-owner-host');
     expect(

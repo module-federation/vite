@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'fs';
+import { readFile } from 'node:fs/promises';
 import { createRequire } from 'module';
 import * as path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'url';
@@ -99,7 +100,6 @@ import {
 } from './utils/ssrCapabilities';
 import { getRuntimePluginSpecifier } from './utils/runtimePluginSpecifier';
 import { warnIfReactFamilySharesDiffer } from './utils/reactFamilyCoherence';
-import { hasClientDepsOptimizer, readOptimizedDepVirtualIds } from './utils/optimizedDepsCache';
 import {
   getCommonSharedSubpaths,
   isAssetLikeImport,
@@ -1856,6 +1856,17 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
     }
   }
 
+  const materializeLoadShare = (id: string) =>
+    materializeCachedLoadShareModule({
+      id,
+      shared: options.shared,
+      command,
+      findSharedKey,
+      addUsedShares: (pkg) => addUsedShares(pkg, options),
+      writeLocalSharedImportMap: () => writeLocalSharedImportMap(options),
+      federationOptions: options,
+    });
+
   return [
     {
       name: 'vite:module-federation-virtual-modules',
@@ -1865,31 +1876,46 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         // On a warm optimizer cache Vite skips the dependency scan, so shares imported
         // only by pre-bundled deps are never reported. Recover them from the cache before
         // the first request, by which time Vite has validated or discarded it.
-        if (!hasClientDepsOptimizer(server)) return;
+        // Without a client optimizer (disabled, or Vite 8 bundled dev) a leftover cache is unused.
+        const { noDiscovery, include } = server.config.optimizeDeps ?? {};
+        const hasOptimizer = server.environments
+          ? Boolean(server.environments.client?.depsOptimizer)
+          : !(noDiscovery && !include?.length); // Vite 5
+        if (!hasOptimizer) return;
+        const recoverOptimizedDepShares = async () => {
+          const depsDir = path.join(server.config.cacheDir, 'deps');
+          let metadata: Record<string, Record<string, { file?: unknown }> | undefined>;
+          try {
+            metadata = JSON.parse(await readFile(path.join(depsDir, '_metadata.json'), 'utf8'));
+          } catch {
+            return;
+          }
+          // Only files the committed cache lists; shared imports stay external under virtual ids.
+          const files = new Set<string>();
+          for (const entries of [metadata.optimized, metadata.chunks]) {
+            for (const entry of Object.values(entries ?? {})) {
+              if (typeof entry?.file === 'string') files.add(entry.file);
+            }
+          }
+          const ids = new Set<string>();
+          for (const file of files) {
+            const code = await readFile(path.resolve(depsDir, file), 'utf8').catch(() => '');
+            for (const [id] of code.matchAll(/virtual:mf:[^"'`\s]+/g)) ids.add(id);
+          }
+          for (const id of ids) {
+            if (!getOwnedCachedLoadSharePkg(id, options)) continue;
+            try {
+              materializeLoadShare(id);
+            } catch (error) {
+              mfWarn(`Could not recover ${id} from the optimized dependency cache: ${error}`);
+            }
+          }
+        };
         let optimizedDepShares: Promise<void> | undefined;
         server.middlewares.use((_req, _res, next) => {
-          optimizedDepShares ??= readOptimizedDepVirtualIds(server.config.cacheDir)
-            .then((ids) => {
-              for (const id of ids) {
-                if (!getOwnedCachedLoadSharePkg(id, options)) continue;
-                try {
-                  materializeCachedLoadShareModule({
-                    id,
-                    shared: options.shared,
-                    command,
-                    findSharedKey,
-                    addUsedShares: (pkg) => addUsedShares(pkg, options),
-                    writeLocalSharedImportMap: () => writeLocalSharedImportMap(options),
-                    federationOptions: options,
-                  });
-                } catch (error) {
-                  mfWarn(`Could not recover ${id} from the optimized dependency cache: ${error}`);
-                }
-              }
-            })
-            .catch((error) =>
-              mfWarn(`Could not recover shares from the optimized dependency cache: ${error}`)
-            );
+          optimizedDepShares ??= recoverOptimizedDepShares().catch((error) =>
+            mfWarn(`Could not recover shares from the optimized dependency cache: ${error}`)
+          );
           void optimizedDepShares.then(() => next());
         });
       },
@@ -1897,15 +1923,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         if (id === SSR_ENTRY_LOADER_SPECIFIER) return resolveImportPath(id);
         let virtualModule = VirtualModule.findById(id);
         if (!virtualModule) {
-          materializeCachedLoadShareModule({
-            id,
-            shared: options.shared,
-            command,
-            findSharedKey,
-            addUsedShares: (pkg) => addUsedShares(pkg, options),
-            writeLocalSharedImportMap: () => writeLocalSharedImportMap(options),
-            federationOptions: options,
-          });
+          materializeLoadShare(id);
           virtualModule =
             VirtualModule.findById(id) ??
             findCurrentLoadShareForStaleOwnerId(id, options.shared, findSharedKey, options);

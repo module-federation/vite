@@ -388,14 +388,17 @@ function substitutePackageName(name: string) {
 }
 
 /**
- * Whether a `packageNameEncode` result may encode a name starting with `namePrefix`.
- * A hashed name, even one minted by another process, is matched by its readable prefix.
+ * Whether a `packageNameEncode` result encodes `name` followed by `separator`.
+ * A hashed result, even one minted by another process, is matched by its readable
+ * prefix, which must reach past `name` so a longer sibling name cannot match.
  */
-export function encodedNameStartsWith(encoded: string, namePrefix: string) {
-  const prefix = substitutePackageName(namePrefix);
+export function encodedNameStartsWith(encoded: string, name: string, separator: string) {
+  const encodedName = substitutePackageName(name);
+  const prefix = encodedName + substitutePackageName(separator);
   if (encoded.startsWith(prefix)) return true;
   return (
     encoded.length === MF_HASHED_NAME_THRESHOLD &&
+    encodedName.length < MF_HASHED_NAME_PREFIX_LENGTH &&
     encoded.startsWith(prefix.slice(0, MF_HASHED_NAME_PREFIX_LENGTH))
   );
 }

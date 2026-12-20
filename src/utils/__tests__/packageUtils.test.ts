@@ -80,18 +80,33 @@ describe('packageNameEncode / packageNameDecode', () => {
 });
 
 describe('encodedNameStartsWith', () => {
-  it('matches the encoding of a name with the given prefix', () => {
-    expect(encodedNameStartsWith(packageNameEncode('@scope/pkg-a'), '@scope/pkg')).toBe(true);
-    expect(encodedNameStartsWith(packageNameEncode('@scope/other'), '@scope/pkg')).toBe(false);
+  it('matches the encoding of a name followed by the separator', () => {
+    expect(
+      encodedNameStartsWith(packageNameEncode('@scope/pkg__sep__1'), '@scope/pkg', '__sep__')
+    ).toBe(true);
+    expect(
+      encodedNameStartsWith(packageNameEncode('@scope/pkg-a__sep__1'), '@scope/pkg', '__sep__')
+    ).toBe(false);
   });
 
-  it('matches a hashed name by its readable prefix', () => {
-    const prefix = `@scope/${'p'.repeat(80)}`;
-    const encoded = packageNameEncode(`${prefix}/${'x'.repeat(20)}`);
+  it('matches a hashed name whose readable prefix reaches past the name', () => {
+    const name = `@scope/${'p'.repeat(50)}`;
+    const encoded = packageNameEncode(`${name}__sep__${'x'.repeat(20)}`);
 
     expect(encoded).toMatch(/^.{74}[0-9a-f]{16}$/);
-    expect(encodedNameStartsWith(encoded, prefix)).toBe(true);
-    expect(encodedNameStartsWith(encoded, `@other/${'p'.repeat(80)}`)).toBe(false);
+    expect(encodedNameStartsWith(encoded, name, '__sep__')).toBe(true);
+    expect(encodedNameStartsWith(encoded, `@other/${'p'.repeat(50)}`, '__sep__')).toBe(false);
+  });
+
+  it('does not match a hashed name cut inside the name', () => {
+    const name = `@scope/${'p'.repeat(80)}`;
+
+    expect(encodedNameStartsWith(packageNameEncode(`${name}-b__sep__1`), name, '__sep__')).toBe(
+      false
+    );
+    expect(encodedNameStartsWith(packageNameEncode(`${name}__sep__1`), name, '__sep__')).toBe(
+      false
+    );
   });
 });
 
