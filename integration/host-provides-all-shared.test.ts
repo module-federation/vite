@@ -75,7 +75,12 @@ import('importMapRemote/Widget').then(({ Widget, sharedInstance }) => {
       `export class SharedBase { base() { return 'base'; } }\nexport const instance = { id: Math.random() };`
     ),
     ...dependency('esm-dep', `export const named = 'named';`),
-    ...dependency('esm-default-dep', `export default 'esm-default';\nexport const other = 1;`),
+    // A bare default re-export, as in lodash-es (#1659).
+    ...dependency(
+      'esm-default-dep',
+      `export { default } from './impl.js';\nexport const other = 1;`
+    ),
+    'node_modules/esm-default-dep/impl.js': `export default 'esm-default';`,
     ...dependency('cjs-dep', `module.exports = { cjs: 'cjs-value', other: 2 };`, 'commonjs'),
   });
 
