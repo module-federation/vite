@@ -31,6 +31,7 @@ import {
   type ShareItem,
 } from '../utils/normalizeModuleFederationOptions';
 import {
+  encodedNameStartsWith,
   findPackageFrom,
   getDependencyNames,
   getInstalledPackageEntry,
@@ -1782,18 +1783,35 @@ export function findCurrentLoadShareForStaleOwnerId(
   findSharedKey: (source: string, shared: NormalizedShared) => string | undefined,
   options: NormalizedModuleFederationOptions
 ): VirtualModule | undefined {
+  const pkg = getOwnedCachedLoadSharePkg(id, options);
+  if (!pkg) return;
+  if (!findSharedKey(pkg, shared)) return;
+  return getSharedVirtualModuleState(options).loadShareCacheMap[pkg];
+}
+
+/**
+ * The package of a loadShare id minted by this federation instance, in any config
+ * generation. Owner keys are scoped per instance; other instances handle their own ids.
+ */
+export function getOwnedCachedLoadSharePkg(
+  id: string,
+  options: NormalizedModuleFederationOptions
+): string | undefined {
   const pkg = getCachedLoadSharePkg(id);
   if (!pkg) return;
   const normalized = normalizeVirtualModuleId(id);
-  if (!normalized.startsWith('virtual:mf:')) return;
-  const encodedKey = normalized.slice('virtual:mf:'.length);
-  const ownerStart = encodedKey.indexOf(MF_OWNER_INFIX);
-  if (ownerStart === -1) return;
-  // Owner keys are scoped per federation instance; only reclaim ids this
-  // instance minted. Other instances' resolveId hooks handle their own.
-  if (encodedKey.slice(0, ownerStart) !== packageNameEncode(options.internalName)) return;
-  if (!findSharedKey(pkg, shared)) return;
-  return getSharedVirtualModuleState(options).loadShareCacheMap[pkg];
+  const encodedOwnerKey = normalized.slice(
+    'virtual:mf:'.length,
+    normalized.indexOf(LOAD_SHARE_TAG)
+  );
+  // A long owner key is hashed down to a prefix that can cut off the owner infix, or even
+  // the name; then only this generation's exact key is recognized.
+  if (
+    !encodedNameStartsWith(encodedOwnerKey, options.internalName, MF_OWNER_INFIX) &&
+    encodedOwnerKey !== packageNameEncode(getFederationScopeKey(options))
+  )
+    return;
+  return pkg;
 }
 
 function getSharedCacheReadExpression(cacheDescriptor: string, treeShakingConsumer?: string) {

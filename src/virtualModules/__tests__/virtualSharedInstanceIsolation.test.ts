@@ -10,6 +10,7 @@ import {
 import {
   findCurrentLoadShareForStaleOwnerId,
   getLoadShareModulePath,
+  getOwnedCachedLoadSharePkg,
   getPreBuildLibImportId,
   getTreeShakingSharedProviderImportId,
   writeLoadShareModule,
@@ -443,6 +444,52 @@ describe('stale owner loadShare resolution', () => {
     expect(
       findCurrentLoadShareForStaleOwnerId(staleId, makeShared('vue'), findSharedKey, currentGen)
     ).toBe(undefined);
+  });
+
+  it('recognizes ids whose long owner key was hashed down', () => {
+    const currentGen = makeOptions('@acme/checkout-micro-frontend');
+    const shared = makeShared('react-dom/client');
+
+    writeLoadShareModule('react-dom/client', shared['react-dom/client'], 'serve', currentGen);
+    const currentId = getLoadShareModulePath('react-dom/client', currentGen);
+    // The hashed key keeps a readable prefix that cuts through the owner infix.
+    expect(currentId).not.toContain(MF_OWNER_INFIX);
+    expect(getOwnedCachedLoadSharePkg(currentId, currentGen)).toBe('react-dom/client');
+
+    const staleId = currentId.replace(
+      `virtual:mf:${packageNameEncode(getFederationScopeKey(currentGen))}`,
+      `virtual:mf:${packageNameEncode(`${currentGen.internalName}${MF_OWNER_INFIX}${'9'.repeat(15)}`)}`
+    );
+    expect(staleId).not.toBe(currentId);
+    const healed = findCurrentLoadShareForStaleOwnerId(staleId, shared, findSharedKey, currentGen);
+    expect(healed?.getImportId()).toBe(currentId);
+  });
+
+  it('does not reclaim hashed ids of another long-named instance', () => {
+    const otherInstance = makeOptions('@acme/checkout-micro-frontend-b');
+    const currentGen = makeOptions('@acme/checkout-micro-frontend');
+    const shared = makeShared('react');
+
+    writeLoadShareModule('react', shared['react'], 'serve', otherInstance);
+    const foreignId = getLoadShareModulePath('react', otherInstance);
+
+    expect(getOwnedCachedLoadSharePkg(foreignId, currentGen)).toBe(undefined);
+  });
+
+  it('tells apart long sibling names that hash to the same readable prefix', () => {
+    const otherInstance = makeOptions('@acme/checkout-micro-frontend-app-b');
+    const currentGen = makeOptions('@acme/checkout-micro-frontend-app-a');
+    const shared = makeShared('react');
+
+    writeLoadShareModule('react', shared['react'], 'serve', otherInstance);
+    writeLoadShareModule('react', shared['react'], 'serve', currentGen);
+
+    expect(
+      getOwnedCachedLoadSharePkg(getLoadShareModulePath('react', otherInstance), currentGen)
+    ).toBe(undefined);
+    expect(
+      getOwnedCachedLoadSharePkg(getLoadShareModulePath('react', currentGen), currentGen)
+    ).toBe('react');
   });
 
   it('ignores ids that are not loadShare virtual modules', () => {

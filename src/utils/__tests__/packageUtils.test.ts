@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { normalizePathForImport } from '../buildPaths';
 import { withNodePath } from './helpers';
 import {
+  encodedNameStartsWith,
   findPackageInDependents,
   getInstalledPackageEntry,
   getInstalledPackageJson,
@@ -75,6 +76,37 @@ describe('packageNameEncode / packageNameDecode', () => {
     const nameB = `${base}-b`;
 
     expect(packageNameEncode(nameA)).not.toBe(packageNameEncode(nameB));
+  });
+});
+
+describe('encodedNameStartsWith', () => {
+  it('matches the encoding of a name followed by the separator', () => {
+    expect(
+      encodedNameStartsWith(packageNameEncode('@scope/pkg__sep__1'), '@scope/pkg', '__sep__')
+    ).toBe(true);
+    expect(
+      encodedNameStartsWith(packageNameEncode('@scope/pkg-a__sep__1'), '@scope/pkg', '__sep__')
+    ).toBe(false);
+  });
+
+  it('matches a hashed name whose readable prefix reaches past the name', () => {
+    const name = `@scope/${'p'.repeat(50)}`;
+    const encoded = packageNameEncode(`${name}__sep__${'x'.repeat(20)}`);
+
+    expect(encoded).toMatch(/^.{74}[0-9a-f]{16}$/);
+    expect(encodedNameStartsWith(encoded, name, '__sep__')).toBe(true);
+    expect(encodedNameStartsWith(encoded, `@other/${'p'.repeat(50)}`, '__sep__')).toBe(false);
+  });
+
+  it('does not match a hashed name cut inside the name', () => {
+    const name = `@scope/${'p'.repeat(80)}`;
+
+    expect(encodedNameStartsWith(packageNameEncode(`${name}-b__sep__1`), name, '__sep__')).toBe(
+      false
+    );
+    expect(encodedNameStartsWith(packageNameEncode(`${name}__sep__1`), name, '__sep__')).toBe(
+      false
+    );
   });
 });
 
