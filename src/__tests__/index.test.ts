@@ -404,7 +404,7 @@ describe('virtual module resolution', () => {
     callHook(
       getVirtualModulesPlugin().configureServer,
       {} as MinimalPluginContextWithoutEnvironment,
-      { watcher: { on } } as any
+      { config: {}, watcher: { on }, middlewares: { use: vi.fn() } } as any
     );
 
     expect(on.mock.calls.map(([event]) => event)).toEqual(['change', 'add', 'unlink']);

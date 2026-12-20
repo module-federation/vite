@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { normalizePathForImport } from '../buildPaths';
 import { withNodePath } from './helpers';
 import {
+  encodedNameStartsWith,
   findPackageInDependents,
   getInstalledPackageEntry,
   getInstalledPackageJson,
@@ -75,6 +76,22 @@ describe('packageNameEncode / packageNameDecode', () => {
     const nameB = `${base}-b`;
 
     expect(packageNameEncode(nameA)).not.toBe(packageNameEncode(nameB));
+  });
+});
+
+describe('encodedNameStartsWith', () => {
+  it('matches the encoding of a name with the given prefix', () => {
+    expect(encodedNameStartsWith(packageNameEncode('@scope/pkg-a'), '@scope/pkg')).toBe(true);
+    expect(encodedNameStartsWith(packageNameEncode('@scope/other'), '@scope/pkg')).toBe(false);
+  });
+
+  it('matches a hashed name by its readable prefix', () => {
+    const prefix = `@scope/${'p'.repeat(80)}`;
+    const encoded = packageNameEncode(`${prefix}/${'x'.repeat(20)}`);
+
+    expect(encoded).toMatch(/^.{74}[0-9a-f]{16}$/);
+    expect(encodedNameStartsWith(encoded, prefix)).toBe(true);
+    expect(encodedNameStartsWith(encoded, `@other/${'p'.repeat(80)}`)).toBe(false);
   });
 });
 

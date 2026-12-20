@@ -99,6 +99,7 @@ import {
 } from './utils/ssrCapabilities';
 import { getRuntimePluginSpecifier } from './utils/runtimePluginSpecifier';
 import { warnIfReactFamilySharesDiffer } from './utils/reactFamilyCoherence';
+import { hasClientDepsOptimizer, readOptimizedDepVirtualIds } from './utils/optimizedDepsCache';
 import {
   getCommonSharedSubpaths,
   isAssetLikeImport,
@@ -151,6 +152,7 @@ import {
   getCachedLoadSharePkg,
   getCachedPreBuildPkg,
   getLoadShareModulePath,
+  getOwnedCachedLoadSharePkg,
   getPreBuildLibImportId,
   invalidateSharedExportInspectionCache,
   isCoalescableLoadShareWrapper,
@@ -1860,6 +1862,36 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       enforce: 'pre',
       configureServer(server: ViteDevServer) {
         watchFileEvents(server.watcher, invalidateSharedExportInspectionCache);
+        // On a warm optimizer cache Vite skips the dependency scan, so shares imported
+        // only by pre-bundled deps are never reported. Recover them from the cache before
+        // the first request, by which time Vite has validated or discarded it.
+        if (!hasClientDepsOptimizer(server)) return;
+        let optimizedDepShares: Promise<void> | undefined;
+        server.middlewares.use((_req, _res, next) => {
+          optimizedDepShares ??= readOptimizedDepVirtualIds(server.config.cacheDir)
+            .then((ids) => {
+              for (const id of ids) {
+                if (!getOwnedCachedLoadSharePkg(id, options)) continue;
+                try {
+                  materializeCachedLoadShareModule({
+                    id,
+                    shared: options.shared,
+                    command,
+                    findSharedKey,
+                    addUsedShares: (pkg) => addUsedShares(pkg, options),
+                    writeLocalSharedImportMap: () => writeLocalSharedImportMap(options),
+                    federationOptions: options,
+                  });
+                } catch (error) {
+                  mfWarn(`Could not recover ${id} from the optimized dependency cache: ${error}`);
+                }
+              }
+            })
+            .catch((error) =>
+              mfWarn(`Could not recover shares from the optimized dependency cache: ${error}`)
+            );
+          void optimizedDepShares.then(() => next());
+        });
       },
       resolveId(id: string) {
         if (id === SSR_ENTRY_LOADER_SPECIFIER) return resolveImportPath(id);

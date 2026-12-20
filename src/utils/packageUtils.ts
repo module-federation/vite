@@ -369,11 +369,7 @@ export function packageNameEncode(name: string) {
   if (typeof name !== 'string') {
     throw createModuleFederationError('A string package name is required');
   }
-  const encoded = name
-    .replace(/@/g, '_mf_0_')
-    .replace(/\//g, '_mf_1_')
-    .replace(/-/g, '_mf_2_')
-    .replace(/\./g, '_mf_3_');
+  const encoded = substitutePackageName(name);
   if (encoded.length <= MF_HASHED_NAME_THRESHOLD) return encoded;
 
   const prefix = encoded.slice(0, MF_HASHED_NAME_PREFIX_LENGTH);
@@ -381,6 +377,27 @@ export function packageNameEncode(name: string) {
   const hashedName = `${prefix}${hash}`;
   mfHashedNameMap.set(hashedName, name);
   return hashedName;
+}
+
+function substitutePackageName(name: string) {
+  return name
+    .replace(/@/g, '_mf_0_')
+    .replace(/\//g, '_mf_1_')
+    .replace(/-/g, '_mf_2_')
+    .replace(/\./g, '_mf_3_');
+}
+
+/**
+ * Whether a `packageNameEncode` result may encode a name starting with `namePrefix`.
+ * A hashed name, even one minted by another process, is matched by its readable prefix.
+ */
+export function encodedNameStartsWith(encoded: string, namePrefix: string) {
+  const prefix = substitutePackageName(namePrefix);
+  if (encoded.startsWith(prefix)) return true;
+  return (
+    encoded.length === MF_HASHED_NAME_THRESHOLD &&
+    encoded.startsWith(prefix.slice(0, MF_HASHED_NAME_PREFIX_LENGTH))
+  );
 }
 
 /**
