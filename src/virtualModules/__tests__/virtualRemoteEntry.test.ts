@@ -5050,6 +5050,8 @@ describe('virtualRemoteEntry', () => {
     expect(code).toContain('remotes: []');
     expect(code).toContain('beforeRequest(args)');
     expect(code).toContain('beforePreloadRemote({ origin, preloadOps })');
+    // Ahead of user runtime plugins, so their beforeRequest sees the configured remote.
+    expect(code).toMatch(/__mfApplicationRemotePlugin,\s*\.\.\.__browserPlugins/);
     expect(code).not.toContain('beforeRegisterRemote(args)');
     expect(code).not.toContain('const deferredRemotes =');
     expect(code).not.toContain('initRes.options.remotes.push(...deferredRemotes);');

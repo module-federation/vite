@@ -456,6 +456,31 @@ describe('normalizeModuleFederationOption', () => {
       });
     });
 
+    it.each([
+      '/abs/@acme/remote/mf-manifest.json',
+      './node_modules/@acme/remote/mf-manifest.json',
+      '//cdn.example.com/app@1.2.0/remoteEntry.js',
+      'packages/@acme/remote/mf-manifest.json',
+      'cdn.example.com/app@1.2.0/remoteEntry.js',
+      '..\\packages\\@acme\\remote\\mf-manifest.json',
+    ])('should not split %s at "@"', (remote) => {
+      expect(
+        normalizeModuleFederationOptions({ ...minimalOptions, remotes: { remote } }).remotes.remote
+      ).toMatchObject({ entry: remote, entryGlobalName: remote });
+    });
+
+    it('should split a name containing ":" from its entry', () => {
+      expect(
+        normalizeModuleFederationOptions({
+          ...minimalOptions,
+          remotes: { remote: 'ns:app@https://example.com/app@1.2.0/remoteEntry.js' },
+        }).remotes.remote
+      ).toMatchObject({
+        entry: 'https://example.com/app@1.2.0/remoteEntry.js',
+        entryGlobalName: 'ns:app',
+      });
+    });
+
     it('should normalize a remote with an object value', () => {
       expect(
         normalizeModuleFederationOptions({
