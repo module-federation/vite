@@ -1807,8 +1807,8 @@ export function getOwnedCachedLoadSharePkg(
   // A long owner key is hashed down to a prefix that can cut off the owner infix, or even
   // the name; then only this generation's exact key is recognized.
   if (
-    encodedOwnerKey !== packageNameEncode(getFederationScopeKey(options)) &&
-    !encodedNameStartsWith(encodedOwnerKey, options.internalName, MF_OWNER_INFIX)
+    !encodedNameStartsWith(encodedOwnerKey, options.internalName, MF_OWNER_INFIX) &&
+    encodedOwnerKey !== packageNameEncode(getFederationScopeKey(options))
   )
     return;
   return pkg;
