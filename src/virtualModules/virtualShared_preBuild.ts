@@ -245,6 +245,7 @@ function hasUnsupportedTopLevelExport(
   }
   return false;
 }
+
 /**
  * True when the file contains a top-level static `import`/`export` declaration.
  * Local identifiers named `module` or `exports` (webpack/rspack helpers,
@@ -367,17 +368,8 @@ function getMutableExportsFromFile(
       `\\b(?:export\\s+)?(?:let|var)\\s+(${JS_IDENTIFIER_PATTERN})`,
       'gu'
     );
-    let declarationScanIndex = 0;
-    let braceDepth = 0;
     while ((match = declarationRegex.exec(source)) !== null) {
       if (!isKeywordAt(source, match.index, codePositions, topLevel)) continue;
-      for (let index = declarationScanIndex; index < match.index; index++) {
-        if (!codePositions[index]) continue;
-        if (source[index] === '{') braceDepth++;
-        else if (source[index] === '}') braceDepth--;
-      }
-      declarationScanIndex = match.index;
-      if (braceDepth !== 0) continue;
       mutableBindings.add(match[1]);
       if (match[0].trimStart().startsWith('export')) mutableExports.add(match[1]);
     }
@@ -835,11 +827,9 @@ function getNamedExportsViaRegex(
     'gu'
   );
   while ((match = exportKeywordRegex.exec(source)) !== null) {
-    if (!codePositions[match.index] || !topLevel[match.index]) continue;
     if (recognizedExportStarts.has(match.index)) continue;
-
     // A member named `export` is not an export declaration.
-    if (isMemberName(source, match.index, codePositions)) continue;
+    if (!isKeywordAt(source, match.index, codePositions, topLevel)) continue;
 
     let nextCodeIndex = match.index + match[0].length;
     while (

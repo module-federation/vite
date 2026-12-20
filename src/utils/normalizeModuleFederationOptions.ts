@@ -115,9 +115,6 @@ function warnOmittedObjectRemoteType(remoteKey: string): void {
   );
 }
 
-/** A URL (`https:`) or a path (`/`, `./`, `../`). */
-const ENTRY_ONLY_REMOTE_RE = /^(?:[a-z][a-z\d+.-]*:|\.{0,2}\/)/i;
-
 function normalizeRemoteItem(
   key: string,
   remote: string | RemoteObjectConfig,
@@ -125,15 +122,15 @@ function normalizeRemoteItem(
 ): RemoteObjectConfig {
   warnOnReservedInternalNamePrefix(key, 'remoteAlias');
   if (typeof remote === 'string') {
-    // A URL or path has no `name@` prefix, even with an '@' inside it
-    // (`https://unpkg.com/app@1.2.0/mf-manifest.json`).
     // Scoped packages start with '@', so the name/entry separator is the
     // first '@' after the optional scope prefix, not the last '@' overall.
-    const separatorIndex = ENTRY_ONLY_REMOTE_RE.test(remote)
-      ? -1
-      : remote.startsWith('@')
-        ? remote.indexOf('@', 1)
-        : remote.indexOf('@');
+    let separatorIndex = remote.startsWith('@') ? remote.indexOf('@', 1) : remote.indexOf('@');
+    // An unscoped name has no path separator, so a '/' or '\\' before the '@'
+    // means a URL or path with no `name@` prefix
+    // (`https://unpkg.com/app@1.2.0/mf-manifest.json`, `packages/@acme/remote/…`).
+    if (!remote.startsWith('@') && /[\\/]/.test(remote.slice(0, Math.max(separatorIndex, 0)))) {
+      separatorIndex = -1;
+    }
     let entryGlobalName: string;
     let entry: string;
     if (separatorIndex > 0) {
