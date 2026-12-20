@@ -15,7 +15,7 @@ import { ensureTrailingSlash, stripQueryAndHash } from '../utils/pathNormalizati
 type ShareShape = { kind: 'esm'; hasDefault: boolean } | { kind: 'cjs'; names: string[] };
 
 const ESM_SYNTAX_RE = /(^|[\s;])(export|import)[\s{*]/m;
-const DEFAULT_EXPORT_RE = /export\s+default\b|export\s*\{[^}]*\bas\s+default\b/;
+const DEFAULT_EXPORT_RE = /export\s+default\b|export\s*\{[^}]*(?<![\w$])default\s*[,}]/;
 const IDENTIFIER_RE = /^[A-Za-z_$][\w$]*$/;
 
 /**
