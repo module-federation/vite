@@ -74,6 +74,10 @@ export function addConfiguredShare(pkg: string, options: NormalizedModuleFederat
 export const LOCAL_SHARED_IMPORT_MAP_ID = 'virtual:mf-localSharedImportMap';
 export const LAZY_CONSUME_ONLY_SHARES_PLACEHOLDER = '__MF_LAZY_CONSUME_ONLY_SHARES__';
 
+export function getSharePreloadsPlaceholder(options: NormalizedModuleFederationOptions) {
+  return `__MF_SHARE_PRELOADS__${getVirtualModuleScopeKey(options)}`;
+}
+
 const localOwnerIds = new WeakMap<NormalizedModuleFederationOptions, number>();
 let nextLocalOwnerId = 1;
 
@@ -125,7 +129,7 @@ function shouldUseDirectReactImport() {
   return isVinext || isAstro;
 }
 
-function getLocalSharedPackagePath(
+export function getLocalSharedPackagePath(
   pkg: string,
   shareItem: ShareItem,
   options: NormalizedModuleFederationOptions
@@ -1083,7 +1087,45 @@ function generateRuntimeSharedCacheSeedCode(
       pending.catch(() => __mfModuleCache.providerInit.delete(key));
       return pending;
     };
+    const __mfSharePreloads = ${JSON.stringify(command === 'build' ? getSharePreloadsPlaceholder(options) : {})};
+    const __mfPreloadLocalProviders = (seedKeys) => {
+      if (typeof document === "undefined") return;
+
+      const preloaded = (__mfModuleCache.preloads ||= new Set());
+
+      for (const pkg of seedKeys) {
+        const files = __mfSharePreloads[pkg];
+        if (!files) continue;
+
+        const share = usedShared[pkg];
+        const descriptor = __mfGetSharedCacheDescriptor(pkg, share.shareConfig?.singleton, share.version, share.scope);
+        const singletonDescriptor = __mfGetSharedCacheDescriptor(pkg, true, share.version, share.scope);
+
+        if (
+          preloaded.has(descriptor.canonical) ||
+          __mfModuleCache.providerInit.has(descriptor.canonical) ||
+          __mfReadSharedCache(__mfModuleCache.share, descriptor) !== undefined ||
+          __mfReadSharedCache(__mfModuleCache.share, singletonDescriptor) !== undefined ||
+          (typeof __mfGetExternalSharedProvider === "function" && __mfGetExternalSharedProvider(pkg, share))
+        ) continue;
+
+        preloaded.add(descriptor.canonical);
+
+        for (const file of files) {
+          const href = new URL(file, __mfModuleUrl).href;
+          if (preloaded.has(href)) continue;
+          preloaded.add(href);
+
+          const link = document.createElement("link");
+          link.rel = "modulepreload";
+          link.crossOrigin = "";
+          link.href = href;
+          document.head.appendChild(link);
+        }
+      }
+    };
     var __mfSeedLocalShared = async (seedKeys) => {
+      __mfPreloadLocalProviders(seedKeys);
       const requested = new Set(seedKeys);
       // A dependent of a share left to the late bridge would evaluate against an empty
       // wrapper (#1541); leave it to its wrapper's own fallback load instead.
@@ -1611,6 +1653,7 @@ export function generateRemoteEntry(
     .map((item) => item[1])
     .join('\n')}
   import __mfExposesMap from "${virtualExposesId}"
+  const __mfModuleUrl = import.meta.url;
   ${
     command === 'build'
       ? getRuntimeInitResolveBootstrapCode(false, getRuntimeInitStatusImportId(options)) +
