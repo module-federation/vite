@@ -542,23 +542,44 @@ function resolveReExportModule(
 function getAdditionalTopLevelDeclaratorNames(
   source: string,
   start: number,
-  codePositions: Uint8Array
+  codePositions: Uint8Array,
+  canInferStatementBoundary: boolean
 ): string[] | undefined {
   const names: string[] = [];
   let depth = 0;
+  // Whether the last token ended an operand, after which a line break ends the
+  // statement unless the next line continues the expression (ASI).
+  let afterOperand = false;
 
   for (let index = start; index < source.length; index++) {
     const char = source[index];
-    // Strings, templates (with their interpolations), regex literals and
-    // comments are masked by the shared code map, so commas, braces and
-    // `export` inside them never reach the declarator scan.
-    if (!codePositions[index]) continue;
+    // Strings, templates (with their interpolations) and regex literals are
+    // masked by the shared code map, and comments are blanked, so commas,
+    // braces and `export` inside them never reach the declarator scan.
+    if (!codePositions[index]) {
+      if (!/\s/.test(char)) afterOperand = true;
+      continue;
+    }
+    if (char === '\n' || char === '\r' || char === '\u2028' || char === '\u2029') {
+      // Semicolon-less code: `export let a = 1⏎x = 2, y = 3` declares only `a`.
+      if (
+        canInferStatementBoundary &&
+        depth === 0 &&
+        afterOperand &&
+        endsStatementAtLineBreak(source, index, codePositions)
+      ) {
+        return names;
+      }
+      continue;
+    }
+    if (/\s/.test(char)) continue;
     if (char === '<' && source[index + 1] === '/') {
       const jsxClosingTag = source
         .slice(index)
         .match(/^<\/\s*(?:[$_\p{ID_Start}][$_\u200C\u200D\p{ID_Continue}.:-]*\s*)?>/u);
       if (jsxClosingTag) {
         index += jsxClosingTag[0].length - 1;
+        afterOperand = true;
         continue;
       }
     }
@@ -566,6 +587,8 @@ function getAdditionalTopLevelDeclaratorNames(
       const tokenStart = index;
       while (/[$_\u200C\u200D\p{ID_Continue}]/u.test(source[index + 1] || '')) index++;
       const token = source.slice(tokenStart, index + 1);
+      afterOperand =
+        !OPERATOR_KEYWORDS.has(token) || isMemberName(source, tokenStart, codePositions);
       if (depth === 0 && token === 'export') {
         let previous = tokenStart - 1;
         while (/\s/.test(source[previous] || '')) previous--;
@@ -582,21 +605,25 @@ function getAdditionalTopLevelDeclaratorNames(
     }
     if (/\d/.test(char)) {
       while (/[\w.]/.test(source[index + 1] || '')) index++;
+      afterOperand = true;
       continue;
     }
     if (char === '<') {
       const typeArgumentEnd = findLikelyTypeArgumentEnd(source, index, codePositions);
       if (typeArgumentEnd !== undefined) {
         index = typeArgumentEnd;
+        afterOperand = true;
         continue;
       }
     }
     if (char === '(' || char === '[' || char === '{') {
       depth++;
+      afterOperand = false;
       continue;
     }
     if (char === ')' || char === ']' || char === '}') {
       depth = Math.max(0, depth - 1);
+      afterOperand = true;
       continue;
     }
     if (depth === 0 && char === ',') {
@@ -608,13 +635,75 @@ function getAdditionalTopLevelDeclaratorNames(
       if (!binding || !isValidEsmExportName(binding[1])) return undefined;
       names.push(binding[1]);
       index = bindingStart + binding[1].length - 1;
+      afterOperand = true;
       continue;
     }
     if (depth === 0 && char === ';') return names;
+    // Consume a whole increment/decrement token; a third sign is a binary operator.
+    if ((char === '+' || char === '-') && source[index + 1] === char) {
+      index++;
+      continue;
+    }
+    afterOperand = false;
   }
 
   return names;
 }
+
+// These keywords require more tokens, even across a line break.
+const OPERATOR_KEYWORDS = new Set([
+  'as',
+  'await',
+  'class',
+  'delete',
+  'extends',
+  'function',
+  'implements',
+  'in',
+  'instanceof',
+  'keyof',
+  'new',
+  'readonly',
+  'satisfies',
+  'typeof',
+  'unique',
+  'void',
+  'yield',
+]);
+
+/**
+ * Whether automatic semicolon insertion certainly ends the statement at the line
+ * break at `index`, after an operand: the next line starts with a word that
+ * cannot continue an expression (`x = 2`, `foo()`), a number, or a prefix `++`
+ * or `--`. Anything else (`.x`, `(…)`, `[…]`, an operator, a template or other
+ * literal) may continue it, and the scan goes on as it would without this check:
+ * ending too early would drop a real export.
+ */
+function endsStatementAtLineBreak(
+  source: string,
+  index: number,
+  codePositions: Uint8Array
+): boolean {
+  let next = index + 1;
+  while (next < source.length && /\s/.test(source[next])) next++;
+  const char = source[next];
+  if (char === undefined || !codePositions[next]) return false;
+  if ((char === '+' || char === '-') && source[next + 1] === char) return true;
+  if (/\d/.test(char)) return true;
+  const word = source.slice(next).match(new RegExp(`^${JS_IDENTIFIER_PATTERN}`, 'u'))?.[0];
+  return word !== undefined && !CONTINUING_WORDS.has(word);
+}
+
+// Words that can continue an expression or class header across a line break.
+const CONTINUING_WORDS = new Set([
+  'as',
+  'extends',
+  'implements',
+  'in',
+  'instanceof',
+  'is',
+  'satisfies',
+]);
 
 function hasUnsupportedBindingPattern(source: string, start: number): boolean {
   const opening = source[start];
@@ -651,6 +740,9 @@ function getNamedExportsViaRegex(
   exportConditions = DEFAULT_SHARED_EXPORT_CONDITIONS
 ): string[] {
   const names = new Set<string>();
+  // The token scan does not distinguish JSX text from JavaScript tokens.
+  // In a source that may contain JSX, preserve the pre-existing boundaries.
+  const canInferStatementBoundary = !source.includes('</') && !source.includes('/>');
   const inspected = getSharedExportSource(source);
   source = inspected.source;
   const { codePositions, topLevel } = inspected;
@@ -681,7 +773,8 @@ function getNamedExportsViaRegex(
     const additionalNames = getAdditionalTopLevelDeclaratorNames(
       source,
       exportedVariableDeclarationRegex.lastIndex,
-      codePositions
+      codePositions,
+      canInferStatementBoundary
     );
     if (additionalNames === undefined) {
       scanState.complete = false;
