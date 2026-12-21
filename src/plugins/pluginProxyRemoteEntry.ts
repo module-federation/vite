@@ -31,12 +31,13 @@ import {
   getExposesCssMapPlaceholder,
 } from '../virtualModules';
 import { isOwnedHostAutoInitId } from '../virtualModules/virtualRemoteEntry';
+import type { ParseCompletion } from './pluginModuleParseEnd';
 
 interface ProxyRemoteEntryParams {
   options: NormalizedModuleFederationOptions;
   remoteEntryId: string;
   virtualExposesId: string;
-  getParsePromise?: () => Promise<unknown>;
+  getParsePromise?: () => Promise<ParseCompletion>;
 }
 
 function resolveAbsoluteDevRemoteEntryUrl(publicPath: string, fileName: string): string {
@@ -97,7 +98,7 @@ export default function ({
   options,
   remoteEntryId,
   virtualExposesId,
-  getParsePromise = () => Promise.resolve(),
+  getParsePromise = () => Promise.resolve({ complete: false, reason: 'initial' }),
 }: ProxyRemoteEntryParams): Plugin {
   let viteConfig: any, _command: string, root: string, originalConfigBase: string | undefined;
   let exposeRemoteDependencies: Record<string, string[]> = {};
@@ -156,12 +157,15 @@ export default function ({
         // Under loaded-first, pluginRemoteNamedExports loads each local import() only after its
         // own chunk's remotes are ready, so the expose only waits for its static graph.
         const followDynamicImports = options.shareStrategy !== 'loaded-first';
+        const isGraphComplete = _command === 'build' && (await getParsePromise()).complete;
+
         for (const [exposeKey, expose] of Object.entries(options.exposes)) {
           const resolved = await resolveExpose(ctx, expose.import);
           next[exposeKey] = resolved?.id
             ? await collectRemoteDependencies(ctx as any, resolved.id, isRemoteImport, {
                 followDynamicImports,
                 cache,
+                isGraphComplete,
               })
             : [];
         }
@@ -201,7 +205,9 @@ export default function ({
       order: 'post',
       sequential: true,
       async handler() {
-        await refreshExposeRemoteDependencies(this);
+        if (_command === 'serve') await refreshExposeRemoteDependencies(this);
+        else invalidateExposeRemoteDependencies();
+
         // TanStack Start 1.171.x (react/solid/vue, via the shared
         // start-plugin-core) expects a single client application entry.
         // Its manifest plugin rejects the additional exposed-module entries

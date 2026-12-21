@@ -2,9 +2,11 @@ import { readFileSync } from 'node:fs';
 import * as vite from 'vite';
 import { findModuleImportDescriptors, getScannableModuleSource } from './htmlEntryUtils';
 import { isNodeModulePath } from './pathNormalization';
+import { getRemoteRequest } from '../virtualModules/virtualRemotes';
 
 interface ResolveContext {
   resolve(source: string, importer?: string): Promise<{ id?: string } | null | undefined>;
+  getModuleInfo: vite.Rollup.PluginContext['getModuleInfo'];
 }
 
 interface ModuleEdges {
@@ -95,6 +97,29 @@ async function readModuleEdges(
   return edges;
 }
 
+async function readGraphEdges(
+  ctx: ResolveContext,
+  id: string,
+  isRemoteImport: (source: string) => boolean
+): Promise<ModuleEdges> {
+  const info = ctx.getModuleInfo(id);
+  if (!info) return readModuleEdges(ctx, id, isRemoteImport);
+
+  const edges: ModuleEdges = {
+    remotes: [],
+    staticImports: [],
+    dynamicImports: [...info.dynamicallyImportedIds],
+  };
+
+  for (const importedId of info.importedIds) {
+    const request = getRemoteRequest(importedId);
+    if (request && isRemoteImport(request)) edges.remotes.push(request);
+    else edges.staticImports.push(importedId);
+  }
+
+  return edges;
+}
+
 /**
  * Static remote imports in the module graph rooted at `id`: the remotes whose
  * bindings must be ready before the graph is used. `followDynamicImports: false`
@@ -104,11 +129,16 @@ export async function collectRemoteDependencies(
   ctx: ResolveContext,
   id: string,
   isRemoteImport: (source: string) => boolean,
-  { followDynamicImports = true, cache = new Map() as RemoteDependencyCache } = {}
+  {
+    followDynamicImports = true,
+    cache = new Map() as RemoteDependencyCache,
+    isGraphComplete = false,
+  } = {}
 ): Promise<string[]> {
   const dependencies = new Set<string>();
   const seen = new Set<string>();
   const pending = [id];
+  const readEdges = isGraphComplete ? readGraphEdges : readModuleEdges;
 
   while (pending.length) {
     const current = pending.pop()!;
@@ -117,7 +147,7 @@ export async function collectRemoteDependencies(
 
     let edges = cache.get(current);
     if (!edges) {
-      edges = readModuleEdges(ctx, current, isRemoteImport);
+      edges = readEdges(ctx, current, isRemoteImport);
       cache.set(current, edges);
     }
     const { remotes, staticImports, dynamicImports } = await edges;

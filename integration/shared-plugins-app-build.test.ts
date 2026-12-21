@@ -4,7 +4,7 @@ import { version as viteVersion } from 'vite';
 import { describe, expect, it } from 'vitest';
 import { federation } from '../src';
 import { FIXTURES } from './helpers/build';
-import { findAsset, findChunk } from './helpers/matchers';
+import { findAsset, findChunk, getAllChunkCode } from './helpers/matchers';
 
 type FederationOptions = Parameters<typeof federation>[0];
 
@@ -64,6 +64,50 @@ describe.runIf(Number(viteVersion.split('.')[0]) >= 8)(
 
       expect(String(findAsset(client, 'mf-entry-bootstrap')?.source)).toContain(
         'await Promise.all(__mfRemotePreloads);'
+      );
+    });
+
+    it('collects expose remotes from the graph of the environment being built', async () => {
+      const { createBuilder } = await import('vite');
+      const root = resolve(FIXTURES, 'nested-remote-transitive');
+      const input = { build: { rolldownOptions: { input: resolve(root, 'entry.js') } } };
+
+      const builder = await createBuilder({
+        root,
+        logLevel: 'silent',
+        builder: { sharedPlugins: true },
+        plugins: [
+          {
+            name: 'without-remote-in-edge',
+            enforce: 'pre',
+            transform(_code, id) {
+              if (this.environment.name === 'edge' && id.endsWith('/store.js'))
+                return 'export const value = 0;';
+            },
+          },
+          federation({
+            name: 'transitiveRemote',
+            filename: 'remoteEntry.js',
+            dts: false,
+            exposes: { './widget': './exposed-widget.js' },
+            remotes: {
+              remoteA: {
+                type: 'module',
+                name: 'remoteA',
+                entry: 'http://localhost:3001/remoteEntry.js',
+              },
+            },
+          }),
+        ],
+        build: { write: false, minify: false },
+        environments: { edge: { consumer: 'client', ...input }, client: input },
+      });
+
+      await builder.build(builder.environments.edge);
+      const client = (await builder.build(builder.environments.client)) as Rollup.RollupOutput;
+
+      expect(getAllChunkCode(client)).toMatch(
+        /await Promise\.all\(\[.*remoteA_mf_1_shared_mf_1_helpers.*__mf_remote_pending/
       );
     });
 

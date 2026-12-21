@@ -8,7 +8,7 @@ import type { Plugin } from 'vite';
 import { mfWarn } from '../utils/logger';
 import { resolveInternally } from '../utils/sharedSource';
 
-type ParseCompletion =
+export type ParseCompletion =
   | { complete: true; reason: 'graph-complete' }
   | {
       complete: false;
@@ -33,6 +33,7 @@ export function createModuleParseController() {
     // Ids already sent through `this.resolve` to determine externality, so each
     // one is probed at most once per build.
     resolutionProbed: new Set<string>(),
+    pendingProbes: new Map<string, () => void>(),
     // Modules the build graph reaches from an entry. Rollup's `this.load` (the
     // CommonJS plugin calls it to inspect every possible CJS import) parses a
     // module without loading its imports, so its imports only count once a
@@ -67,6 +68,7 @@ function resetParseState(controller: ModuleParseController) {
   controller.parseEndSet = new Set();
   controller.externalSet = new Set();
   controller.resolutionProbed = new Set();
+  controller.pendingProbes = new Map();
   controller.reached = new Set();
   controller.deferredImports = new Map();
   controller.discardWarned = false;
@@ -126,7 +128,12 @@ function scheduleParseCompletionCheck(controller: ModuleParseController) {
       );
     if (parseCompleted) {
       controller.resolve?.({ complete: true, reason: 'graph-complete' });
+      return;
     }
+
+    const probes = [...controller.pendingProbes.values()];
+    controller.pendingProbes.clear();
+    for (const probe of probes) probe();
   }, 10);
 }
 
@@ -268,15 +275,17 @@ export default function (
           if (typeof this.resolve !== 'function') return;
           if (controller.resolutionProbed.has(pendingId)) return;
           controller.resolutionProbed.add(pendingId);
-          void resolveInternally(this, pendingId, id)
-            .then((resolved) => {
-              if (!resolved?.external) return;
-              controller.externalSet.add(pendingId);
-              controller.parseStartSet.delete(pendingId);
-              // The dropped id may have been the last one the barrier waited on.
-              scheduleParseCompletionCheck(controller);
-            })
-            .catch(() => {});
+          controller.pendingProbes.set(pendingId, () => {
+            void resolveInternally(this, pendingId, id)
+              .then((resolved) => {
+                if (!resolved?.external) return;
+                controller.externalSet.add(pendingId);
+                controller.parseStartSet.delete(pendingId);
+                // The dropped id may have been the last one the barrier waited on.
+                scheduleParseCompletionCheck(controller);
+              })
+              .catch(() => {});
+          });
         };
         const addPendingIds = (ids: string[] | undefined) => {
           for (const pendingId of ids || []) {
@@ -334,6 +343,7 @@ export default function (
         }
         if (!excludeFn(id)) {
           controller.parseEndSet.add(id);
+          controller.pendingProbes.delete(id);
         }
         scheduleParseCompletionCheck(controller);
       },
