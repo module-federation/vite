@@ -512,6 +512,7 @@ vi.mock('fs', () => ({
       filePath.endsWith('/repo/packages/barrel-with-cjs-star.js') ||
       filePath.endsWith('/repo/packages/hidden.cjs') ||
       filePath.endsWith('/repo/packages/generic-initializer.ts') ||
+      filePath.endsWith('/repo/packages/semicolonless-statements.js') ||
       filePath.endsWith('/repo/packages/generic-and-multi.ts') ||
       filePath.endsWith('/repo/packages/relational-multi-declarator.ts') ||
       filePath.endsWith('/repo/packages/multi-declarator.js') ||
@@ -721,8 +722,20 @@ export const Badge = () => (
 )
 
 export const Inline = <span>
-  ok
+  first line
+  second line
 </span>, later = 3`;
+    }
+    if (filePath.endsWith('/repo/packages/semicolonless-statements.js')) {
+      return `let x, y
+export const a = 1
+x = 2, y = 3
+export const b = a
+++x, y
+export const total = a
+  + b, other = 2
+export const counter = x+++
+  y, tail = 0`;
     }
     if (filePath.endsWith('/repo/packages/string-export-list.js')) {
       return 'const foo = 1; export { foo as "a-b", foo as valid };';
@@ -3023,6 +3036,28 @@ describe('writeLoadShareModule', () => {
     );
     expect(generatedCode).not.toContain('providerModulePromise');
     expect(generatedCode).not.toContain('await ');
+  });
+
+  it('ends a semicolonless export declaration where the next statement starts', () => {
+    const pkg = 'mock-package-with-reserved';
+    const mockShareItem: ShareItem = {
+      name: pkg,
+      from: '',
+      version: '1.0.0',
+      shareConfig: {
+        import: '/repo/packages/semicolonless-statements.js',
+        singleton: true,
+        strictVersion: false,
+        requiredVersion: '^1.0.0',
+      },
+      scope: 'default',
+    };
+
+    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+
+    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+
+    expectLiveSingletonProxy(generatedCode, pkg, ['a', 'b', 'total', 'counter', 'other', 'tail']);
   });
 
   it('generates React 17 JSX runtime exports from the legacy subpath entry', () => {
