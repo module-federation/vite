@@ -587,7 +587,8 @@ function getAdditionalTopLevelDeclaratorNames(
       const tokenStart = index;
       while (/[$_\u200C\u200D\p{ID_Continue}]/u.test(source[index + 1] || '')) index++;
       const token = source.slice(tokenStart, index + 1);
-      afterOperand = !OPERATOR_KEYWORDS.has(token);
+      afterOperand =
+        !OPERATOR_KEYWORDS.has(token) || isMemberName(source, tokenStart, codePositions);
       if (depth === 0 && token === 'export') {
         let previous = tokenStart - 1;
         while (/\s/.test(source[previous] || '')) previous--;
@@ -649,12 +650,15 @@ function getAdditionalTopLevelDeclaratorNames(
   return names;
 }
 
-// Words that need an operand after them, so a line break after one never ends
-// the statement.
+// These keywords require more tokens, even across a line break.
 const OPERATOR_KEYWORDS = new Set([
   'as',
   'await',
+  'class',
   'delete',
+  'extends',
+  'function',
+  'implements',
   'in',
   'instanceof',
   'keyof',
@@ -688,9 +692,8 @@ function endsStatementAtLineBreak(
   return word !== undefined && !CONTINUING_WORDS.has(word);
 }
 
-// Binary operators spelled as words: a line starting with one continues the
-// expression before it.
-const CONTINUING_WORDS = new Set(['as', 'in', 'instanceof', 'satisfies']);
+// Words that can continue an expression or class header across a line break.
+const CONTINUING_WORDS = new Set(['as', 'extends', 'implements', 'in', 'instanceof', 'satisfies']);
 
 function hasUnsupportedBindingPattern(source: string, start: number): boolean {
   const opening = source[start];

@@ -512,6 +512,7 @@ vi.mock('fs', () => ({
       filePath.endsWith('/repo/packages/barrel-with-cjs-star.js') ||
       filePath.endsWith('/repo/packages/hidden.cjs') ||
       filePath.endsWith('/repo/packages/generic-initializer.ts') ||
+      filePath.endsWith('/repo/packages/multiline-headers.ts') ||
       filePath.endsWith('/repo/packages/semicolonless-statements.js') ||
       filePath.endsWith('/repo/packages/generic-and-multi.ts') ||
       filePath.endsWith('/repo/packages/relational-multi-declarator.ts') ||
@@ -726,6 +727,20 @@ export const Inline = <span>
   second line
 </span>, later = 3`;
     }
+    if (filePath.endsWith('/repo/packages/multiline-headers.ts')) {
+      return `class Base {}
+interface Store {}
+export const Repo = class Repo
+    extends Base
+    implements Store {},
+  repoName = 'repo';
+export const Child = class
+  Child extends
+  Base implements
+  Store {}, childName = 'child';
+export const fn = function
+  named() {}, fnName = 'named';`;
+    }
     if (filePath.endsWith('/repo/packages/semicolonless-statements.js')) {
       return `let x, y
 export const a = 1
@@ -735,7 +750,11 @@ export const b = a
 export const total = a
   + b, other = 2
 export const counter = x+++
-  y, tail = 0`;
+  y, tail = 0
+export const kind = obj.class
+x = 2, y = 3
+export const method = obj?.function
+x = 2, y = 3`;
     }
     if (filePath.endsWith('/repo/packages/string-export-list.js')) {
       return 'const foo = 1; export { foo as "a-b", foo as valid };';
@@ -3038,6 +3057,35 @@ describe('writeLoadShareModule', () => {
     expect(generatedCode).not.toContain('await ');
   });
 
+  it('keeps later exports after multiline class and function headers', () => {
+    const pkg = 'mock-package-with-reserved';
+    const mockShareItem: ShareItem = {
+      name: pkg,
+      from: '',
+      version: '1.0.0',
+      shareConfig: {
+        import: '/repo/packages/multiline-headers.ts',
+        singleton: true,
+        strictVersion: false,
+        requiredVersion: '^1.0.0',
+      },
+      scope: 'default',
+    };
+
+    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+
+    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+
+    expectLiveSingletonProxy(generatedCode, pkg, [
+      'Repo',
+      'Child',
+      'fn',
+      'repoName',
+      'childName',
+      'fnName',
+    ]);
+  });
+
   it('ends a semicolonless export declaration where the next statement starts', () => {
     const pkg = 'mock-package-with-reserved';
     const mockShareItem: ShareItem = {
@@ -3057,7 +3105,16 @@ describe('writeLoadShareModule', () => {
 
     const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
 
-    expectLiveSingletonProxy(generatedCode, pkg, ['a', 'b', 'total', 'counter', 'other', 'tail']);
+    expectLiveSingletonProxy(generatedCode, pkg, [
+      'a',
+      'b',
+      'total',
+      'counter',
+      'kind',
+      'method',
+      'other',
+      'tail',
+    ]);
   });
 
   it('generates React 17 JSX runtime exports from the legacy subpath entry', () => {
