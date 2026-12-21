@@ -1,3 +1,4 @@
+import { parseSync } from 'vite';
 import { describe, expect, it, vi } from 'vitest';
 import {
   findModuleImportDescriptors,
@@ -7,6 +8,9 @@ import {
   rewriteEntryScripts,
   sanitizeDevEntryPath,
 } from '../htmlEntryUtils';
+import { parseModuleRecord } from '../moduleRecord';
+
+vi.mock('../moduleRecord', { spy: true });
 
 const INIT_SRC = '/__mf__virtual/hostAutoInit.js';
 
@@ -493,6 +497,34 @@ describe('sanitizeDevEntryPath', () => {
   it('converts backslashes to forward slashes', () => {
     expect(sanitizeDevEntryPath('/node_modules\\__mf__virtual\\init.js')).toBe(
       '/node_modules/__mf__virtual/init.js'
+    );
+  });
+});
+
+describe('module record and text scan', () => {
+  it.each([
+    `import a, { b, type C } from './mixed'; import * as d from './namespace';`,
+    `import type { A } from './type'; import { type B, type C } from './inline-types';`,
+    `import type {} from './augmentation';`,
+    `import { type } from './type-binding'; import type from './default-type';`,
+    `import './side-effect'; import {} from './empty'; import{x}from'./minified';`,
+    `export { a } from './a'; export * from './star'; export * as ns from './ns';`,
+    `export type { A } from './type'; export { type B } from './inline'; export const local = 1;`,
+    `import { a } from './imported'; export { a };`,
+    `const lazy = () => import(/* chunk */ './lazy'); import(variable); import(\`./template\`);`,
+    `const text = "import './string'"; const pattern = /import '\\.\\/regex'/; export { text };`,
+    `const legacy = require('./cjs'); import './mixed-with-cjs';`,
+    `const cast = <T>value; import { angle } from './type-assertion';`,
+  ])('agree on %s', (code) => {
+    const recorded = findModuleImportDescriptors(code);
+    vi.mocked(parseModuleRecord).mockReturnValueOnce(undefined);
+
+    expect(recorded).toEqual(findModuleImportDescriptors(code));
+  });
+
+  it.runIf(parseSync)('does not report type-level import() as a runtime import', () => {
+    expect(findModuleImportDescriptors(`type Widget = typeof import('remote/Widget');`)).toEqual(
+      []
     );
   });
 });
