@@ -663,8 +663,10 @@ const OPERATOR_KEYWORDS = new Set([
   'instanceof',
   'keyof',
   'new',
+  'readonly',
   'satisfies',
   'typeof',
+  'unique',
   'void',
   'yield',
 ]);
@@ -688,12 +690,20 @@ function endsStatementAtLineBreak(
   if (char === undefined || !codePositions[next]) return false;
   if ((char === '+' || char === '-') && source[next + 1] === char) return true;
   if (/\d/.test(char)) return true;
-  const word = source.slice(next).match(/^[$_\p{ID_Start}][$_\u200C\u200D\p{ID_Continue}]*/u)?.[0];
+  const word = source.slice(next).match(new RegExp(`^${JS_IDENTIFIER_PATTERN}`, 'u'))?.[0];
   return word !== undefined && !CONTINUING_WORDS.has(word);
 }
 
 // Words that can continue an expression or class header across a line break.
-const CONTINUING_WORDS = new Set(['as', 'extends', 'implements', 'in', 'instanceof', 'satisfies']);
+const CONTINUING_WORDS = new Set([
+  'as',
+  'extends',
+  'implements',
+  'in',
+  'instanceof',
+  'is',
+  'satisfies',
+]);
 
 function hasUnsupportedBindingPattern(source: string, start: number): boolean {
   const opening = source[start];

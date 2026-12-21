@@ -739,7 +739,13 @@ export const Child = class
   Base implements
   Store {}, childName = 'child';
 export const fn = function
-  named() {}, fnName = 'named';`;
+  named() {}, fnName = 'named';
+export const sym: unique
+  symbol = Symbol(), symName = 'sym';
+export const list: readonly
+  string[] = [], listName = 'list';
+export const isStore = (x: unknown): x
+  is Store => true, guardName = 'guard';`;
     }
     if (filePath.endsWith('/repo/packages/semicolonless-statements.js')) {
       return `let x, y
@@ -3080,9 +3086,15 @@ describe('writeLoadShareModule', () => {
       'Repo',
       'Child',
       'fn',
+      'sym',
+      'list',
+      'isStore',
       'repoName',
       'childName',
       'fnName',
+      'symName',
+      'listName',
+      'guardName',
     ]);
   });
 
