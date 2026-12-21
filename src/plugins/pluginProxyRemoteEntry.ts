@@ -30,6 +30,7 @@ import {
   generateRemoteEntry,
   getExposesCssMapPlaceholder,
 } from '../virtualModules';
+import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
 import { isOwnedHostAutoInitId } from '../virtualModules/virtualRemoteEntry';
 import type { ParseCompletion } from './pluginModuleParseEnd';
 
@@ -265,51 +266,58 @@ export default function ({
         if (resolved) return resolved;
       }
     },
-    async load(id: string) {
-      if (id === remoteEntryId) return loadRemoteEntryCode(this);
-      if (id === virtualExposesId) return loadExposesCode(this);
-      if (_command === 'serve' && isHostAutoInitId(id)) {
-        return id;
-      }
-    },
-    async transform(code: string, id: string) {
-      const transformedCode = await (async () => {
-        if (!filterId(id)) return;
-        if (id.includes(remoteEntryId)) return loadRemoteEntryCode(this);
+    load: {
+      filter: { id: FEDERATION_ID_RE },
+      async handler(id: string) {
+        if (id === remoteEntryId) return loadRemoteEntryCode(this);
         if (id === virtualExposesId) return loadExposesCode(this);
-        if (isHostAutoInitId(id)) {
-          if (_command === 'serve') {
-            const host = formatDevServerHostForOrigin(viteConfig.server?.host);
-            const resolvedPublicPath = resolvePublicPath(
-              options,
-              viteConfig.base,
-              originalConfigBase
-            );
-            const devPublicPath = resolvedPublicPath === 'auto' ? '/' : resolvedPublicPath;
-            const remoteEntryFileName = resolveHashPlaceholderFileName(options.filename);
-            const isAbsolutePublicPath = /^https?:\/\//i.test(devPublicPath);
-            const remoteEntryUrl = JSON.stringify(
-              isAbsolutePublicPath
-                ? resolveAbsoluteDevRemoteEntryUrl(devPublicPath, remoteEntryFileName)
-                : `${ensureTrailingSlash(devPublicPath)}${remoteEntryFileName}`
-            );
-            const fallbackOrigin = `//${host}:${viteConfig.server?.port}`;
-            const ssrRemoteEntry =
-              'data:text/javascript,' +
-              encodeURIComponent(
-                'export async function init(){return {loadRemote:async()=>({}),loadShare:async()=>({})}}'
+        if (_command === 'serve' && isHostAutoInitId(id)) {
+          return id;
+        }
+      },
+    },
+
+    transform: {
+      filter: { id: FEDERATION_ID_RE },
+      async handler(code: string, id: string) {
+        const transformedCode = await (async () => {
+          if (!filterId(id)) return;
+          if (id.includes(remoteEntryId)) return loadRemoteEntryCode(this);
+          if (id === virtualExposesId) return loadExposesCode(this);
+          if (isHostAutoInitId(id)) {
+            if (_command === 'serve') {
+              const host = formatDevServerHostForOrigin(viteConfig.server?.host);
+              const resolvedPublicPath = resolvePublicPath(
+                options,
+                viteConfig.base,
+                originalConfigBase
               );
-            return `
+              const devPublicPath = resolvedPublicPath === 'auto' ? '/' : resolvedPublicPath;
+              const remoteEntryFileName = resolveHashPlaceholderFileName(options.filename);
+              const isAbsolutePublicPath = /^https?:\/\//i.test(devPublicPath);
+              const remoteEntryUrl = JSON.stringify(
+                isAbsolutePublicPath
+                  ? resolveAbsoluteDevRemoteEntryUrl(devPublicPath, remoteEntryFileName)
+                  : `${ensureTrailingSlash(devPublicPath)}${remoteEntryFileName}`
+              );
+              const fallbackOrigin = `//${host}:${viteConfig.server?.port}`;
+              const ssrRemoteEntry =
+                'data:text/javascript,' +
+                encodeURIComponent(
+                  'export async function init(){return {loadRemote:async()=>({}),loadShare:async()=>({})}}'
+                );
+              return `
           const origin = typeof window !== 'undefined' && (${!options.ignoreOrigin}) ? window.origin : ${JSON.stringify(fallbackOrigin)};
           const remoteEntryImport = typeof window !== 'undefined' ? ${isAbsolutePublicPath ? remoteEntryUrl : `origin + ${remoteEntryUrl}`} : ${JSON.stringify(ssrRemoteEntry)};
           ${generateHostAutoInitCode('remoteEntryImport', 'serve', options, getEnvironmentConditions(this))}
         `;
+            }
+            return code;
           }
-          return code;
-        }
-      })();
+        })();
 
-      return mapCodeToCodeWithSourcemap(transformedCode);
+        return mapCodeToCodeWithSourcemap(transformedCode);
+      },
     },
     // Post: dropCssPreloadDeps rewrites the `__vite__mapDeps` table Vite emits in its own generateBundle.
     generateBundle: {

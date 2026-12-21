@@ -83,8 +83,11 @@ import {
   refreshTreeShakingModules,
   stripTreeShakingGraphQuery,
 } from '../virtualModules';
+import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
 
 export { findSharedKey, matchesSharedSource };
+
+const ABSOLUTE_PATH_RE = /^(?:[/\\]|[A-Za-z]:[/\\])/;
 
 function getPrebuildResolutionSource(pkgName: string, shareItem?: ShareItem): string {
   return getConcreteSharedImportSource(pkgName, shareItem) || pkgName;
@@ -745,40 +748,47 @@ export function proxySharedModule(options: {
           if (module) graph.invalidateModule(module as never);
         }, federationOptions);
       },
-      resolveId(source) {
-        // Vite's bundled dev mode (Rolldown lazy compilation) re-resolves the
-        // already-resolved "\0" id from the lazy wrapper; match it as well so the
-        // module is bundled instead of being left as an unfetchable external.
-        const resolvedId = getResolvedLocalSharedImportMapId(federationOptions);
-        if (source === getLocalSharedImportMapPath(federationOptions) || source === resolvedId) {
-          return resolvedId;
-        }
+      resolveId: {
+        filter: { id: FEDERATION_ID_RE },
+        handler(source) {
+          // Vite's bundled dev mode (Rolldown lazy compilation) re-resolves the
+          // already-resolved "\0" id from the lazy wrapper; match it as well so the
+          // module is bundled instead of being left as an unfetchable external.
+          const resolvedId = getResolvedLocalSharedImportMapId(federationOptions);
+          if (source === getLocalSharedImportMapPath(federationOptions) || source === resolvedId) {
+            return resolvedId;
+          }
+        },
       },
-      load(id) {
-        if (id === getResolvedLocalSharedImportMapId(federationOptions)) {
-          return getParsePromise().then((completion) => {
-            const reason = (completion as { reason?: string } | undefined)?.reason;
-            if (reason === 'timeout' || reason === 'idle-timeout') {
-              sharesInForcedMap = new Set(getUsedShares(federationOptions));
-            }
-            // Export analysis is additive across the module graph. Materialize
-            // and emit optimized providers only when the shared map itself is
-            // finalized, immediately before Rollup discovers their imports.
-            refreshTreeShakingForEnvironment(this);
-            const providerPackages = new Set([
-              ...Object.keys(shared).filter(
-                (pkg) => !getSharedRequest(pkg, shared[pkg]).endsWith('/')
-              ),
-              ...getUsedShares(federationOptions),
-            ]);
-            for (const pkg of providerPackages) {
-              const sharedKey = findSharedKey(pkg, shared);
-              const shareItem = shared[pkg] || (sharedKey ? shared[sharedKey] : undefined);
-              if (shareItem) emitTreeShakingProvider(this, pkg, shareItem);
-            }
-            return generateLocalSharedImportMap(federationOptions);
-          });
-        }
+
+      load: {
+        filter: { id: FEDERATION_ID_RE },
+        handler(id) {
+          if (id === getResolvedLocalSharedImportMapId(federationOptions)) {
+            return getParsePromise().then((completion) => {
+              const reason = (completion as { reason?: string } | undefined)?.reason;
+              if (reason === 'timeout' || reason === 'idle-timeout') {
+                sharesInForcedMap = new Set(getUsedShares(federationOptions));
+              }
+              // Export analysis is additive across the module graph. Materialize
+              // and emit optimized providers only when the shared map itself is
+              // finalized, immediately before Rollup discovers their imports.
+              refreshTreeShakingForEnvironment(this);
+              const providerPackages = new Set([
+                ...Object.keys(shared).filter(
+                  (pkg) => !getSharedRequest(pkg, shared[pkg]).endsWith('/')
+                ),
+                ...getUsedShares(federationOptions),
+              ]);
+              for (const pkg of providerPackages) {
+                const sharedKey = findSharedKey(pkg, shared);
+                const shareItem = shared[pkg] || (sharedKey ? shared[sharedKey] : undefined);
+                if (shareItem) emitTreeShakingProvider(this, pkg, shareItem);
+              }
+              return generateLocalSharedImportMap(federationOptions);
+            });
+          }
+        },
       },
       buildEnd(error) {
         const written = sharesInForcedMap;
@@ -1100,63 +1110,66 @@ export function proxySharedModule(options: {
     {
       name: 'proxyPreBuildShared:resolve-prebuild',
       enforce: 'pre',
-      async resolveId(source, importer) {
-        // Vite serves a file path as is. Resolving the share by name from the dependency
-        // that installs it gets the pre-bundled copy instead (#1524).
-        if (_command === 'serve' && path.isAbsolute(source)) {
-          // Vite ids use forward slashes; concrete sources are native paths on Windows.
-          const usedShares = getUsedShares(federationOptions);
-          if (concreteShareSourcesSize !== usedShares.size) {
-            concreteShareSourcesSize = usedShares.size;
-            concreteShareSources.clear();
-            for (const used of usedShares) {
-              const concrete = getConcreteSharedImportSource(used);
-              if (concrete) concreteShareSources.set(concrete.replaceAll('\\', '/'), used);
-            }
-          }
-          const share = concreteShareSources.get(source.replaceAll('\\', '/'));
-          if (!share) return;
-          const packageName = getPackageName(share);
-          const dependent = findPackageInDependents(packageName, getPackageDetectionCwd());
-          if (!dependent) return;
-          const dependentPackageJson = path.join(dependent.dependentDir, 'package.json');
-          return resolveInternally(this, share, dependentPackageJson);
-        }
-        if (!source.includes(PREBUILD_TAG)) return;
-        if (source.startsWith('.')) return;
-
-        const module = assertModuleFound(PREBUILD_TAG, source) as VirtualModule;
-        const pkgName = module.name;
-        const importSource = getPrebuildResolutionSource(
-          pkgName,
-          getPreBuildShareItem(pkgName, federationOptions)
-        );
-
-        if (_command === 'build') {
-          return this.resolve(importSource, importer, { skipSelf: true });
-        }
-
-        const direct = tryResolveFromProjectRoot(importSource);
-        const directSource = direct && !isNodeModulePath(direct) ? direct : undefined;
-        const resolved = await this.resolve(directSource || importSource, importer, {
-          skipSelf: true,
-        });
-        if (!resolved?.id) return;
-        const result = resolved.id;
-        if (!_config || result.includes(_config.cacheDir)) {
-          if (directSource) {
-            return (
-              (await this.resolve(directSource, importer, { skipSelf: true })) || {
-                id: directSource,
+      resolveId: {
+        filter: { id: [FEDERATION_ID_RE, ABSOLUTE_PATH_RE] },
+        async handler(source, importer) {
+          // Vite serves a file path as is. Resolving the share by name from the dependency
+          // that installs it gets the pre-bundled copy instead (#1524).
+          if (_command === 'serve' && path.isAbsolute(source)) {
+            // Vite ids use forward slashes; concrete sources are native paths on Windows.
+            const usedShares = getUsedShares(federationOptions);
+            if (concreteShareSourcesSize !== usedShares.size) {
+              concreteShareSourcesSize = usedShares.size;
+              concreteShareSources.clear();
+              for (const used of usedShares) {
+                const concrete = getConcreteSharedImportSource(used);
+                if (concrete) concreteShareSources.set(concrete.replaceAll('\\', '/'), used);
               }
-            );
+            }
+            const share = concreteShareSources.get(source.replaceAll('\\', '/'));
+            if (!share) return;
+            const packageName = getPackageName(share);
+            const dependent = findPackageInDependents(packageName, getPackageDetectionCwd());
+            if (!dependent) return;
+            const dependentPackageJson = path.join(dependent.dependentDir, 'package.json');
+            return resolveInternally(this, share, dependentPackageJson);
           }
-          return resolved;
-        }
-        // save pre-bunding module id
-        savePrebuild.set(pkgName, Promise.resolve(result));
-        // Fix localSharedImportMap import id
-        return await this.resolve(await savePrebuild.get(pkgName), importer, { skipSelf: true });
+          if (!source.includes(PREBUILD_TAG)) return;
+          if (source.startsWith('.')) return;
+
+          const module = assertModuleFound(PREBUILD_TAG, source) as VirtualModule;
+          const pkgName = module.name;
+          const importSource = getPrebuildResolutionSource(
+            pkgName,
+            getPreBuildShareItem(pkgName, federationOptions)
+          );
+
+          if (_command === 'build') {
+            return this.resolve(importSource, importer, { skipSelf: true });
+          }
+
+          const direct = tryResolveFromProjectRoot(importSource);
+          const directSource = direct && !isNodeModulePath(direct) ? direct : undefined;
+          const resolved = await this.resolve(directSource || importSource, importer, {
+            skipSelf: true,
+          });
+          if (!resolved?.id) return;
+          const result = resolved.id;
+          if (!_config || result.includes(_config.cacheDir)) {
+            if (directSource) {
+              return (
+                (await this.resolve(directSource, importer, { skipSelf: true })) || {
+                  id: directSource,
+                }
+              );
+            }
+            return resolved;
+          }
+          // save pre-bunding module id
+          savePrebuild.set(pkgName, Promise.resolve(result));
+          // Fix localSharedImportMap import id
+          return await this.resolve(await savePrebuild.get(pkgName), importer, { skipSelf: true });
+        },
       },
     },
   ];

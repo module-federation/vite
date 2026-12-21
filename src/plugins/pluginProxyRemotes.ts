@@ -16,6 +16,7 @@ import {
   resolveReactIslandConsumerId,
 } from '../utils/reactIsland';
 import { addUsedRemote, getRemoteVirtualModule, refreshHostAutoInit } from '../virtualModules';
+import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
 
 function isNodeModulesImporter(importer?: string) {
   return importer?.includes('/node_modules/') || importer?.includes('\\node_modules\\');
@@ -44,6 +45,9 @@ export default function (options: NormalizedModuleFederationOptions): Plugin {
   let enableSsrInit = false;
   let hasMultiEnvironment = false;
   const { remotes } = options;
+  const remoteSpecifiers = Object.keys(remotes).map(
+    (remoteAlias) => new RegExp(`^${escapeRegExp(remoteAlias)}(?:[/?]|$)`)
+  );
 
   function resolveRemoteId(
     pluginContext: unknown,
@@ -94,30 +98,37 @@ export default function (options: NormalizedModuleFederationOptions): Plugin {
         isSsrConfig(config)
       ).enableSsrInitBootstrap;
     },
-    resolveId(source, importer) {
-      const resolvedIslandConsumerId = resolveReactIslandConsumerId(source);
-      if (resolvedIslandConsumerId) return resolvedIslandConsumerId;
+    resolveId: {
+      filter: { id: [FEDERATION_ID_RE, ...remoteSpecifiers] },
+      handler(source, importer) {
+        const resolvedIslandConsumerId = resolveReactIslandConsumerId(source);
+        if (resolvedIslandConsumerId) return resolvedIslandConsumerId;
 
-      const islandRemoteId = getReactIslandImportRemoteId(source);
-      if (islandRemoteId) {
-        for (const remoteAlias of Object.keys(remotes)) {
-          if (islandRemoteId !== remoteAlias && !islandRemoteId.startsWith(`${remoteAlias}/`)) {
-            continue;
+        const islandRemoteId = getReactIslandImportRemoteId(source);
+        if (islandRemoteId) {
+          for (const remoteAlias of Object.keys(remotes)) {
+            if (islandRemoteId !== remoteAlias && !islandRemoteId.startsWith(`${remoteAlias}/`)) {
+              continue;
+            }
+            addUsedRemote(remoteAlias, islandRemoteId, options);
+            refreshHostAutoInit(options);
+            return `\0${getReactIslandServerImportId(islandRemoteId)}`;
           }
-          addUsedRemote(remoteAlias, islandRemoteId, options);
-          refreshHostAutoInit(options);
-          return `\0${getReactIslandServerImportId(islandRemoteId)}`;
         }
-      }
 
-      if (!filterId(source)) return;
-      for (const remoteAlias of Object.keys(remotes)) {
-        if (source !== remoteAlias && !source.startsWith(`${remoteAlias}/`)) continue;
-        return resolveRemoteId(this, source, importer, remoteAlias);
-      }
+        if (!filterId(source)) return;
+        for (const remoteAlias of Object.keys(remotes)) {
+          if (source !== remoteAlias && !source.startsWith(`${remoteAlias}/`)) continue;
+          return resolveRemoteId(this, source, importer, remoteAlias);
+        }
+      },
     },
-    load(id) {
-      return loadReactIslandConsumerModule(id);
+
+    load: {
+      filter: { id: FEDERATION_ID_RE },
+      handler(id) {
+        return loadReactIslandConsumerModule(id);
+      },
     },
   };
 }
