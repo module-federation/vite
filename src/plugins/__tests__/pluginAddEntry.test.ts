@@ -429,6 +429,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: 'virtual:mf-host-init',
       inject: 'html',
+      federationOptions: { shared: { react: {} } } as any,
     });
     const handlers: Function[] = [];
     const graph: Record<string, { file: string | null; type: string; deps: string[] }> = {
@@ -507,6 +508,41 @@ describe('pluginAddEntry', () => {
       '/src/App.tsx',
     ]);
     expect(end.mock.calls[0][0]).toContain('import("/src/main.tsx")');
+  });
+
+  it('serves the html proxy without transforming the entry when nothing is shared', async () => {
+    const [servePlugin] = addEntry({
+      entryName: 'hostInit',
+      entryPath: 'virtual:mf-host-init',
+      inject: 'html',
+      federationOptions: { shared: {} } as any,
+    });
+    const use = vi.fn();
+    const transformRequest = vi.fn();
+    runConfig(
+      servePlugin,
+      {} as ConfigPluginContext,
+      {},
+      { command: 'serve', mode: 'development' }
+    );
+    runConfigResolved(servePlugin, { root: '/repo', base: '/' } as unknown as ResolvedConfig);
+    runConfigureServer(servePlugin, {
+      middlewares: { use },
+      transformRequest,
+    } as unknown as ViteDevServer);
+
+    const end = vi.fn();
+    use.mock.calls[0][0](
+      {
+        url: `${toViteEncodedId('virtual:mf-html-entry-proxy')}?init=%2F%40id%2Fvirtual%3Amf-host-init&entry=%2Fsrc%2Fmain.tsx`,
+      },
+      { setHeader: vi.fn(), end },
+      vi.fn()
+    );
+    await vi.waitFor(() => expect(end).toHaveBeenCalled());
+
+    expect(end.mock.calls[0][0]).toContain('import("/src/main.tsx")');
+    expect(transformRequest).not.toHaveBeenCalled();
   });
 
   it('injects host init into html-script entry during serve when inject is entry', async () => {

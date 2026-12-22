@@ -503,6 +503,68 @@ describe('pluginProxyRemoteEntry', () => {
     }
   );
 
+  describe('collecting remote dependencies while the dev server starts', () => {
+    const expose = resolve('integration/fixtures/nested-remote-transitive/type-only-import.ts');
+
+    const createServePlugin = () => {
+      const plugin = pluginProxyRemoteEntry({
+        options: getDefaultMockOptions({
+          exposes: { './document': { import: expose } as any },
+          remotes: {
+            remoteA: {
+              name: 'remoteA',
+              entry: 'http://localhost:3001/remoteEntry.js',
+              type: 'module',
+            },
+          },
+        }),
+        remoteEntryId: 'virtual:mf-remote-entry',
+        virtualExposesId: 'virtual:mf-exposes',
+      });
+      callHook(
+        plugin.config,
+        {} as ConfigPluginContext,
+        {},
+        { command: 'serve', mode: 'development' }
+      );
+      return plugin;
+    };
+
+    it('lets the server start and makes the exposes module wait', async () => {
+      const plugin = createServePlugin();
+      let releaseResolve = () => {};
+      const resolveReleased = new Promise<void>((release) => {
+        releaseResolve = release;
+      });
+      const context = {
+        resolve: async (source: string) => {
+          await resolveReleased;
+          return source === expose ? { id: expose } : undefined;
+        },
+      } as any;
+
+      await callHook(plugin.buildStart, context, {} as any);
+      const generated = callHook(plugin.load, context, 'virtual:mf-exposes');
+      releaseResolve();
+
+      expect(await generated).toContain('__loadRemote__remoteA_mf_1_shared_mf_1_helpers');
+    });
+
+    it('retries in the exposes module after a failure', async () => {
+      const plugin = createServePlugin();
+      const resolveExpose = vi
+        .fn(async (source: string) => (source === expose ? { id: expose } : undefined))
+        .mockRejectedValueOnce(new Error('server closed'));
+      const context = { resolve: resolveExpose } as any;
+
+      await callHook(plugin.buildStart, context, {} as any);
+      await new Promise((settled) => setTimeout(settled));
+      const generated = await callHook(plugin.load, context, 'virtual:mf-exposes');
+
+      expect(generated).toContain('__loadRemote__remoteA_mf_1_shared_mf_1_helpers');
+    });
+  });
+
   it('skips imports the resolver throws on while collecting remote dependencies', async () => {
     const expose = resolve(
       'integration/fixtures/nested-remote-transitive/value-style-type-only-import.ts'

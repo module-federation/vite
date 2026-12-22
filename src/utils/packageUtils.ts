@@ -1058,7 +1058,7 @@ const MODULE_EXTENSIONS = new Set([...DEFAULT_RESOLVE_EXTENSIONS, '.cjs', '.cts'
 
 export function isFile(candidate: string): boolean {
   try {
-    return statSync(candidate).isFile();
+    return statSync(candidate, { throwIfNoEntry: false })?.isFile() ?? false;
   } catch {
     return false;
   }

@@ -126,7 +126,7 @@ function getSharedKeyMatcher(shared: SharedKeyLookup | undefined): SharedKeyMatc
   if (cached) return cached;
 
   // Shared matching is on a hot resolve path. Precompute exact/subpath indexes
-  // once per shared object, then cache repeated source lookups.
+  // once per shared object.
   const keys = Object.keys(shared);
   const exactKeys = new Map<string, string>();
   const commonSubpathKeys = new Map<string, string>();
@@ -159,11 +159,8 @@ function getSharedKeyMatcher(shared: SharedKeyLookup | undefined): SharedKeyMatc
     }
   }
 
-  const sourceCache = new Map<string, string | undefined>();
   const matcher: SharedKeyMatcher = {
     find(source) {
-      if (sourceCache.has(source)) return sourceCache.get(source);
-
       let result = exactKeys.get(source);
 
       if (!result && vueKey) {
@@ -176,10 +173,7 @@ function getSharedKeyMatcher(shared: SharedKeyLookup | undefined): SharedKeyMatc
       }
 
       if (!result) result = commonSubpathKeys.get(source);
-      if (!result) result = pickLongestWildcardKey(wildcardKeys, source);
-
-      sourceCache.set(source, result);
-      return result;
+      return result || pickLongestWildcardKey(wildcardKeys, source);
     },
   };
 

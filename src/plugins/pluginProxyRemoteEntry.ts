@@ -206,7 +206,7 @@ export default function ({
       order: 'post',
       sequential: true,
       async handler() {
-        if (_command === 'serve') await refreshExposeRemoteDependencies(this);
+        if (_command === 'serve') refreshExposeRemoteDependencies(this).catch(() => {});
         else invalidateExposeRemoteDependencies();
 
         // TanStack Start 1.171.x (react/solid/vue, via the shared
