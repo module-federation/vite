@@ -909,7 +909,6 @@ export function proxySharedModule(options: {
             markTreeShakingPackageUnsafe(sharedKey, request, federationOptions),
           getBuildImportAnalysis(this.environment)
         );
-        refreshTreeShakingForEnvironment(this);
       },
     },
     {
