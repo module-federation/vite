@@ -1,6 +1,8 @@
 const REGEX_PREFIX_KEYWORDS = new Set([
   'await',
   'case',
+  // `export default /re/`
+  'default',
   'delete',
   'do',
   'else',
