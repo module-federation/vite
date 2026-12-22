@@ -43,6 +43,7 @@ import {
 } from '../utils/packageUtils';
 import {
   createSharedSourceResolver,
+  getSharedSourceFilter,
   isSharedEntryLookup,
   patchRolldownResolveOptionKeys,
   resolveInternally,
@@ -614,6 +615,9 @@ export function proxySharedModule(options: {
   // dev resolve below doesn't scan every share for each absolute import.
   const concreteShareSources = new Map<string, string>();
   let concreteShareSourcesSize = -1;
+  const hasTreeShakingShares = Object.values(shared).some(
+    (share) => !!share.shareConfig.treeShaking
+  );
   const hasAnalyzableShares = Object.values(shared).some((share) =>
     shouldAnalyzeSharedExports(share)
   );
@@ -886,30 +890,33 @@ export function proxySharedModule(options: {
         // map is reset, otherwise only changed files contribute usedExports.
         return _command === 'build' && hasAnalyzableShares;
       },
-      async transform(code, id, transformOptions) {
-        if (_command !== 'build' || !hasAnalyzableShares) {
-          return;
-        }
-        await collectTreeShakingImports(
-          code,
-          id,
-          shared,
-          async (source, shares) => {
-            const request = await sharedSourceResolver.resolve(this, source, transformOptions);
-            return request ? findSharedKey(request, shares) : undefined;
-          },
-          (sharedKey, exports, request) =>
-            recordTreeShakingExports(sharedKey, exports, request, federationOptions),
-          (sharedKey, request) =>
-            markTreeShakingPackageUnsafe(sharedKey, request, federationOptions),
-          getBuildImportAnalysis(this.environment)
-        );
+      transform: {
+        filter: hasAnalyzableShares ? undefined : { id: { exclude: /.*/ } },
+        async handler(code, id, transformOptions) {
+          if (_command !== 'build' || !hasAnalyzableShares) {
+            return;
+          }
+          await collectTreeShakingImports(
+            code,
+            id,
+            shared,
+            async (source, shares) => {
+              const request = await sharedSourceResolver.resolve(this, source, transformOptions);
+              return request ? findSharedKey(request, shares) : undefined;
+            },
+            (sharedKey, exports, request) =>
+              recordTreeShakingExports(sharedKey, exports, request, federationOptions),
+            (sharedKey, request) =>
+              markTreeShakingPackageUnsafe(sharedKey, request, federationOptions),
+            getBuildImportAnalysis(this.environment)
+          );
+        },
       },
     },
     {
       name: 'proxyPreBuildShared:tree-shaking-graph',
       enforce: 'pre',
-      apply: 'build',
+      apply: (_, { command }) => command === 'build' && hasTreeShakingShares,
       async resolveId(source, importer, resolveOptions) {
         if (isSharedEntryLookup(source, importer, resolveOptions)) return;
         const sourceToken = getTreeShakingGraphToken(source);
@@ -971,6 +978,7 @@ export function proxySharedModule(options: {
         // Run ahead of other pre plugins (e.g. vite-tsconfig-paths), as the resolve.alias this
         // replaced did, so a share they would resolve to its source is still proxied.
         order: 'pre',
+        filter: { id: getSharedSourceFilter(shared) },
         async handler(source, importer, resolveOptions) {
           if (
             isSharedEntryLookup(source, importer, resolveOptions) ||
