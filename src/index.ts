@@ -844,15 +844,14 @@ function registerPreloadedRemote(
 
 function registerScannedImports(
   options: NormalizedModuleFederationOptions,
-  { imports, hasJsxSource }: EntryScan,
-  recordShared = true
+  { imports, hasJsxSource }: EntryScan
 ): boolean {
   for (const { source, isPreloaded } of imports) {
     const remoteKey = isPreloaded && findRemoteName(source, Object.keys(options.remotes));
 
     if (remoteKey) {
       registerPreloadedRemote(remoteKey, source, options);
-    } else if (recordShared && findSharedKey(source, options.shared)) {
+    } else if (findSharedKey(source, options.shared)) {
       materializeSharedRequest(options, source);
     }
   }
@@ -908,8 +907,7 @@ function getConfiguredEntryFiles(config: UserConfig, root: string): string[] {
 }
 
 interface NativeEntryScan {
-  run?(): Promise<EntryScan | undefined>;
-  devResult?: EntryScan;
+  result?: EntryScan;
 }
 
 function createNativeEntryScanPlugin(
@@ -918,9 +916,10 @@ function createNativeEntryScanPlugin(
 ): Plugin {
   return {
     name: 'vite:module-federation-native-entry-scan',
+    apply: 'serve',
     enforce: 'pre',
-    async config(config, { command }) {
-      // Vite 5-7 compatibility: only Vite 8 ships Rolldown. Without `run`, the JavaScript scan is used.
+    async config(config) {
+      // Vite 5-7 compatibility: only Vite 8 ships Rolldown. Without a result, the JavaScript scan is used.
       if (!getIsRolldown(this)) {
         mfWarn(
           'experiments.rolldownNativeScan requires Vite 8. Using the JavaScript scan instead.'
@@ -929,22 +928,21 @@ function createNativeEntryScanPlugin(
       }
 
       const root = config.root || process.cwd();
-      nativeEntryScan.run = () =>
-        runEntryScan({
+
+      try {
+        nativeEntryScan.result = await runEntryScan({
           root,
           entryFiles: getConfiguredEntryFiles(config, root),
           exposes: Object.values(options.exposes).map((expose) => expose.import),
           aliases: getEntryAliases(config.resolve?.alias),
           remotes: Object.keys(options.remotes),
           shared: options.shared,
-        }).catch((error) => {
-          mfWarn(
-            `experiments.rolldownNativeScan failed. Using the JavaScript scan instead: ${error}`
-          );
-          return undefined;
         });
-
-      if (command === 'serve') nativeEntryScan.devResult = await nativeEntryScan.run();
+      } catch (error) {
+        mfWarn(
+          `experiments.rolldownNativeScan failed. Using the JavaScript scan instead: ${error}`
+        );
+      }
     },
   };
 }
@@ -961,7 +959,7 @@ function createEarlyVirtualModulesPlugin(
   const { shared, remotes } = options;
   const isLitShare = (pkg: string) => pkg === 'lit' || pkg.startsWith('lit/');
   let hasClientJsxSource = false;
-  let scanBuildEntryImports: (() => boolean | Promise<boolean>) | undefined;
+  let scanBuildEntryImports: (() => void) | undefined;
   return {
     name: 'vite:module-federation-early-init',
     enforce: 'pre',
@@ -1017,27 +1015,27 @@ function createEarlyVirtualModulesPlugin(
         // for only the remotes imported synchronously by that graph.
         // Build waits for buildStart: generated sources (e.g. TanStack Router's
         // routeTree.gen.ts, written in configResolved) may not exist yet.
-
-        // Vite 5-7 compatibility: the native scan needs Vite 8. Once it is the only scan, remove
-        // this conditional together with `registerEntryImports`.
-        const registerEntries = (scan: EntryScan | undefined, recordShared: boolean) =>
-          scan
-            ? registerScannedImports(options, scan, recordShared)
+        if (_command === 'serve') {
+          // Vite 5-7 compatibility: the native scan needs Vite 8. Once it is the only dev scan,
+          // remove this conditional and its JavaScript branch.
+          hasClientJsxSource = nativeEntryScan.result
+            ? registerScannedImports(options, nativeEntryScan.result)
             : registerEntryImports(
                 options,
                 root,
-                recordShared,
+                true,
                 resolvedConfiguredEntryFiles,
                 config.resolve?.alias
               );
-
-        if (_command === 'serve') {
-          hasClientJsxSource = registerEntries(nativeEntryScan.devResult, true);
         } else if (hasRemotes(options)) {
           scanBuildEntryImports = () =>
-            nativeEntryScan.run
-              ? nativeEntryScan.run().then((scan) => registerEntries(scan, false))
-              : registerEntries(undefined, false);
+            registerEntryImports(
+              options,
+              root,
+              false,
+              resolvedConfiguredEntryFiles,
+              config.resolve?.alias
+            );
         }
       }
 
@@ -1315,8 +1313,8 @@ export default __mfShared.default ?? __mfShared;`,
       }
     },
 
-    async buildStart() {
-      await scanBuildEntryImports?.();
+    buildStart() {
+      scanBuildEntryImports?.();
     },
 
     configResolved(config) {

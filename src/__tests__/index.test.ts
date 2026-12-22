@@ -2450,13 +2450,11 @@ describe('vite:module-federation-early-init', () => {
   });
 
   it.each([
-    { viteVersion: '8.0.0', command: 'serve', warns: false },
-    { viteVersion: '8.0.0', command: 'build', warns: false },
-    { viteVersion: '7.0.0', command: 'serve', warns: true },
-    { viteVersion: '7.0.0', command: 'build', warns: true },
+    { viteVersion: '8.0.0', warns: false },
+    { viteVersion: '7.0.0', warns: true },
   ] as const)(
-    'finds the same remotes with rolldownNativeScan on Vite $viteVersion ($command)',
-    async ({ viteVersion, command, warns }) => {
+    'finds the same remotes with rolldownNativeScan on Vite $viteVersion',
+    async ({ viteVersion, warns }) => {
       const root = mkdtempSync(path.join(tmpdir(), 'mf-native-entry-scan-'));
       mkdirSync(path.join(root, 'src'));
       writeFileSync(
@@ -2479,11 +2477,10 @@ describe('vite:module-federation-early-init', () => {
           _options: NormalizedModuleFederationOptions;
         };
         const context = { meta: { viteVersion } } as unknown as ConfigPluginContext;
-        const env = { command, mode: 'test' };
+        const env = { command: 'serve', mode: 'test' } as const;
 
         await callHook(scan.config, context, { root }, env);
         await callHook(early.config, context, { root }, env);
-        if (command === 'build') await (early.buildStart as () => Promise<void>).call({});
 
         expect(getStaticRemotes(owner._options)).toEqual(new Set(['remote/static']));
         expect(mfWarn.mock.calls).toEqual(
@@ -2494,6 +2491,17 @@ describe('vite:module-federation-early-init', () => {
       }
     }
   );
+
+  it('only scans natively in dev', () => {
+    const plugins = federation({
+      name: 'host',
+      shared: ['react'],
+      experiments: { rolldownNativeScan: true },
+    }) as Plugin[];
+    const scan = plugins.find((p) => p.name === 'vite:module-federation-native-entry-scan');
+
+    expect(scan?.apply).toBe('serve');
+  });
 
   it('does not scan natively unless rolldownNativeScan is set', () => {
     const plugins = federation({ name: 'host', shared: ['react'] }) as Plugin[];
