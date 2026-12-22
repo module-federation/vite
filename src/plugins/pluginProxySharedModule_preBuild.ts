@@ -36,6 +36,7 @@ import {
   getPackageName,
   getPackageNameFromNodeModulePath,
   hasPackageDependency,
+  isFile,
   isPackageInstalled,
   resolveModulePath,
   setPackageDetectionCwd,
@@ -458,13 +459,7 @@ function resolveLocalRuntimeImport(importer: string, specifier: string): string 
     path.join(resolved, `index${extension}`),
   ]);
   // `./components` names a directory that exists, but only its index file can be scanned.
-  return candidates.find((candidate) => {
-    try {
-      return statSync(candidate, { throwIfNoEntry: false })?.isFile() ?? false;
-    } catch {
-      return false;
-    }
-  });
+  return candidates.find(isFile);
 }
 
 function collectReachableRuntimeImports(entry: string, dir: string, into: Set<string>): boolean {

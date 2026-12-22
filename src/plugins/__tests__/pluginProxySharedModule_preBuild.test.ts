@@ -101,6 +101,7 @@ vi.mock('../../utils/packageUtils', async (importOriginal) => ({
   // The shared-cache key format must come from the real module; copies here drift from it.
   getSharedCacheDescriptor: (await importOriginal<PackageUtils>()).getSharedCacheDescriptor,
   sharedCacheHelperCode: (await importOriginal<PackageUtils>()).sharedCacheHelperCode,
+  isFile: (await importOriginal<PackageUtils>()).isFile,
   hasPackageDependency: hasPackageDependencyMock,
   getInstalledPackageEntry: getInstalledPackageEntryMock,
   isPackageExportAvailable: () => true,
