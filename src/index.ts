@@ -809,8 +809,8 @@ function registerEntryImports(
       true
     );
   }
-  for (const expose of Object.values(options.exposes ?? {})) {
-    enqueue(expose.import);
+  if (recordShared) {
+    for (const expose of Object.values(options.exposes ?? {})) enqueue(expose.import);
   }
 
   while (pending.length) {
@@ -834,7 +834,7 @@ function registerEntryImports(
         markPreloadRemote(request, options);
       } else if (sharedKey && recordShared) {
         materializeSharedRequest(options, request);
-      } else if (request && !typeOnly) {
+      } else if (request && !typeOnly && (recordShared || (preloadRemotes && isStatic))) {
         enqueue(request, file, preloadRemotes && isStatic);
       }
     }
@@ -958,7 +958,7 @@ function createEarlyVirtualModulesPlugin(options: NormalizedModuleFederationOpti
             resolvedConfiguredEntryFiles,
             config.resolve?.alias
           );
-        } else {
+        } else if (hasRemotes(options)) {
           scanBuildEntryImports = () =>
             registerEntryImports(
               options,
