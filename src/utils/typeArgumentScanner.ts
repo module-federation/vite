@@ -14,7 +14,8 @@ function getTypeArgumentStartContext(
   while (previous >= 0 && /\s/.test(source[previous])) previous--;
   const previousChar = source[previous] || '';
   const followsNamedExpression = /[$_\u200C\u200D\p{ID_Continue})\]>]/u.test(previousChar);
-  const startsStandaloneGeneric = previousChar !== '' && '=([{,:'.includes(previousChar);
+  // After an operator no operand precedes the `<`, so it cannot be relational.
+  const startsStandaloneGeneric = previousChar !== '' && '=([{,:?&|'.includes(previousChar);
   if (!followsNamedExpression && !startsStandaloneGeneric) return undefined;
 
   return { followsNamedExpression };
@@ -61,7 +62,8 @@ function hasLikelyTypeArgumentFollower(
 ): boolean {
   let next = end + 1;
   while (next < source.length && (!codePositions[next] || /\s/.test(source[next]))) next++;
-  if (next >= source.length || /[([.!?=;,)\]}:|&]/.test(source[next])) return true;
+  // `{` is a class body: `class Store<K, V> {}`. A relational `c > {` cannot follow a comma here.
+  if (next >= source.length || /[([{.!?=;,)\]}:|&]/.test(source[next])) return true;
   // A line break after `>` ends the statement in semicolon-less code: `a < b, c >` followed by a
   // new line cannot continue a declarator list, so the range can only be type arguments.
   if (source.slice(end + 1, next).includes('\n')) return true;
@@ -72,6 +74,9 @@ function hasLikelyTypeArgumentFollower(
   return (
     followingToken === 'as' ||
     followingToken === 'satisfies' ||
+    // A class heritage clause: `class Store<K, V> extends Base {}`.
+    followingToken === 'extends' ||
+    followingToken === 'implements' ||
     (!followsNamedExpression && followingToken !== undefined)
   );
 }
