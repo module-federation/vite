@@ -24,7 +24,6 @@ const STRING_PREFIX_WORDS = new Set([
   'accessor',
   'as',
   'async',
-  'default',
   'export',
   'extends',
   'from',
@@ -279,9 +278,10 @@ export function createCodePositionMap(
       canStartRegex = REGEX_PREFIX_KEYWORDS.has(word);
       if (isControlParen || canStartRegex) {
         const previous = previousCodeIndex(code, start, positions);
-        // A property named `if`/`else`/etc. is not a keyword: `a.else / 2` is a division.
-        // A spread (`...await /re/`) keeps the keyword.
-        if (code[previous] === '.' && code[previous - 1] !== '.') canStartRegex = false;
+        // A property named `if`/`else`/etc. is not a keyword: `a.else / 2` and `a.#default / 2`
+        // are divisions. A spread (`...await /re/`) keeps the keyword.
+        if (code[start - 1] === '#' || (code[previous] === '.' && code[previous - 1] !== '.'))
+          canStartRegex = false;
         else if (isControlParen) pendingControlParen = word;
         else if (word === 'await' && controlKeyword === 'for') pendingControlParen = controlKeyword;
       }

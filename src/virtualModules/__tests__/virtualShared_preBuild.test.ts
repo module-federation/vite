@@ -518,6 +518,7 @@ vi.mock('fs', () => ({
       filePath.endsWith('/repo/packages/relational-multi-declarator.ts') ||
       filePath.endsWith('/repo/packages/multi-declarator.js') ||
       filePath.endsWith('/repo/packages/postfix-multi-declarator.js') ||
+      filePath.endsWith('/repo/packages/default-regex.js') ||
       filePath.endsWith('/repo/packages/semicolonless-jsx.jsx') ||
       filePath.endsWith('/repo/packages/jsx-apostrophe.jsx') ||
       filePath.endsWith('/repo/packages/string-export-list.js') ||
@@ -701,6 +702,10 @@ $export
 function viaDollar() {}
 μexport
 function viaUnicode() {}`;
+    }
+    if (filePath.endsWith('/repo/packages/default-regex.js')) {
+      return `export default /export const phantom = 1/
+export const value = 1`;
     }
     if (filePath.endsWith('/repo/packages/postfix-multi-declarator.js')) {
       return 'export let first = count++ / total, second = /x/;';
@@ -2552,6 +2557,28 @@ describe('writeLoadShareModule', () => {
     expect(generatedCode).not.toContain(
       'export * from "/repo/packages/postfix-multi-declarator.js"'
     );
+  });
+
+  it('ignores export syntax in a default-exported regular expression', () => {
+    const pkg = 'mock-package-with-reserved';
+    const mockShareItem: ShareItem = {
+      name: pkg,
+      from: '',
+      version: '1.0.0',
+      shareConfig: {
+        import: '/repo/packages/default-regex.js',
+        singleton: true,
+        strictVersion: false,
+        requiredVersion: '^1.0.0',
+      },
+      scope: 'default',
+    };
+
+    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+
+    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+
+    expectLiveSingletonProxy(generatedCode, pkg, ['value']);
   });
 
   it('ignores exports inside TypeScript namespace and declare module blocks', () => {
