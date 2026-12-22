@@ -543,16 +543,20 @@ function getAdditionalTopLevelDeclaratorNames(
   source: string,
   start: number,
   codePositions: Uint8Array,
-  canInferStatementBoundary: boolean
+  mayContainJsx: boolean
 ): string[] | undefined {
   const names: string[] = [];
   let depth = 0;
   // Whether the last token ended an operand, after which a line break ends the
   // statement unless the next line continues the expression (ASI).
   let afterOperand = false;
+  // The bracket depth each open JSX element started at. At that depth the scan
+  // is in the element's text, where only tags and `{…}` containers are syntax.
+  const jsxElements: number[] = [];
 
   for (let index = start; index < source.length; index++) {
     const char = source[index];
+    const inJsxText = jsxElements.length > 0 && depth === jsxElements[jsxElements.length - 1];
     // Strings, templates (with their interpolations) and regex literals are
     // masked by the shared code map, and comments are blanked, so commas,
     // braces and `export` inside them never reach the declarator scan.
@@ -560,14 +564,16 @@ function getAdditionalTopLevelDeclaratorNames(
       if (!/\s/.test(char)) afterOperand = true;
       continue;
     }
+    if (inJsxText && char !== '<') {
+      if (char === '{') {
+        depth++;
+        afterOperand = false;
+      }
+      continue;
+    }
     if (char === '\n' || char === '\r' || char === '\u2028' || char === '\u2029') {
       // Semicolon-less code: `export let a = 1⏎x = 2, y = 3` declares only `a`.
-      if (
-        canInferStatementBoundary &&
-        depth === 0 &&
-        afterOperand &&
-        endsStatementAtLineBreak(source, index, codePositions)
-      ) {
+      if (depth === 0 && afterOperand && endsStatementAtLineBreak(source, index, codePositions)) {
         return names;
       }
       continue;
@@ -580,9 +586,25 @@ function getAdditionalTopLevelDeclaratorNames(
       if (jsxClosingTag) {
         index += jsxClosingTag[0].length - 1;
         afterOperand = true;
+        // Text cannot change the bracket depth, whatever characters it held.
+        if (jsxElements.length > 0) depth = jsxElements.pop()!;
         continue;
       }
     }
+    if (
+      char === '<' &&
+      mayContainJsx &&
+      (inJsxText || !afterOperand || followsJsxPrefixWord(source, index))
+    ) {
+      const jsxOpeningTag = findJsxOpeningTagEnd(source, index, codePositions);
+      if (jsxOpeningTag) {
+        index = jsxOpeningTag.end;
+        afterOperand = jsxOpeningTag.selfClosing;
+        if (!jsxOpeningTag.selfClosing) jsxElements.push(depth);
+        continue;
+      }
+    }
+    if (inJsxText) continue;
     if (/[$_\p{ID_Start}]/u.test(char)) {
       const tokenStart = index;
       while (/[$_\u200C\u200D\p{ID_Continue}]/u.test(source[index + 1] || '')) index++;
@@ -633,8 +655,11 @@ function getAdditionalTopLevelDeclaratorNames(
         .slice(bindingStart)
         .match(new RegExp(`^(${JS_IDENTIFIER_PATTERN})`, 'u'));
       if (!binding || !isValidEsmExportName(binding[1])) return undefined;
-      names.push(binding[1]);
       index = bindingStart + binding[1].length - 1;
+      // The comma was not a declarator separator (JSX text, unrecognized type
+      // arguments): the declaration's names are unknown.
+      if (!canFollowBindingName(source, index + 1)) return undefined;
+      names.push(binding[1]);
       afterOperand = true;
       continue;
     }
@@ -647,7 +672,57 @@ function getAdditionalTopLevelDeclaratorNames(
     afterOperand = false;
   }
 
-  return names;
+  // An element left open is not JSX after all, or is not understood: either way
+  // the commas skipped as its text may have been declarator separators.
+  return jsxElements.length > 0 ? undefined : names;
+}
+
+// Statement keywords an expression, and so a JSX element, can directly follow.
+const JSX_PREFIX_WORDS =
+  /(?:^|[^$_\u200C\u200D\p{ID_Continue}.])(?:return|case|do|else|throw)\s*$/u;
+
+function followsJsxPrefixWord(source: string, index: number): boolean {
+  return JSX_PREFIX_WORDS.test(source.slice(Math.max(0, index - 16), index));
+}
+
+/**
+ * The end of the JSX opening tag at `start` (`<div a="…" b={…}>`, `<>`, `<br />`),
+ * or `undefined` when the `<` does not open one. Type parameters with a
+ * constraint (`<T extends object>(value: T) => …`) are not a tag.
+ */
+function findJsxOpeningTagEnd(
+  source: string,
+  start: number,
+  codePositions: Uint8Array
+): { end: number; selfClosing: boolean } | undefined {
+  if (!/[>$_\p{ID_Start}]/u.test(source[start + 1] || '')) return undefined;
+  let braceDepth = 0;
+  for (let index = start + 1; index < source.length; index++) {
+    if (!codePositions[index]) continue;
+    const char = source[index];
+    if (char === '{') braceDepth++;
+    else if (char === '}') braceDepth--;
+    if (braceDepth < 0) return undefined;
+    if (braceDepth > 0) continue;
+    // None of these can appear in a tag outside an attribute value: `<T,>(…) => …`.
+    if (char === '<' || char === ';' || char === ',') return undefined;
+    if (char !== '>') continue;
+    if (/^<[^\s>]+\s+extends\s/.test(source.slice(start, index))) return undefined;
+    return { end: index, selfClosing: source[index - 1] === '/' };
+  }
+  return undefined;
+}
+
+/**
+ * Whether the text at `index` can follow a declarator's binding name: an
+ * initializer, a type annotation, the next declarator, or the end of the
+ * statement (explicit, or a line break).
+ */
+function canFollowBindingName(source: string, index: number): boolean {
+  while (/[^\S\r\n\u2028\u2029]/.test(source[index] || '')) index++;
+  const char = source[index];
+  if (char === undefined || /[\r\n\u2028\u2029:,;!]/.test(char)) return true;
+  return char === '=' && source[index + 1] !== '=' && source[index + 1] !== '>';
 }
 
 // These keywords require more tokens, even across a line break.
@@ -740,9 +815,9 @@ function getNamedExportsViaRegex(
   exportConditions = DEFAULT_SHARED_EXPORT_CONDITIONS
 ): string[] {
   const names = new Set<string>();
-  // The token scan does not distinguish JSX text from JavaScript tokens.
-  // In a source that may contain JSX, preserve the pre-existing boundaries.
-  const canInferStatementBoundary = !source.includes('</') && !source.includes('/>');
+  // Only a source with a closing or self-closing tag can contain JSX, whose
+  // text the declarator scan must not read as JavaScript tokens.
+  const mayContainJsx = source.includes('</') || source.includes('/>');
   const inspected = getSharedExportSource(source);
   source = inspected.source;
   const { codePositions, topLevel } = inspected;
@@ -774,7 +849,7 @@ function getNamedExportsViaRegex(
       source,
       exportedVariableDeclarationRegex.lastIndex,
       codePositions,
-      canInferStatementBoundary
+      mayContainJsx
     );
     if (additionalNames === undefined) {
       scanState.complete = false;
