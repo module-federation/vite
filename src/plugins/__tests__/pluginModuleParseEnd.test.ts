@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { build as viteBuild } from 'vite';
 import pluginModuleParseEnd, { createModuleParseController } from '../pluginModuleParseEnd';
@@ -553,38 +554,27 @@ describe('pluginModuleParseEnd', () => {
     });
   });
 
-  it.each(['rollupOptions', 'rolldownOptions'] as const)(
-    'waits for configured %s inputs before they are loaded',
-    async (inputOption) => {
-      const { controller, parseStart, parseEnd } = getParsePlugins(() => false);
-      const ctx = {
-        resolve: async (id: string) => ({ id: `/resolved/${id}` }),
-      } as any;
+  it('waits for every bundler input before it is loaded', async () => {
+    const { controller, parseStart, parseEnd } = getParsePlugins(() => false);
+    const ctx = {
+      resolve: async (id: string) => ({ id: `/resolved/${id}` }),
+    } as any;
 
-      const input = {
-        first: 'src/first.ts',
-        second: 'src/second.ts',
-      };
-      callHook(parseStart.configResolved, ctx, {
-        build: {
-          rollupOptions: inputOption === 'rollupOptions' ? { input } : {},
-          ...(inputOption === 'rolldownOptions' ? { rolldownOptions: { input } } : {}),
-        },
-      } as never);
-      await callHook(parseStart.buildStart, ctx, undefined as never);
+    await callHook(parseStart.buildStart, ctx, {
+      input: { first: 'src/first.ts', second: 'src/second.ts' },
+    } as never);
 
-      callHook(parseStart.load, ctx, '/resolved/src/first.ts');
-      callHook(parseEnd.moduleParsed, ctx, { id: '/resolved/src/first.ts' } as never);
-      expect(await resolvesQuickly(controller.parsePromise)).toBe(false);
+    callHook(parseStart.load, ctx, '/resolved/src/first.ts');
+    callHook(parseEnd.moduleParsed, ctx, { id: '/resolved/src/first.ts' } as never);
+    expect(await resolvesQuickly(controller.parsePromise)).toBe(false);
 
-      callHook(parseStart.load, ctx, '/resolved/src/second.ts');
-      callHook(parseEnd.moduleParsed, ctx, { id: '/resolved/src/second.ts' } as never);
-      expect(await controller.parsePromise).toEqual({
-        complete: true,
-        reason: 'graph-complete',
-      });
-    }
-  );
+    callHook(parseStart.load, ctx, '/resolved/src/second.ts');
+    callHook(parseEnd.moduleParsed, ctx, { id: '/resolved/src/second.ts' } as never);
+    expect(await controller.parsePromise).toEqual({
+      complete: true,
+      reason: 'graph-complete',
+    });
+  });
 
   it('resets parse state between consecutive builds', async () => {
     const { controller, parseStart, parseEnd } = getParsePlugins(() => false);
@@ -725,5 +715,52 @@ describe('pluginModuleParseEnd', () => {
 
     expect(childTransformed).toBe(true);
     expect(resolvedBeforeChild).toBe(false);
+  });
+
+  it('waits for the default index.html entry when an exposed module finishes first', async () => {
+    const root = path.resolve(__dirname, '../../../integration/fixtures/shared-remote');
+    const controller = createModuleParseController();
+    let entryParsed = false;
+    let resolvedBeforeEntry = false;
+
+    await viteBuild({
+      root,
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [
+        {
+          name: 'parse-barrier-late-html',
+          enforce: 'pre',
+          buildStart() {
+            this.emitFile({ type: 'chunk', id: path.join(root, 'exposed-module.js') });
+          },
+          async load(id) {
+            // Longer than the tracker's settle delay.
+            if (id.endsWith('index.html')) await new Promise((resolve) => setTimeout(resolve, 50));
+          },
+          moduleParsed(module) {
+            if (module.id.endsWith('/entry.js')) entryParsed = true;
+          },
+        },
+        ...pluginModuleParseEnd(
+          () => false,
+          { moduleParseTimeout: 0, exposedModuleImports: ['./exposed-module.js'] },
+          controller
+        ),
+        {
+          name: 'parse-barrier-observer',
+          buildStart() {
+            void controller.parsePromise.then(() => {
+              resolvedBeforeEntry = !entryParsed;
+            });
+          },
+        },
+      ],
+      build: { write: false, minify: false },
+    });
+    await Promise.resolve();
+
+    expect(entryParsed).toBe(true);
+    expect(resolvedBeforeEntry).toBe(false);
   });
 });

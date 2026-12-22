@@ -1517,8 +1517,6 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
 
   const remoteEntryId = getRemoteEntryId(options);
   const virtualExposesId = getVirtualExposesId(options);
-  const pendingSharesNeedGraph =
-    options.shareStrategy === 'loaded-first' && isRemoteContainer(options) && hasRemotes(options);
 
   const moduleParseController = createModuleParseController();
   const moduleParsePlugins = pluginModuleParseEnd(
@@ -2051,14 +2049,10 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
             );
           }
           if (id.includes(PENDING_SHARES_TAG) && isOwnedPendingSharesId(id, options)) {
-            const loadPendingShares = () => {
+            return moduleParseController.parsePromise.then(() => {
               refreshPendingShares(options);
               return VirtualModule.findById(id)?.code;
-            };
-
-            return pendingSharesNeedGraph
-              ? moduleParseController.parsePromise.then(loadPendingShares)
-              : loadPendingShares();
+            });
           }
           const virtualModule = VirtualModule.findById(id);
           if (!virtualModule) return;
