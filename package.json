@@ -15,7 +15,6 @@
       "types": "./lib/utils/ssrEntryLoader.d.ts",
       "default": "./lib/utils/ssrEntryLoader.js"
     },
-    "./nativeEntryScanProcess": "./lib/utils/nativeEntryScanProcess.js",
     "./injectExternalRuntimeCorePlugin": {
       "types": "./lib/utils/injectExternalRuntimeCorePlugin.d.ts",
       "default": "./lib/utils/injectExternalRuntimeCorePlugin.js"

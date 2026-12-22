@@ -1,22 +1,37 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { version } from 'vite';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { runEntryScan } from '../src/utils/nativeEntryScan';
+import { type PluginOption, resolveConfig, version } from 'vite';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 describe.runIf(Number(version.split('.')[0]) >= 8)('native entry scan process', () => {
   let root: string;
 
-  const scan = (aliases: Parameters<typeof runEntryScan>[0]['aliases']) =>
-    runEntryScan({
-      root,
-      entryFiles: [],
-      exposes: [],
-      aliases,
-      remotes: ['remote'],
-      shared: { react: {} },
-    });
+  const startWithBuiltPlugin = async () => {
+    const { federation } = (await import(path.resolve('lib/index.js'))) as {
+      federation(options: object): PluginOption;
+    };
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    await resolveConfig(
+      {
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        plugins: [
+          federation({
+            name: 'host',
+            dts: false,
+            shared: { react: {} },
+            experiments: { rolldownNativeScan: true },
+          }),
+        ],
+      },
+      'serve'
+    );
+
+    return warn.mock.calls.flat().filter((message) => /rolldownNativeScan/.test(String(message)));
+  };
 
   beforeEach(() => {
     root = mkdtempSync(path.join(tmpdir(), 'mf-native-scan-process-'));
@@ -25,29 +40,23 @@ describe.runIf(Number(version.split('.')[0]) >= 8)('native entry scan process', 
       path.join(root, 'index.html'),
       '<script type="module" src="/src/main.ts"></script>'
     );
-    writeFileSync(path.join(root, 'src/main.ts'), `import 'react'; import '~/app';`);
-    writeFileSync(path.join(root, 'src/app.ts'), `import 'remote/App';`);
+    writeFileSync(path.join(root, 'src/main.ts'), `import 'react';`);
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     rmSync(root, { recursive: true, force: true });
   });
 
-  it('returns the federated imports from the child process', async () => {
-    const aliases = [{ find: /^~\//, replacement: './src/' }];
-
-    expect(await scan(aliases)).toEqual({
-      hasJsxSource: false,
-      imports: [
-        { source: 'react', isPreloaded: true },
-        { source: 'remote/App', isPreloaded: true },
-      ],
-    });
+  it('scans in the process shipped with the package', async () => {
+    expect(await startWithBuiltPlugin()).toEqual([]);
   });
 
-  it('rejects when the scan fails', async () => {
+  it('falls back to the JavaScript scan when the process fails', async () => {
     rmSync(root, { recursive: true, force: true });
 
-    await expect(scan([])).rejects.toThrow('exited with code 1');
+    expect(await startWithBuiltPlugin()).toEqual([
+      expect.stringContaining('the scan process exited with code 1'),
+    ]);
   });
 });

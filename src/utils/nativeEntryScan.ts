@@ -168,7 +168,7 @@ export async function scanEntryImports(options: EntryScanOptions): Promise<Entry
  */
 export function runEntryScan(options: EntryScanOptions): Promise<EntryScan> {
   return new Promise((resolve, reject) => {
-    const child = fork(resolveImportPath('@module-federation/vite/nativeEntryScanProcess'), {
+    const child = fork(new URL('./utils/nativeEntryScanProcess.js', import.meta.url), {
       execArgv: [],
       serialization: 'advanced',
       stdio: ['ignore', 'inherit', 'inherit', 'ipc'],
