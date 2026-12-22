@@ -37,6 +37,7 @@ import {
   isRemoteOnlyContainer,
 } from '../utils/normalizeModuleFederationOptions';
 import { hasPackageDependency } from '../utils/packageUtils';
+import { escapeRegExp } from '../utils/regexEscape';
 import {
   decodeViteId,
   toViteEncodedId,
@@ -1522,8 +1523,11 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         };
         setTimeout(retry, 0);
       },
-      load(id) {
-        return virtualEntryCode.get(id);
+      load: {
+        filter: { id: new RegExp(escapeRegExp(ENTRY_BOOTSTRAP_PARAM)) },
+        handler(id) {
+          return virtualEntryCode.get(id);
+        },
       },
       transform(code, id, transformOptions) {
         if (skipSvelteKitSsrBuild(this)) return;

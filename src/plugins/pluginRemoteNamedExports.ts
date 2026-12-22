@@ -39,6 +39,7 @@ import {
 } from '../virtualModules';
 
 const JS_EXTENSIONS_RE = /\.(?:[mc]?[jt]sx?|vue|svelte)(?:\?|$)/;
+const DYNAMIC_IMPORT_RE = /\bimport\s*\(/;
 
 // ── Normalized import descriptors ─────────────────────────────────
 
@@ -606,66 +607,72 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
     watchChange() {
       remoteDependencyCache = new Map();
     },
-    async transform(code: string, id: string) {
-      if (remoteNames.length === 0) return;
-      // Skip federation internal modules
-      if (id.includes(LOAD_REMOTE_TAG) || id.includes(LOAD_SHARE_TAG)) return;
-      // Only process JS-like files to avoid parsing CSS/JSON/etc.
-      if (!JS_EXTENSIONS_RE.test(id)) return;
-      const collectLocalDynamic =
-        waitsAtDynamicImports && !isNodeModulePath(id) && /\bimport\s*\(/.test(code);
-      // Quick bail-out: does the source mention any remote name?
-      if (!collectLocalDynamic && !remoteNames.some((name) => code.includes(name))) return;
-      const descriptors = findModuleImportDescriptors(code);
-      // Leave specifiers another plugin resolved elsewhere (e.g. a `pre` stub) untouched.
-      const resolvedElsewhere = new Set<string>();
-      for (const source of new Set(descriptors.map((d) => d.source))) {
-        if (source.includes(LOAD_REMOTE_TAG) || !isRemoteImport(source, id)) continue;
-        const resolved = await this.resolve(source, id);
-        if (resolved && !resolved.id.includes(LOAD_REMOTE_TAG)) resolvedElsewhere.add(source);
-      }
-      const matchesRemoteImport = (source: string) =>
-        !resolvedElsewhere.has(source) && isRemoteImport(source, id);
-      for (const { kind, source, typeOnly } of descriptors) {
-        if (kind === 'static' && !typeOnly && matchesRemoteImport(source)) {
-          markStaticRemote(source, options);
+    transform: {
+      filter: {
+        id: JS_EXTENSIONS_RE,
+        code: waitsAtDynamicImports ? [...remoteNames, DYNAMIC_IMPORT_RE] : remoteNames,
+      },
+      async handler(code: string, id: string) {
+        if (remoteNames.length === 0) return;
+        // Skip federation internal modules
+        if (id.includes(LOAD_REMOTE_TAG) || id.includes(LOAD_SHARE_TAG)) return;
+        // Only process JS-like files to avoid parsing CSS/JSON/etc.
+        if (!JS_EXTENSIONS_RE.test(id)) return;
+        const collectLocalDynamic =
+          waitsAtDynamicImports && !isNodeModulePath(id) && DYNAMIC_IMPORT_RE.test(code);
+        // Quick bail-out: does the source mention any remote name?
+        if (!collectLocalDynamic && !remoteNames.some((name) => code.includes(name))) return;
+        const descriptors = findModuleImportDescriptors(code);
+        // Leave specifiers another plugin resolved elsewhere (e.g. a `pre` stub) untouched.
+        const resolvedElsewhere = new Set<string>();
+        for (const source of new Set(descriptors.map((d) => d.source))) {
+          if (source.includes(LOAD_REMOTE_TAG) || !isRemoteImport(source, id)) continue;
+          const resolved = await this.resolve(source, id);
+          if (resolved && !resolved.id.includes(LOAD_REMOTE_TAG)) resolvedElsewhere.add(source);
         }
-      }
+        const matchesRemoteImport = (source: string) =>
+          !resolvedElsewhere.has(source) && isRemoteImport(source, id);
+        for (const { kind, source, typeOnly } of descriptors) {
+          if (kind === 'static' && !typeOnly && matchesRemoteImport(source)) {
+            markStaticRemote(source, options);
+          }
+        }
 
-      let imports: ImportInfo[] | undefined;
+        let imports: ImportInfo[] | undefined;
 
-      try {
-        const ast = this.parse(code);
-        imports = await collectFromAST(ast, code, matchesRemoteImport, collectLocalDynamic);
-      } catch {
-        if ((id.includes('.vue') || id.includes('.svelte')) && /^\s*</.test(code)) return;
-        // this.parse() delegates to acorn which does not support TypeScript
-        // syntax (import type, interfaces, generics, etc.). Fall back to a
-        // targeted scanner so TS/TSX consumer files are still transformed.
-        imports = collectFromRegex(code, matchesRemoteImport, collectLocalDynamic);
-      }
-
-      if (!imports) return;
-      for (const localImport of imports) {
-        if (localImport.kind !== 'local-dynamic') continue;
-        let resolved: { id?: string } | null | undefined;
         try {
-          resolved = await this.resolve(localImport.source, id);
+          const ast = this.parse(code);
+          imports = await collectFromAST(ast, code, matchesRemoteImport, collectLocalDynamic);
         } catch {
-          continue;
+          if ((id.includes('.vue') || id.includes('.svelte')) && /^\s*</.test(code)) return;
+          // this.parse() delegates to acorn which does not support TypeScript
+          // syntax (import type, interfaces, generics, etc.). Fall back to a
+          // targeted scanner so TS/TSX consumer files are still transformed.
+          imports = collectFromRegex(code, matchesRemoteImport, collectLocalDynamic);
         }
-        if (!resolved?.id) continue;
-        localImport.remotes = await collectRemoteDependencies(
-          this,
-          resolved.id,
-          (source) => isRemoteSpecifier(source, remoteNames),
-          { followDynamicImports: false, cache: remoteDependencyCache }
-        );
-      }
-      for (const remoteImport of imports) {
-        if (remoteImport.kind === 'dynamic') markDynamicRemote(remoteImport.source, options);
-      }
-      return applyRewrites(code, imports, id);
+
+        if (!imports) return;
+        for (const localImport of imports) {
+          if (localImport.kind !== 'local-dynamic') continue;
+          let resolved: { id?: string } | null | undefined;
+          try {
+            resolved = await this.resolve(localImport.source, id);
+          } catch {
+            continue;
+          }
+          if (!resolved?.id) continue;
+          localImport.remotes = await collectRemoteDependencies(
+            this,
+            resolved.id,
+            (source) => isRemoteSpecifier(source, remoteNames),
+            { followDynamicImports: false, cache: remoteDependencyCache }
+          );
+        }
+        for (const remoteImport of imports) {
+          if (remoteImport.kind === 'dynamic') markDynamicRemote(remoteImport.source, options);
+        }
+        return applyRewrites(code, imports, id);
+      },
     },
   };
 }

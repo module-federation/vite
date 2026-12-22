@@ -14,6 +14,7 @@ vi.mock('../../utils/packageUtils', () => ({
   getInstalledPackageEntry: getInstalledPackageEntryMock,
 }));
 
+import { getHookHandler } from '../../utils/__tests__/viteHookHelpers';
 import { pluginRemoteNamedExports } from '../pluginRemoteNamedExports';
 import { getStaticRemotes } from '../../virtualModules/virtualRemotes';
 
@@ -37,10 +38,13 @@ function createContext(parseError = false) {
   };
 }
 
+const callTransform = (plugin: any, context: object, code: string, id: string): Promise<any> =>
+  getHookHandler<object, string[], Promise<any>>(plugin.transform)!.call(context, code, id);
+
 async function transform(code: string, id = '/src/app.js', parseError = false, options = OPTIONS) {
   const plugin = pluginRemoteNamedExports(options);
   const ctx = createContext(parseError);
-  const result = await (plugin as any).transform.call(ctx, code, id);
+  const result = await callTransform(plugin, ctx, code, id);
   return result?.code as string | undefined;
 }
 
@@ -57,7 +61,8 @@ describe('pluginRemoteNamedExports', () => {
     it('runs in non-rolldown dev', async () => {
       getIsRolldownMock.mockReturnValue(false);
       const plugin = pluginRemoteNamedExports(OPTIONS);
-      const result = await (plugin as any).transform.call(
+      const result = await callTransform(
+        plugin,
         createContext(),
         'import { foo } from "remoteApp/utils";',
         '/src/app.js'
@@ -68,7 +73,8 @@ describe('pluginRemoteNamedExports', () => {
     it('skips specifiers another plugin resolved to a non-remote module', async () => {
       const plugin = pluginRemoteNamedExports(OPTIONS);
       const ctx = { ...createContext(), resolve: async () => ({ id: '/src/stubs/utils.ts' }) };
-      const result = await (plugin as any).transform.call(
+      const result = await callTransform(
+        plugin,
         ctx,
         'import { foo } from "remoteApp/utils";',
         '/src/app.js'
@@ -328,7 +334,7 @@ describe('pluginRemoteNamedExports', () => {
             : null;
         },
       };
-      const result = await (plugin as any).transform.call(ctx, code, path.join(dir, 'entry.js'));
+      const result = await callTransform(plugin, ctx, code, path.join(dir, 'entry.js'));
       return result?.code as string | undefined;
     }
 
@@ -643,7 +649,8 @@ describe('pluginRemoteNamedExports', () => {
     it('returns sourcemap when code is transformed', async () => {
       const plugin = pluginRemoteNamedExports(OPTIONS);
       const ctx = createContext();
-      const result = await (plugin as any).transform.call(
+      const result = await callTransform(
+        plugin,
         ctx,
         'import { foo } from "remoteApp/utils";',
         '/src/app.js'
