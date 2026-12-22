@@ -111,7 +111,6 @@ import { findModuleImportDescriptors, getScannableModuleSource } from './utils/h
 import VirtualModule, { createViteEncodedIdPrefixRegExp } from './utils/VirtualModule';
 import {
   getHostAutoInitPath,
-  getPendingSharesPath,
   isOwnedPendingSharesId,
   PENDING_SHARES_TAG,
   refreshPendingShares,
@@ -1448,12 +1447,15 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
 
   const remoteEntryId = getRemoteEntryId(options);
   const virtualExposesId = getVirtualExposesId(options);
+  const pendingSharesNeedGraph =
+    options.shareStrategy === 'loaded-first' && isRemoteContainer(options) && hasRemotes(options);
+
   const moduleParseController = createModuleParseController();
   const moduleParsePlugins = pluginModuleParseEnd(
     (id: string) => {
       return (
         id.includes(getHostAutoInitPath(options)) ||
-        id.includes(getPendingSharesPath(options)) ||
+        id.includes(PENDING_SHARES_TAG) ||
         id.includes(REMOTE_ENTRY_ID) ||
         id.includes(virtualExposesId) ||
         id.includes(LOCAL_SHARED_IMPORT_MAP_ID) ||
@@ -1967,7 +1969,14 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
           );
         }
         if (id.includes(PENDING_SHARES_TAG) && isOwnedPendingSharesId(id, options)) {
-          refreshPendingShares(options);
+          const loadPendingShares = () => {
+            refreshPendingShares(options);
+            return VirtualModule.findById(id)?.code;
+          };
+
+          return pendingSharesNeedGraph
+            ? moduleParseController.parsePromise.then(loadPendingShares)
+            : loadPendingShares();
         }
         const virtualModule = VirtualModule.findById(id);
         if (!virtualModule) return;

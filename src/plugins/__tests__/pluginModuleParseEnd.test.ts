@@ -260,6 +260,7 @@ describe('pluginModuleParseEnd', () => {
   });
 
   it('probes externals as internal resolves so share hooks ignore them', async () => {
+    vi.useFakeTimers();
     const { controller, parseStart, parseEnd } = getParsePlugins(() => false);
     const resolve = vi.fn(async () => ({ id: '/src/child.ts', external: false }));
     const ctx = { getModuleInfo: () => null, resolve } as any;
@@ -271,6 +272,8 @@ describe('pluginModuleParseEnd', () => {
       importedIds: ['/src/child.ts'],
       dynamicallyImportedIds: [],
     } as never);
+    vi.runOnlyPendingTimers();
+    vi.useRealTimers();
 
     expect(resolve).toHaveBeenCalledWith('/src/child.ts', '/src/main.ts', {
       custom: { __mfSharedEntryLookupImporter: '/src/main.ts' },
@@ -280,6 +283,28 @@ describe('pluginModuleParseEnd', () => {
     await Promise.resolve();
     expect(isSharedEntryLookup('/src/child.ts', '/src/main.ts')).toBe(false);
     expect(controller.externalSet.has('/src/child.ts')).toBe(false);
+  });
+
+  it('does not probe imports that parse before the settle delay', async () => {
+    const { controller, parseStart, parseEnd } = getParsePlugins(() => false);
+    const resolve = vi.fn(async () => ({ id: '/src/child.ts', external: false }));
+    const ctx = { getModuleInfo: () => null, resolve } as any;
+
+    callHook(parseStart.buildStart, ctx, undefined as never);
+    for (const [id, importedIds] of [
+      ['/src/main.ts', ['/src/child.ts']],
+      ['/src/child.ts', []],
+    ] as const) {
+      callHook(parseStart.load, ctx, id);
+      callHook(parseEnd.moduleParsed, ctx, {
+        id,
+        importedIds,
+        dynamicallyImportedIds: [],
+      } as never);
+    }
+
+    expect(await controller.parsePromise).toEqual({ complete: true, reason: 'graph-complete' });
+    expect(resolve).not.toHaveBeenCalled();
   });
 
   it('does not wait for external dependencies discovered during parsing', async () => {
