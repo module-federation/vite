@@ -59,6 +59,13 @@ vi.mock('../utils/packageUtils', async () => {
   };
 });
 
+vi.mock('../utils/nativeEntryScan', async () => {
+  const actual = await vi.importActual<typeof import('../utils/nativeEntryScan')>(
+    '../utils/nativeEntryScan'
+  );
+  return { ...actual, runEntryScan: actual.scanEntryImports };
+});
+
 vi.mock('../utils/logger', async () => {
   const actual = await vi.importActual<typeof import('../utils/logger')>('../utils/logger');
   return {
@@ -2440,6 +2447,60 @@ describe('vite:module-federation-early-init', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it.each([
+    { viteVersion: '8.0.0', command: 'serve', warns: false },
+    { viteVersion: '8.0.0', command: 'build', warns: false },
+    { viteVersion: '7.0.0', command: 'serve', warns: true },
+    { viteVersion: '7.0.0', command: 'build', warns: true },
+  ] as const)(
+    'finds the same remotes with rolldownNativeScan on Vite $viteVersion ($command)',
+    async ({ viteVersion, command, warns }) => {
+      const root = mkdtempSync(path.join(tmpdir(), 'mf-native-entry-scan-'));
+      mkdirSync(path.join(root, 'src'));
+      writeFileSync(
+        path.join(root, 'index.html'),
+        '<script type="module" src="/src/main.ts"></script>'
+      );
+      writeFileSync(path.join(root, 'src/main.ts'), 'import "remote/static"; import("./lazy");');
+      writeFileSync(path.join(root, 'src/lazy.ts'), 'import "remote/lazy";');
+      mfWarn.mockClear();
+
+      try {
+        const plugins = federation({
+          name: 'native-entry-scan',
+          remotes: { remote: { name: 'remote', type: 'module', entry: '/remoteEntry.js' } },
+          experiments: { rolldownNativeScan: true },
+        }) as Plugin[];
+        const scan = plugins.find((p) => p.name === 'vite:module-federation-native-entry-scan')!;
+        const early = plugins.find((p) => p.name === 'vite:module-federation-early-init')!;
+        const owner = plugins.find((p) => p.name === 'module-federation-vite') as Plugin & {
+          _options: NormalizedModuleFederationOptions;
+        };
+        const context = { meta: { viteVersion } } as unknown as ConfigPluginContext;
+        const env = { command, mode: 'test' };
+
+        await callHook(scan.config, context, { root }, env);
+        await callHook(early.config, context, { root }, env);
+        if (command === 'build') await (early.buildStart as () => Promise<void>).call({});
+
+        expect(getStaticRemotes(owner._options)).toEqual(new Set(['remote/static']));
+        expect(mfWarn.mock.calls).toEqual(
+          warns ? [[expect.stringContaining('rolldownNativeScan requires Vite 8')]] : []
+        );
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it('does not scan natively unless rolldownNativeScan is set', () => {
+    const plugins = federation({ name: 'host', shared: ['react'] }) as Plugin[];
+
+    expect(plugins.map((plugin) => plugin.name)).not.toContain(
+      'vite:module-federation-native-entry-scan'
+    );
   });
 
   it('adds federation generated files to dev server watch ignores in serve', () => {

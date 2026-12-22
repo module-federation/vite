@@ -108,6 +108,7 @@ import {
   removeTrailingSlash,
 } from './utils/pathNormalization';
 import { findModuleImportDescriptors, getScannableModuleSource } from './utils/htmlEntryUtils';
+import { type EntryScan, findRemoteName, runEntryScan } from './utils/nativeEntryScan';
 import VirtualModule, { createViteEncodedIdPrefixRegExp } from './utils/VirtualModule';
 import {
   getHostAutoInitPath,
@@ -842,6 +843,25 @@ function registerEntryImports(
   return hasJsxSource;
 }
 
+function registerScannedImports(
+  options: NormalizedModuleFederationOptions,
+  { imports, hasJsxSource }: EntryScan,
+  recordShared = true
+): boolean {
+  for (const { source, isPreloaded } of imports) {
+    const remoteKey = isPreloaded && findRemoteName(source, Object.keys(options.remotes));
+
+    if (remoteKey) {
+      addUsedRemote(remoteKey, source, options);
+      markStaticRemote(source, options);
+      markPreloadRemote(source, options);
+    } else if (recordShared && findSharedKey(source, options.shared)) {
+      materializeSharedRequest(options, source);
+    }
+  }
+  return hasJsxSource;
+}
+
 // A shared subpath (react-dom/client, react/jsx-runtime) is served by its root
 // package and requires it synchronously while evaluating, so the root must be
 // seeded with it. The optimizer discovers that edge while scanning, but skips
@@ -872,16 +892,84 @@ function materializeAutomaticJsxRuntime(
   return true;
 }
 
+function getConfiguredEntryFiles(config: UserConfig, root: string): string[] {
+  const buildInput = getBuildInput(config);
+  const configuredEntryFiles =
+    typeof buildInput === 'string'
+      ? [buildInput]
+      : Array.isArray(buildInput)
+        ? buildInput
+        : buildInput && typeof buildInput === 'object'
+          ? Object.values(buildInput)
+          : [];
+
+  return configuredEntryFiles
+    .map((entry) => String(entry))
+    .filter((entry) => !isReactRouterBuildClientRouteInput(entry))
+    .map((entry) => entry.split(/[?#]/)[0])
+    .map((entry) => (path.isAbsolute(entry) ? entry : path.resolve(root, entry)));
+}
+
+interface NativeEntryScan {
+  run?(): Promise<EntryScan | undefined>;
+  devResult?: EntryScan;
+}
+
+function createNativeEntryScanPlugin(
+  options: NormalizedModuleFederationOptions,
+  nativeEntryScan: NativeEntryScan
+): Plugin {
+  return {
+    name: 'vite:module-federation-native-entry-scan',
+    enforce: 'pre',
+    async config(config, { command }) {
+      // Vite 5-7 compatibility: only Vite 8 ships Rolldown. Without `run`, the JavaScript scan is used.
+      if (!getIsRolldown(this)) {
+        mfWarn(
+          'experiments.rolldownNativeScan requires Vite 8. Using the JavaScript scan instead.'
+        );
+        return;
+      }
+
+      const root = config.root || process.cwd();
+      const { alias = [] } = config.resolve ?? {};
+      const aliases = Array.isArray(alias)
+        ? alias.map(({ find, replacement }) => ({ find, replacement }))
+        : Object.entries(alias).map(([find, replacement]) => ({ find, replacement }));
+
+      nativeEntryScan.run = () =>
+        runEntryScan({
+          root,
+          entryFiles: getConfiguredEntryFiles(config, root),
+          exposes: Object.values(options.exposes).map((expose) => expose.import),
+          aliases,
+          remotes: Object.keys(options.remotes),
+          shared: options.shared,
+        }).catch((error) => {
+          mfWarn(
+            `experiments.rolldownNativeScan failed. Using the JavaScript scan instead: ${error}`
+          );
+          return undefined;
+        });
+
+      if (command === 'serve') nativeEntryScan.devResult = await nativeEntryScan.run();
+    },
+  };
+}
+
 /**
  * Plugin that runs FIRST to register generated virtual modules in the config hook.
  * This prevents 504 "Outdated Optimize Dep" errors by ensuring ids are known
  * before Vite's optimization phase.
  */
-function createEarlyVirtualModulesPlugin(options: NormalizedModuleFederationOptions): Plugin {
+function createEarlyVirtualModulesPlugin(
+  options: NormalizedModuleFederationOptions,
+  nativeEntryScan: NativeEntryScan
+): Plugin {
   const { shared, remotes } = options;
   const isLitShare = (pkg: string) => pkg === 'lit' || pkg.startsWith('lit/');
   let hasClientJsxSource = false;
-  let scanBuildEntryImports: (() => void) | undefined;
+  let scanBuildEntryImports: (() => boolean | Promise<boolean>) | undefined;
   return {
     name: 'vite:module-federation-early-init',
     enforce: 'pre',
@@ -889,20 +977,7 @@ function createEarlyVirtualModulesPlugin(options: NormalizedModuleFederationOpti
       if (_command === 'serve') ignoreFederationGeneratedFiles(config, options);
 
       const root = config.root || process.cwd();
-      const buildInput = getBuildInput(config);
-      const configuredEntryFiles =
-        typeof buildInput === 'string'
-          ? [buildInput]
-          : Array.isArray(buildInput)
-            ? buildInput
-            : buildInput && typeof buildInput === 'object'
-              ? Object.values(buildInput)
-              : [];
-      const resolvedConfiguredEntryFiles = configuredEntryFiles
-        .map((entry) => String(entry))
-        .filter((entry) => !isReactRouterBuildClientRouteInput(entry))
-        .map((entry) => entry.split(/[?#]/)[0])
-        .map((entry) => (path.isAbsolute(entry) ? entry : path.resolve(root, entry)));
+      const resolvedConfiguredEntryFiles = getConfiguredEntryFiles(config, root);
       resetConcreteSharedImportSourceCache();
       setPackageDetectionCwd(root);
       setWorkspaceEntryConditions(
@@ -950,23 +1025,27 @@ function createEarlyVirtualModulesPlugin(options: NormalizedModuleFederationOpti
         // for only the remotes imported synchronously by that graph.
         // Build waits for buildStart: generated sources (e.g. TanStack Router's
         // routeTree.gen.ts, written in configResolved) may not exist yet.
+
+        // Vite 5-7 compatibility: the native scan needs Vite 8. Once it is the only scan, remove
+        // this conditional together with `registerEntryImports`.
+        const registerEntries = (scan: EntryScan | undefined, recordShared: boolean) =>
+          scan
+            ? registerScannedImports(options, scan, recordShared)
+            : registerEntryImports(
+                options,
+                root,
+                recordShared,
+                resolvedConfiguredEntryFiles,
+                config.resolve?.alias
+              );
+
         if (_command === 'serve') {
-          hasClientJsxSource = registerEntryImports(
-            options,
-            root,
-            true,
-            resolvedConfiguredEntryFiles,
-            config.resolve?.alias
-          );
+          hasClientJsxSource = registerEntries(nativeEntryScan.devResult, true);
         } else if (hasRemotes(options)) {
           scanBuildEntryImports = () =>
-            registerEntryImports(
-              options,
-              root,
-              false,
-              resolvedConfiguredEntryFiles,
-              config.resolve?.alias
-            );
+            nativeEntryScan.run
+              ? nativeEntryScan.run().then((scan) => registerEntries(scan, false))
+              : registerEntries(undefined, false);
         }
       }
 
@@ -1244,8 +1323,8 @@ export default __mfShared.default ?? __mfShared;`,
       }
     },
 
-    buildStart() {
-      scanBuildEntryImports?.();
+    async buildStart() {
+      await scanBuildEntryImports?.();
     },
 
     configResolved(config) {
@@ -1860,6 +1939,8 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
     }
   }
 
+  const nativeEntryScan: NativeEntryScan = {};
+
   const materializeLoadShare = (id: string) =>
     materializeCachedLoadShareModule({
       id,
@@ -2012,8 +2093,11 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       },
     },
     ...(options.experiments.externalRuntime ? [pluginExternalRuntimeCore()] : []),
+    ...(options.experiments.rolldownNativeScan && (hasShared(options) || hasRemotes(options))
+      ? [createNativeEntryScanPlugin(options, nativeEntryScan)]
+      : []),
     // This plugin runs FIRST to register virtual modules before optimization
-    createEarlyVirtualModulesPlugin(options),
+    createEarlyVirtualModulesPlugin(options, nativeEntryScan),
     ...(isVinext
       ? [
           {

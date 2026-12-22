@@ -4,6 +4,7 @@ export default defineConfig({
   entry: [
     "src/index.ts",
     "src/utils/ssrEntryLoader.ts",
+    "src/utils/nativeEntryScanProcess.ts",
     "src/utils/injectExternalRuntimeCorePlugin.ts",
   ],
   format: ["esm"],
