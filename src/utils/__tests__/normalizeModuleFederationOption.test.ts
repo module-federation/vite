@@ -974,7 +974,7 @@ describe('normalizeModuleFederationOption', () => {
 
         // Real ranges — including leading spaces / compound OR — stay unchanged.
         // Do not use isRequiredVersion(); it only checks a prefix regex.
-        for (const range of ['^19.0.0', ' >= 8.0.0', '* || ^8.0.0']) {
+        for (const range of ['^19.0.0', ' >= 8.0.0', '* || ^8.0.0', '^19.2.0-rc.0+build.5']) {
           const shared = normalizeModuleFederationOptions({
             ...minimalOptions,
             shared: {
@@ -1071,7 +1071,16 @@ describe('normalizeModuleFederationOption', () => {
       });
 
       it('ignores non-semver dependency ranges from package.json', () => {
-        for (const range of ['latest', 'next', 'facebook/react', 'github:facebook/react']) {
+        for (const range of [
+          'latest',
+          'next',
+          'facebook/react',
+          'github:facebook/react',
+          '19.2.0+',
+          '19.2.0-',
+          '19.2.0-+build',
+          '+build',
+        ]) {
           writeFixture({ react: range });
           const shared = normalizeModuleFederationOptions({
             ...minimalOptions,
@@ -1082,7 +1091,16 @@ describe('normalizeModuleFederationOption', () => {
       });
 
       it('keeps semver dependency ranges from package.json', () => {
-        for (const range of ['~19.2.0', '>=19.0.0 <20', '19.x', '1.2.3 - 2.3.4', 'v19.2.7']) {
+        for (const range of [
+          '~19.2.0',
+          '>=19.0.0 <20',
+          '19.x',
+          '1.2.3 - 2.3.4',
+          'v19.2.7',
+          '^19.2.0-rc.0',
+          '^19.2.0+build.5',
+          '^19.2.0-rc.0+build.5',
+        ]) {
           writeFixture({ react: range });
           const shared = normalizeModuleFederationOptions({
             ...minimalOptions,
