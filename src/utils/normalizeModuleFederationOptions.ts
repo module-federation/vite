@@ -661,6 +661,7 @@ function normalizeExperiments(
     provideExternalRuntime: experiments?.provideExternalRuntime === true,
     ssrMode: experiments?.ssrMode === 'ISLAND' ? 'ISLAND' : undefined,
     hostProvidesAllShared: experiments?.hostProvidesAllShared === true,
+    rolldownNativeScan: experiments?.rolldownNativeScan === true,
   };
 }
 
@@ -882,6 +883,13 @@ export interface PluginExperimentsOptions {
    * @see https://github.com/module-federation/vite/issues/1381
    */
   hostProvidesAllShared?: boolean;
+  /**
+   * In dev, find the shared and remote imports of the app's entries and `exposes`
+   * with Rolldown's native scan instead of reading and parsing every source file
+   * in JavaScript. Requires Vite 8: older versions warn and use the JavaScript
+   * scan, which is also the fallback if the native scan fails.
+   */
+  rolldownNativeScan?: boolean;
 }
 
 export type SsrEntryLoaderStrategy = 'temp-file' | 'vm';
@@ -930,6 +938,7 @@ export interface NormalizedExperimentsOptions {
   provideExternalRuntime: boolean;
   ssrMode: 'ISLAND' | undefined;
   hostProvidesAllShared: boolean;
+  rolldownNativeScan: boolean;
 }
 
 export interface NormalizedModuleFederationOptions extends Omit<

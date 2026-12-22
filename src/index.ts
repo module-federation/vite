@@ -108,6 +108,14 @@ import {
   removeTrailingSlash,
 } from './utils/pathNormalization';
 import { findModuleImportDescriptors, getScannableModuleSource } from './utils/htmlEntryUtils';
+import {
+  ENTRY_SOURCE_EXTENSIONS,
+  findRemoteName,
+  getEntryAliases,
+  getHtmlModuleScripts,
+  resolveEntryAlias,
+} from './utils/entryScan';
+import { type EntryScan, runEntryScan } from './utils/nativeEntryScan';
 import VirtualModule, { createViteEncodedIdPrefixRegExp } from './utils/VirtualModule';
 import {
   getHostAutoInitPath,
@@ -740,11 +748,8 @@ function registerEntryImports(
   entryFiles: string[] = [],
   alias: AliasOptions = []
 ): boolean {
-  const sourceExtensions = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.vue', '.svelte'];
   const root = path.resolve(projectRoot);
-  const aliases = Array.isArray(alias)
-    ? alias
-    : Object.entries(alias).map(([find, replacement]) => ({ find, replacement }));
+  const aliases = getEntryAliases(alias);
   const pending: Array<{ file: string; preloadRemotes: boolean }> = [];
   const visited = new Map<string, boolean>();
   let hasJsxSource = false;
@@ -755,29 +760,25 @@ function registerEntryImports(
   ) => {
     const cleanRequest = request.replace(/[?#].*$/, '');
     // Entry modules reached through `resolve.alias` (`@/app`) belong to the startup graph too (#1599).
-    const matched = aliases.find(({ find }) =>
-      typeof find === 'string'
-        ? cleanRequest === find || cleanRequest.startsWith(`${find}/`)
-        : find.test(cleanRequest)
-    );
+    const aliased = resolveEntryAlias(cleanRequest, aliases, root);
     if (
-      !matched &&
+      !aliased &&
       !cleanRequest.startsWith('.') &&
       !cleanRequest.startsWith('/') &&
       !path.isAbsolute(cleanRequest)
     )
       return;
-    const base = matched
-      ? path.resolve(root, cleanRequest.replace(matched.find, matched.replacement))
-      : cleanRequest.startsWith('/')
+    const base =
+      aliased ??
+      (cleanRequest.startsWith('/')
         ? path.resolve(root, `.${cleanRequest}`)
-        : path.resolve(path.dirname(importer), cleanRequest);
+        : path.resolve(path.dirname(importer), cleanRequest));
     const relative = path.relative(root, base);
     if (relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return;
     const candidates = [
       base,
-      ...sourceExtensions.map((extension) => `${base}${extension}`),
-      ...sourceExtensions.map((extension) => path.join(base, `index${extension}`)),
+      ...ENTRY_SOURCE_EXTENSIONS.map((extension) => `${base}${extension}`),
+      ...ENTRY_SOURCE_EXTENSIONS.map((extension) => path.join(base, `index${extension}`)),
     ];
     const file = candidates.find(isFile);
     if (file && (!visited.has(file) || (preloadRemotes && !visited.get(file)))) {
@@ -792,14 +793,7 @@ function registerEntryImports(
       ? [path.join(root, 'index.html')]
       : [];
   for (const htmlEntry of htmlEntryPaths) {
-    if (existsSync(htmlEntry)) {
-      const html = readFileSync(htmlEntry, 'utf8');
-      for (const match of html.matchAll(
-        /<script\b(?=[^>]*\btype=["']module["'])(?=[^>]*\bsrc=(['"])([^'"]+)\1)[^>]*>/gi
-      )) {
-        enqueue(match[2], htmlEntry, true);
-      }
-    }
+    for (const src of getHtmlModuleScripts(htmlEntry)) enqueue(src, htmlEntry, true);
   }
   for (const entry of entryFiles.filter((file) => !file.endsWith('.html'))) {
     const relativeEntry = path.relative(root, entry);
@@ -823,20 +817,42 @@ function registerEntryImports(
       const isStatic = kind === 'static' && !typeOnly;
       const remoteKey =
         preloadRemotes && isStatic && request
-          ? Object.keys(options.remotes).find(
-              (name) => request === name || request.startsWith(`${name}/`)
-            )
+          ? findRemoteName(request, Object.keys(options.remotes))
           : undefined;
       const sharedKey = !typeOnly && request && findSharedKey(request, options.shared);
       if (remoteKey) {
-        addUsedRemote(remoteKey, request, options);
-        markStaticRemote(request, options);
-        markPreloadRemote(request, options);
+        registerPreloadedRemote(remoteKey, request, options);
       } else if (sharedKey && recordShared) {
         materializeSharedRequest(options, request);
       } else if (request && !typeOnly && (recordShared || (preloadRemotes && isStatic))) {
         enqueue(request, file, preloadRemotes && isStatic);
       }
+    }
+  }
+  return hasJsxSource;
+}
+
+function registerPreloadedRemote(
+  remoteKey: string,
+  source: string,
+  options: NormalizedModuleFederationOptions
+) {
+  addUsedRemote(remoteKey, source, options);
+  markStaticRemote(source, options);
+  markPreloadRemote(source, options);
+}
+
+function registerScannedImports(
+  options: NormalizedModuleFederationOptions,
+  { imports, hasJsxSource }: EntryScan
+): boolean {
+  for (const { source, isPreloaded } of imports) {
+    const remoteKey = isPreloaded && findRemoteName(source, Object.keys(options.remotes));
+
+    if (remoteKey) {
+      registerPreloadedRemote(remoteKey, source, options);
+    } else if (findSharedKey(source, options.shared)) {
+      materializeSharedRequest(options, source);
     }
   }
   return hasJsxSource;
@@ -872,12 +888,74 @@ function materializeAutomaticJsxRuntime(
   return true;
 }
 
+function getConfiguredEntryFiles(config: UserConfig, root: string): string[] {
+  const buildInput = getBuildInput(config);
+  const configuredEntryFiles =
+    typeof buildInput === 'string'
+      ? [buildInput]
+      : Array.isArray(buildInput)
+        ? buildInput
+        : buildInput && typeof buildInput === 'object'
+          ? Object.values(buildInput)
+          : [];
+
+  return configuredEntryFiles
+    .map((entry) => String(entry))
+    .filter((entry) => !isReactRouterBuildClientRouteInput(entry))
+    .map((entry) => entry.split(/[?#]/)[0])
+    .map((entry) => (path.isAbsolute(entry) ? entry : path.resolve(root, entry)));
+}
+
+interface NativeEntryScan {
+  result?: EntryScan;
+}
+
+function createNativeEntryScanPlugin(
+  options: NormalizedModuleFederationOptions,
+  nativeEntryScan: NativeEntryScan
+): Plugin {
+  return {
+    name: 'vite:module-federation-native-entry-scan',
+    apply: 'serve',
+    enforce: 'pre',
+    async config(config) {
+      // Vite 5-7 compatibility: only Vite 8 ships Rolldown. Without a result, the JavaScript scan is used.
+      if (!getIsRolldown(this)) {
+        mfWarn(
+          'experiments.rolldownNativeScan requires Vite 8. Using the JavaScript scan instead.'
+        );
+        return;
+      }
+
+      const root = config.root || process.cwd();
+
+      try {
+        nativeEntryScan.result = await runEntryScan({
+          root,
+          entryFiles: getConfiguredEntryFiles(config, root),
+          exposes: Object.values(options.exposes).map((expose) => expose.import),
+          aliases: getEntryAliases(config.resolve?.alias),
+          remotes: Object.keys(options.remotes),
+          shared: options.shared,
+        });
+      } catch (error) {
+        mfWarn(
+          `experiments.rolldownNativeScan failed. Using the JavaScript scan instead: ${error}`
+        );
+      }
+    },
+  };
+}
+
 /**
  * Plugin that runs FIRST to register generated virtual modules in the config hook.
  * This prevents 504 "Outdated Optimize Dep" errors by ensuring ids are known
  * before Vite's optimization phase.
  */
-function createEarlyVirtualModulesPlugin(options: NormalizedModuleFederationOptions): Plugin {
+function createEarlyVirtualModulesPlugin(
+  options: NormalizedModuleFederationOptions,
+  nativeEntryScan: NativeEntryScan
+): Plugin {
   const { shared, remotes } = options;
   const isLitShare = (pkg: string) => pkg === 'lit' || pkg.startsWith('lit/');
   let hasClientJsxSource = false;
@@ -889,20 +967,7 @@ function createEarlyVirtualModulesPlugin(options: NormalizedModuleFederationOpti
       if (_command === 'serve') ignoreFederationGeneratedFiles(config, options);
 
       const root = config.root || process.cwd();
-      const buildInput = getBuildInput(config);
-      const configuredEntryFiles =
-        typeof buildInput === 'string'
-          ? [buildInput]
-          : Array.isArray(buildInput)
-            ? buildInput
-            : buildInput && typeof buildInput === 'object'
-              ? Object.values(buildInput)
-              : [];
-      const resolvedConfiguredEntryFiles = configuredEntryFiles
-        .map((entry) => String(entry))
-        .filter((entry) => !isReactRouterBuildClientRouteInput(entry))
-        .map((entry) => entry.split(/[?#]/)[0])
-        .map((entry) => (path.isAbsolute(entry) ? entry : path.resolve(root, entry)));
+      const resolvedConfiguredEntryFiles = getConfiguredEntryFiles(config, root);
       resetConcreteSharedImportSourceCache();
       setPackageDetectionCwd(root);
       setWorkspaceEntryConditions(
@@ -951,13 +1016,17 @@ function createEarlyVirtualModulesPlugin(options: NormalizedModuleFederationOpti
         // Build waits for buildStart: generated sources (e.g. TanStack Router's
         // routeTree.gen.ts, written in configResolved) may not exist yet.
         if (_command === 'serve') {
-          hasClientJsxSource = registerEntryImports(
-            options,
-            root,
-            true,
-            resolvedConfiguredEntryFiles,
-            config.resolve?.alias
-          );
+          // Vite 5-7 compatibility: the native scan needs Vite 8. Once it is the only dev scan,
+          // remove this conditional and its JavaScript branch.
+          hasClientJsxSource = nativeEntryScan.result
+            ? registerScannedImports(options, nativeEntryScan.result)
+            : registerEntryImports(
+                options,
+                root,
+                true,
+                resolvedConfiguredEntryFiles,
+                config.resolve?.alias
+              );
         } else if (hasRemotes(options)) {
           scanBuildEntryImports = () =>
             registerEntryImports(
@@ -1860,6 +1929,8 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
     }
   }
 
+  const nativeEntryScan: NativeEntryScan = {};
+
   const materializeLoadShare = (id: string) =>
     materializeCachedLoadShareModule({
       id,
@@ -2014,8 +2085,11 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       },
     },
     ...(options.experiments.externalRuntime ? [pluginExternalRuntimeCore()] : []),
+    ...(options.experiments.rolldownNativeScan && (hasShared(options) || hasRemotes(options))
+      ? [createNativeEntryScanPlugin(options, nativeEntryScan)]
+      : []),
     // This plugin runs FIRST to register virtual modules before optimization
-    createEarlyVirtualModulesPlugin(options),
+    createEarlyVirtualModulesPlugin(options, nativeEntryScan),
     ...(isVinext
       ? [
           {

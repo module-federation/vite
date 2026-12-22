@@ -69,6 +69,7 @@ describe('normalizeModuleFederationOption', () => {
         provideExternalRuntime: false,
         ssrMode: undefined,
         hostProvidesAllShared: false,
+        rolldownNativeScan: false,
       },
     });
   });
@@ -197,6 +198,7 @@ describe('normalizeModuleFederationOption', () => {
       externalRuntime: true,
       provideExternalRuntime: true,
       hostProvidesAllShared: false,
+      rolldownNativeScan: false,
     });
   });
 
@@ -205,6 +207,7 @@ describe('normalizeModuleFederationOption', () => {
       externalRuntime: false,
       provideExternalRuntime: false,
       hostProvidesAllShared: false,
+      rolldownNativeScan: false,
     });
   });
 
@@ -214,6 +217,15 @@ describe('normalizeModuleFederationOption', () => {
         ...minimalOptions,
         experiments: { hostProvidesAllShared: true },
       }).experiments.hostProvidesAllShared
+    ).toBe(true);
+  });
+
+  it('normalizes experiments.rolldownNativeScan as an explicit opt-in', () => {
+    expect(
+      normalizeModuleFederationOptions({
+        ...minimalOptions,
+        experiments: { rolldownNativeScan: true },
+      }).experiments.rolldownNativeScan
     ).toBe(true);
   });
 

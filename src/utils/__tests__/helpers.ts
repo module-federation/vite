@@ -27,6 +27,7 @@ export function getDefaultMockOptions(
       provideExternalRuntime: false,
       ssrMode: undefined,
       hostProvidesAllShared: false,
+      rolldownNativeScan: false,
     },
     ...overrides,
   };

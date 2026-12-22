@@ -579,6 +579,28 @@ A remote that imports an unshared subpath of a shared package (`rxjs/operators` 
 
 Not supported in this mode, since the Module Federation runtime is not loaded: version negotiation and fallbacks, share aliasing (`request` / `shareKey`), `import: false`, runtime plugins, SSR, tree-shaking artifacts, `loadRemote` / runtime-registered remotes, and interop with webpack / rspack containers. Options that only the runtime or `remoteEntry.js` pipeline reads (for example `filename`, `shareStrategy`, `runtimePlugins`, `eager`, `requiredVersion`) are ignored; one warning names them. `singleton` needs no setting: every shared key has exactly one instance. The import map is fixed when the host is built, so a remote must keep its expose entry names stable across deploys. The inline import map changes with every host build; a strict CSP needs a nonce or hash for it.
 
+## Native entry scan (`experiments.rolldownNativeScan`)
+
+At startup the plugin follows the imports of your app's entries and `exposes` to find the shared packages and remotes they use. By default it reads and parses those files in JavaScript. On Vite 8, this flag lets Rolldown do that work natively, which starts the dev server faster in large apps:
+
+```ts
+federation({
+  name: "host",
+  remotes: { remote: "https://cdn.example.com/remote/mf-manifest.json" },
+  shared: { react: {}, "react-dom": {} },
+  experiments: { rolldownNativeScan: true },
+});
+```
+
+The flag only applies to `vite dev`: in a build, starting the scan costs more time than it saves. It has no effect without `shared` or `remotes`, because there is nothing to scan for.
+
+- The scan runs in a short-lived process, so its memory is released before your app is served. Starting that process takes about 50 ms: small apps start slightly slower with the flag, large ones much faster.
+- **Vite 5–7** do not include Rolldown. The plugin warns and uses the JavaScript scan.
+- If the native scan fails, the plugin warns and uses the JavaScript scan.
+- As with the JavaScript scan, imports that only a Vite plugin can resolve are not followed.
+
+The flag is experimental because it uses Rolldown's experimental `scan` API.
+
 ## ⚠️ `codeSplitting` is managed by the plugin
 
 Do not set `build.rollupOptions.output.codeSplitting` or

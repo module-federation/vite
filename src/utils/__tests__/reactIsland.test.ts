@@ -58,6 +58,7 @@ describe('react island source classification', () => {
         provideExternalRuntime: false,
         ssrMode: 'ISLAND',
         hostProvidesAllShared: false,
+        rolldownNativeScan: false,
       },
     });
     expect([...getReactIslandExposes(options, root)]).toEqual(['./Button']);
