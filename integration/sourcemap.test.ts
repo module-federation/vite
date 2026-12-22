@@ -67,7 +67,7 @@ describe('source maps', () => {
     expectNamesToMapBack(
       readFileSync(file, 'utf8'),
       JSON.parse(readFileSync(`${file}.map`, 'utf8')),
-      /__mf_remote_dependency_pending/g
+      /__mf_remote_dependency_pending|providerInit/g
     );
   });
 });

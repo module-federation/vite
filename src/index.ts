@@ -23,6 +23,7 @@ import pluginManifest from './plugins/pluginMFManifest';
 import pluginModuleParseEnd, { createModuleParseController } from './plugins/pluginModuleParseEnd';
 import pluginProxyRemoteEntry from './plugins/pluginProxyRemoteEntry';
 import pluginProxyRemotes from './plugins/pluginProxyRemotes';
+import pluginSharePreloads from './plugins/pluginSharePreloads';
 import {
   excludeSharedSubDependencies,
   findSharedKey,
@@ -2115,6 +2116,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       virtualExposesId,
       getParsePromise: () => moduleParseController.parsePromise,
     }),
+    pluginSharePreloads(options),
     pluginProxyRemotes(options),
     pluginRemoteNamedExports(options),
     ...moduleParsePlugins,
