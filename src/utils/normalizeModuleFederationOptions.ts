@@ -267,7 +267,7 @@ function isProtocolRequiredVersion(requiredVersion: string): boolean {
 // a hyphen range. Dist-tags ("latest") and GitHub shorthands ("user/repo") are
 // valid package.json ranges but not semver ranges for runtime satisfy().
 const SEMVER_COMPARATOR_RE =
-  /^(?:[<>=~^]*v?(?:\d+|[xX*])(?:\.(?:\d+|[xX*]))*(?:[-+][\w.-]+)?|[<>=~^]+|[xX*]|-)$/;
+  /^(?:[<>=~^]*v?(?:\d+|[xX*])(?:\.(?:\d+|[xX*]))*(?:-[\w.-]+)?(?:\+[\w.-]+)?|[<>=~^]+|[xX*]|-)$/;
 
 function isSemverRange(range: string): boolean {
   return range.split('||').every((alternative) => {
