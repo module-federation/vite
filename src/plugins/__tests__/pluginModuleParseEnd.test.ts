@@ -461,6 +461,66 @@ describe('pluginModuleParseEnd', () => {
     expect(await resolvesQuickly(controller.parsePromise)).toBe(true);
   });
 
+  it('does not complete on an emitted chunk while the entries are still being resolved', async () => {
+    const exposeId = '/src/expose.ts';
+    const emittedId = '/emitted.js';
+    const { controller, parseStart, parseEnd } = getParsePlugins(() => false, ['./src/expose.ts']);
+    let finishResolve!: () => void;
+    const resolving = new Promise<void>((resolve) => (finishResolve = resolve));
+    const ctx = {
+      resolve: async () => {
+        await resolving;
+        return { id: exposeId };
+      },
+    } as any;
+    const parse = (id: string) => {
+      callHook(parseStart.load, ctx, id);
+      callHook(parseEnd.moduleParsed, ctx, {
+        id,
+        importedIds: [],
+        dynamicallyImportedIds: [],
+        importedIdResolutions: [],
+        dynamicallyImportedIdResolutions: [],
+      } as never);
+    };
+
+    const buildStart = callHook(parseStart.buildStart, ctx, undefined as never);
+    // Another plugin's emitted chunk loads and parses before the entries are seeded.
+    parse(emittedId);
+    expect(await resolvesQuickly(controller.parsePromise)).toBe(false);
+
+    finishResolve();
+    await buildStart;
+    expect(await resolvesQuickly(controller.parsePromise)).toBe(false);
+
+    parse(exposeId);
+    expect(await resolvesQuickly(controller.parsePromise)).toBe(true);
+  });
+
+  it('seeds a relative expose that only resolves from the project root', async () => {
+    const { controller, parseStart, parseEnd } = getParsePlugins(() => false, ['./src/expose.ts']);
+    const ctx = {
+      resolve: async (id: string) => (id === '/root/src/expose.ts' ? { id } : null),
+    } as any;
+
+    callHook(parseStart.configResolved, ctx, {
+      root: '/root',
+      build: { rollupOptions: {} },
+    } as never);
+    await callHook(parseStart.buildStart, ctx, undefined as never);
+    callHook(parseStart.load, ctx, '/emitted.js');
+    callHook(parseEnd.moduleParsed, ctx, {
+      id: '/emitted.js',
+      importedIds: [],
+      dynamicallyImportedIds: [],
+      importedIdResolutions: [],
+      dynamicallyImportedIdResolutions: [],
+    } as never);
+
+    expect(controller.parseStartSet.has('/root/src/expose.ts')).toBe(true);
+    expect(await resolvesQuickly(controller.parsePromise)).toBe(false);
+  });
+
   it('isolates parse completion across plugin instances', async () => {
     const {
       controller: firstController,

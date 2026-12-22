@@ -5,6 +5,7 @@
  * This plugin waits until all modules are built, then exposes them together.
  */
 import type { Plugin } from 'vite';
+import { resolveExposeImport } from '../utils/buildPaths';
 import { mfWarn } from '../utils/logger';
 import { resolveInternally } from '../utils/sharedSource';
 
@@ -26,6 +27,9 @@ export function createModuleParseController() {
     }),
     parseStartSet: new Set<string>(),
     parseEndSet: new Set<string>(),
+    // Rollup loads chunks other plugins emit while `buildStart` is still resolving
+    // the entries below; the barrier must not complete on those alone.
+    entriesSeeded: false,
     // One discard warning per build, however many shared consumers ask for the
     // analysis after the barrier gave up.
     discardWarned: false,
@@ -66,6 +70,7 @@ function resetParseState(controller: ModuleParseController) {
   clearSettleTimeout(controller);
   controller.parseStartSet = new Set();
   controller.parseEndSet = new Set();
+  controller.entriesSeeded = false;
   controller.externalSet = new Set();
   controller.resolutionProbed = new Set();
   controller.pendingProbes = new Map();
@@ -122,6 +127,7 @@ function scheduleParseCompletionCheck(controller: ModuleParseController) {
     // therefore a subset check: every tracked load must have parsed; additional
     // parsed modules do not keep the barrier open.
     const parseCompleted =
+      controller.entriesSeeded &&
       controller.parseStartSet.size > 0 &&
       Array.from(controller.parseStartSet).every((moduleId) =>
         controller.parseEndSet.has(moduleId)
@@ -182,12 +188,14 @@ export default function (
   const idleTimeout = options.moduleParseIdleTimeout ?? options.moduleParseTimeout;
   let configuredInputImports: string[] = [];
   let configuredExternal: ExternalOption | undefined;
+  let root: string | undefined;
   return [
     {
       enforce: 'pre',
       name: 'parseStart',
       apply: 'build',
       configResolved(config) {
+        root = config.root;
         const buildOptions = config.build as typeof config.build & {
           rolldownOptions?: { input?: unknown; external?: ExternalOption };
         };
@@ -212,12 +220,17 @@ export default function (
           ...configuredInputImports,
         ]);
         for (const importSource of entryImports) {
-          const resolved = await this.resolve(importSource);
+          // Relative exposes resolve from the project root, as in proxyRemoteEntry.
+          const resolved =
+            (await this.resolve(importSource)) ??
+            (await this.resolve(resolveExposeImport(importSource, root)));
           if (resolved && !resolved.external && !excludeFn(resolved.id)) {
             controller.parseStartSet.add(resolved.id);
             controller.reached.add(resolved.id);
           }
         }
+        controller.entriesSeeded = true;
+        scheduleParseCompletionCheck(controller);
       },
       load(id) {
         controller.lastLoadedModule = id;
