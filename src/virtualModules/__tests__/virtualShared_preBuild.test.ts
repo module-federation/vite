@@ -2752,7 +2752,7 @@ describe('writeLoadShareModule', () => {
   it('does not export a type argument it cannot tell from a declarator', () => {
     const names = scanSharedExports(
       '/repo/packages/generic-and-multi.ts',
-      'export const a = tag<A, B>`text`;'
+      'export const a = new Map<A, B> instanceof Map;'
     );
     // Either the exact names or unknown coverage, never the phantom `B`.
     expect(names ?? ['a']).toEqual(['a']);
