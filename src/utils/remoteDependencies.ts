@@ -9,6 +9,11 @@ interface ResolveContext {
   getModuleInfo: vite.Rollup.PluginContext['getModuleInfo'];
 }
 
+interface ImportSource {
+  source: string;
+  dynamic: boolean;
+}
+
 interface ModuleEdges {
   remotes: string[];
   staticImports: string[];
@@ -17,7 +22,7 @@ interface ModuleEdges {
 
 export type RemoteDependencyCache = Map<string, Promise<ModuleEdges>>;
 
-function collectImportSources(code: string): Array<{ source: string; dynamic: boolean }> {
+function collectImportSources(code: string): ImportSource[] {
   const sources = new Map<string, boolean>();
 
   for (const { source, kind, syntax, typeOnly } of findModuleImportDescriptors(code)) {
@@ -68,17 +73,14 @@ async function readModuleEdges(
   } catch {
     return { remotes: [], staticImports: [], dynamicImports: [] };
   }
-  let sources = collectImportSources(code);
-  // Only a remote import can change the result, so most modules skip the transform.
-  if (sources.some(({ source }) => isRemoteImport(source))) {
-    sources = collectImportSources(await withoutTypeOnlyImports(id, code));
-  }
 
+  const sources = collectImportSources(await withoutTypeOnlyImports(id, code));
   const edges: ModuleEdges = { remotes: [], staticImports: [], dynamicImports: [] };
-  for (const { source, dynamic } of sources) {
+
+  const collectEdge = async ({ source, dynamic }: ImportSource) => {
     if (isRemoteImport(source)) {
       if (!dynamic) edges.remotes.push(source);
-      continue;
+      return;
     }
 
     // Value-style type imports (`import { JsonValue } from 'type-fest'`) never reach the bundler,
@@ -88,12 +90,14 @@ async function readModuleEdges(
     try {
       resolved = await ctx.resolve(source, id);
     } catch {
-      continue;
+      return;
     }
     if (resolved?.id && shouldScanResolvedImport(resolved.id)) {
       (dynamic ? edges.dynamicImports : edges.staticImports).push(resolved.id);
     }
-  }
+  };
+
+  await Promise.all(sources.map(collectEdge));
   return edges;
 }
 
@@ -137,12 +141,10 @@ export async function collectRemoteDependencies(
 ): Promise<string[]> {
   const dependencies = new Set<string>();
   const seen = new Set<string>();
-  const pending = [id];
   const readEdges = isGraphComplete ? readGraphEdges : readModuleEdges;
 
-  while (pending.length) {
-    const current = pending.pop()!;
-    if (seen.has(current) || !shouldScanResolvedImport(current)) continue;
+  const visit = async (current: string): Promise<void> => {
+    if (seen.has(current) || !shouldScanResolvedImport(current)) return;
     seen.add(current);
 
     let edges = cache.get(current);
@@ -150,11 +152,14 @@ export async function collectRemoteDependencies(
       edges = readEdges(ctx, current, isRemoteImport);
       cache.set(current, edges);
     }
+
     const { remotes, staticImports, dynamicImports } = await edges;
     for (const remote of remotes) dependencies.add(remote);
-    pending.push(...staticImports);
-    if (followDynamicImports) pending.push(...dynamicImports);
-  }
 
+    const imports = followDynamicImports ? [...staticImports, ...dynamicImports] : staticImports;
+    await Promise.all(imports.map(visit));
+  };
+
+  await visit(id);
   return Array.from(dependencies).sort();
 }

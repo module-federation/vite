@@ -14,6 +14,7 @@ import {
   getPackageExportSpecifiersForFile,
   getPackageNameFromNodeModulePath,
   getSharedCacheDescriptor,
+  isFile,
   isPackageExportAvailable,
   isPackageInstalled,
   packageNameDecode,
@@ -107,6 +108,16 @@ describe('encodedNameStartsWith', () => {
     expect(encodedNameStartsWith(packageNameEncode(`${name}__sep__1`), name, '__sep__')).toBe(
       false
     );
+  });
+});
+
+describe('isFile', () => {
+  it('only accepts existing files', () => {
+    expect(isFile(import.meta.filename)).toBe(true);
+    expect(isFile(import.meta.dirname)).toBe(false);
+    expect(isFile(path.join(import.meta.dirname, 'missing.ts'))).toBe(false);
+    expect(isFile(path.join(import.meta.filename, 'child.ts'))).toBe(false);
+    expect(isFile('invalid\0path')).toBe(false);
   });
 });
 

@@ -460,7 +460,7 @@ function resolveLocalRuntimeImport(importer: string, specifier: string): string 
   // `./components` names a directory that exists, but only its index file can be scanned.
   return candidates.find((candidate) => {
     try {
-      return statSync(candidate).isFile();
+      return statSync(candidate, { throwIfNoEntry: false })?.isFile() ?? false;
     } catch {
       return false;
     }

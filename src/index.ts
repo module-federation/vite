@@ -1885,7 +1885,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         const hasOptimizer = server.environments
           ? Boolean(server.environments.client?.depsOptimizer)
           : !(noDiscovery && !include?.length); // Vite 5
-        if (!hasOptimizer) return;
+        if (!hasOptimizer || !hasShared(options)) return;
         const recoverOptimizedDepShares = async () => {
           const depsDir = path.join(server.config.cacheDir, 'deps');
           let metadata: Record<string, Record<string, { file?: unknown }> | undefined>;
@@ -1901,11 +1901,13 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
               if (typeof entry?.file === 'string') files.add(entry.file);
             }
           }
-          const ids = new Set<string>();
-          for (const file of files) {
-            const code = await readFile(path.resolve(depsDir, file), 'utf8').catch(() => '');
-            for (const [id] of code.matchAll(/virtual:mf:[^"'`\s]+/g)) ids.add(id);
-          }
+          const sources = await Promise.all(
+            Array.from(files, (file) =>
+              readFile(path.resolve(depsDir, file), 'utf8').catch(() => '')
+            )
+          );
+          const ids = new Set(sources.flatMap((code) => code.match(/virtual:mf:[^"'`\s]+/g) ?? []));
+
           for (const id of ids) {
             if (!getOwnedCachedLoadSharePkg(id, options)) continue;
             try {

@@ -410,6 +410,24 @@ describe('virtual module resolution', () => {
     expect(on.mock.calls.map(([event]) => event)).toEqual(['change', 'add', 'unlink']);
   });
 
+  it.each([
+    { shared: [], holdsRequests: false },
+    { shared: ['react'], holdsRequests: true },
+  ])('holds dev requests for cached shares only when sharing: $holdsRequests', (testCase) => {
+    const use = vi.fn();
+    const plugin = (federation({ name: 'host', shared: testCase.shared }) as Plugin[]).find(
+      (entry) => entry.name === 'vite:module-federation-virtual-modules'
+    )!;
+
+    callHook(
+      plugin.configureServer,
+      {} as MinimalPluginContextWithoutEnvironment,
+      { config: {}, watcher: { on: vi.fn() }, middlewares: { use } } as any
+    );
+
+    expect(use).toHaveBeenCalledTimes(testCase.holdsRequests ? 1 : 0);
+  });
+
   it('resolves the SSR entry loader from the plugin package', () => {
     const loaderPath = '/plugin/lib/utils/ssrEntryLoader.js';
     const resolverMock = vi.mocked(resolveImportPath);

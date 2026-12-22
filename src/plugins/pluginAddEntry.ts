@@ -33,6 +33,7 @@ import {
   getNormalizeModuleFederationOptions,
   getNormalizeShareItem,
   hasRemotes,
+  hasShared,
   isRemoteContainer,
   isRemoteOnlyContainer,
 } from '../utils/normalizeModuleFederationOptions';
@@ -546,7 +547,8 @@ const __mfCurrentScript = document.currentScript;
   // transformed (#1317). Walk the entry graph and await each source transform.
   async function warmupDevEntryGraph(entryUrl: string) {
     const server = devServer;
-    if (!server) return;
+    if (!server || !hasShared(getFederationOptions())) return;
+
     const seen = new Set<string>();
     // Optimized deps must not be transformed here: on Vite 5 their load waits
     // for the optimizer, which waits for this very request to finish crawling.
