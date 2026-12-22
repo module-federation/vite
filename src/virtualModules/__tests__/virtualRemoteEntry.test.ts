@@ -330,6 +330,15 @@ function getRuntimeSeedCode(code: string) {
   return `const initRes = { options: { shared: {} } };\n${rejectInitStub}${code.slice(start, end + endMarker.length)}`;
 }
 
+function getPreloadModulesCode(code: string) {
+  const start = code.indexOf('const __mfExposePreloads =');
+  const end = code.indexOf('const initTokens =', start);
+
+  if (start === -1 || end === -1) throw new Error('preload code not found');
+
+  return code.slice(start, end);
+}
+
 function getRuntimeDeferredResolutionCode(code: string) {
   const start = code.indexOf('const __mfReadyDeferredSeedKeys = [];');
   const endMarker = 'await __mfSeedLocalShared(__mfReadyDeferredSeedKeys).catch(__mfRejectInit);';
@@ -4323,9 +4332,9 @@ describe('virtualRemoteEntry', () => {
       shareScope: 'default',
       shareStrategy: 'loaded-first',
     } as any;
-    const code = getRuntimeSeedCode(
-      mod.generateRemoteEntry(options, 'virtual:exposes', 'build')
-    ).replace(`"${mod.getSharePreloadsPlaceholder(options)}"`, '{"alpha":["./alpha.js"]}');
+    const code = mod
+      .generateRemoteEntry(options, 'virtual:exposes', 'build')
+      .replace(`"${mod.getSharePreloadsPlaceholder(options)}"`, '{"alpha":["./alpha.js"]}');
     const links: { href: string }[] = [];
 
     await new Function(
@@ -4349,7 +4358,8 @@ describe('virtualRemoteEntry', () => {
         const __mfReadSharedCache = (cache, descriptor) => cache[descriptor.canonical];
         const __mfReadSharedCacheOwner = () => undefined;
         const __mfWriteSharedCache = () => {};
-        ${code}
+        ${getPreloadModulesCode(code)}
+        ${getRuntimeSeedCode(code)}
       })();`
     )(
       { createElement: () => ({}), head: { appendChild: (link: any) => links.push(link) } },
@@ -4362,6 +4372,40 @@ describe('virtualRemoteEntry', () => {
     );
 
     expect(links.map(({ href }) => href)).toEqual(expected);
+  });
+
+  it('preloads a requested expose once, before init has settled', async () => {
+    const mod = await import('../virtualRemoteEntry');
+    const code = mod
+      .generateRemoteEntry(normalizedOptionsMock, 'virtual:exposes', 'build')
+      .replace(
+        `"${mod.getExposePreloadsPlaceholder(normalizedOptionsMock)}"`,
+        '{"./Card":["./Card.js","./ui.js"],"./Other":["./Other.js"]}'
+      );
+
+    const getStart = code.indexOf('async function getExposes(moduleName)');
+    const getEnd = code.indexOf('return () => res', getStart);
+
+    const links: { href: string; rel: string }[] = [];
+
+    const get = new Function(
+      'document',
+      `const __mfModuleUrl = 'https://cdn.test/remoteEntry.js';
+      const __mfModuleCache = {};
+      const __mfInitsInFlight = 1;
+      const __mfInitsSettled = new Promise(() => {});
+      ${getPreloadModulesCode(code)}
+      ${code.slice(getStart, getEnd)}}
+      return getExposes;`
+    )({ createElement: () => ({}), head: { appendChild: (link: any) => links.push(link) } });
+
+    void get('./Card');
+    void get('./Card');
+
+    expect(links).toEqual([
+      { rel: 'modulepreload', crossOrigin: '', href: 'https://cdn.test/Card.js' },
+      { rel: 'modulepreload', crossOrigin: '', href: 'https://cdn.test/ui.js' },
+    ]);
   });
 
   it('seeds the local copy when the external provider has not loaded (#1367)', async () => {
