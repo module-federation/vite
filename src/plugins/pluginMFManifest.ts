@@ -12,7 +12,6 @@ import {
 } from '../utils/normalizeModuleFederationOptions';
 import { getTreeShakingExportUsage } from '../utils/treeShaking';
 import {
-  getLoadShareModulePath,
   getLocalSharedImportMapPath,
   getUsedRemotesMap,
   getUsedShares,
@@ -135,44 +134,6 @@ function collectImportedCss(chunks: OutputChunkWithViteMetadata[]): string[] {
   return Array.from(css);
 }
 
-/**
- * Collects the virtual module ids of the `__loadShare__` wrappers belonging to shares
- * that are not eager.
- *
- * Such a wrapper resolves its share through the host at runtime, so it is a deferred
- * dependency even though the expose statically imports it. Advertising it as a sync
- * asset makes a preloader fetch a provider the host is going to supply anyway.
- */
-function collectDeferredShareModules(options: NormalizedModuleFederationOptions): Set<string> {
-  const deferred = new Set<string>();
-  for (const shareKey of getUsedShares(options)) {
-    const shareConfig = getNormalizeShareItem(shareKey, options)?.shareConfig;
-    if (shareConfig?.eager === true) continue;
-    // A consume-only wrapper has no fallback and is not isolated into a chunk of its
-    // own: it lives inside the consumer chunk, which must keep its own classification.
-    if (shareConfig?.import === false) continue;
-    deferred.add(normalizeVirtualModuleId(getLoadShareModulePath(shareKey, options)));
-  }
-  return deferred;
-}
-
-/**
- * True when the chunk exists to load a deferred share rather than expose code.
- *
- * `chunk.moduleIds` carry Rollup's `\0` virtual-module prefix while
- * `getLoadShareModulePath` returns the unprefixed id, so both sides are normalized —
- * the same comparison `isContainerBootstrapChunk` makes.
- */
-function isDeferredShareChunk(
-  chunk: OutputBundleItem | undefined,
-  deferredShareModules: Set<string>
-): boolean {
-  if (!chunk || chunk.type !== 'chunk' || deferredShareModules.size === 0) return false;
-  return [chunk.facadeModuleId, ...(chunk.moduleIds ?? [])].some(
-    (id) => typeof id === 'string' && deferredShareModules.has(normalizeVirtualModuleId(id))
-  );
-}
-
 function expandExposeAssets(
   filesMap: PreloadMap,
   exposeModules: string[],
@@ -181,8 +142,6 @@ function expandExposeAssets(
   options: NormalizedModuleFederationOptions
 ): void {
   if (exposeModules.length === 0) return;
-
-  const deferredShareModules = collectDeferredShareModules(options);
 
   const containerChunks = remoteEntryFileName
     ? collectStaticChunks(bundle, [remoteEntryFileName])
@@ -229,21 +188,16 @@ function expandExposeAssets(
     const assets = filesMap[exposeModule];
     if (!assets) continue;
 
-    const allSyncChunks = collectStaticChunks(bundle, assets.js.sync);
-    const syncChunks = allSyncChunks.filter(
-      (chunk) => !isDeferredShareChunk(chunk, deferredShareModules)
-    );
-    const deferredChunks = allSyncChunks.filter((chunk) =>
-      isDeferredShareChunk(chunk, deferredShareModules)
-    );
+    const syncChunks = collectStaticChunks(bundle, assets.js.sync);
     const sync = Array.from(
       new Set([...bootstrapAssets, ...syncChunks.map((chunk) => chunk.fileName)])
     );
     const syncSet = new Set(sync);
-    const asyncChunks = [...collectStaticChunks(bundle, assets.js.async), ...deferredChunks];
-    const async = Array.from(new Set(asyncChunks.map((chunk) => chunk.fileName))).filter(
-      (fileName) => !syncSet.has(fileName)
-    );
+
+    const asyncChunks = collectStaticChunks(bundle, assets.js.async);
+    const async = asyncChunks
+      .map((chunk) => chunk.fileName)
+      .filter((fileName) => !syncSet.has(fileName));
 
     assets.js.sync = sync;
     assets.js.async = async;
