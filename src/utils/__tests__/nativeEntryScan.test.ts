@@ -86,6 +86,19 @@ describe('scanEntryImports', () => {
     ]);
   });
 
+  it('follows an aliased HTML entry', async () => {
+    write({
+      'index.html': '<script type="module" src="@/main.ts"></script>',
+      'src/main.ts': `import 'react';`,
+    });
+
+    const { imports } = await scan({
+      aliases: [{ find: '@', replacement: path.join(root, 'src') }],
+    });
+
+    expect(imports).toEqual([{ source: 'react', isPreloaded: true }]);
+  });
+
   it('scans exposes without preloading their remotes and ignores missing files', async () => {
     write({ 'src/Expose.ts': `import 'remote/a'; import './missing';` });
 

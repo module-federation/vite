@@ -1,10 +1,17 @@
 import { fork } from 'node:child_process';
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import type { Alias, Rollup } from 'vite';
+import type { Rollup } from 'vite';
+import {
+  ENTRY_SOURCE_EXTENSIONS,
+  type EntryAlias,
+  findRemoteName,
+  getHtmlModuleScripts,
+  resolveEntryAlias,
+} from './entryScan';
 import { getScannableModuleSource } from './htmlEntryUtils';
 import { resolveImportPath } from './packageUtils';
 import { escapeRegExp } from './regexEscape';
@@ -24,7 +31,7 @@ export interface EntryScanOptions {
   root: string;
   entryFiles: string[];
   exposes: string[];
-  aliases: Pick<Alias, 'find' | 'replacement'>[];
+  aliases: EntryAlias[];
   remotes: string[];
   shared: SharedKeyLookup;
 }
@@ -32,29 +39,28 @@ export interface EntryScanOptions {
 type ScanPlugin = Pick<Rollup.Plugin, 'name' | 'resolveId' | 'load' | 'buildEnd'>;
 type Scan = (options: Record<string, unknown> & { plugins: ScanPlugin[] }) => Promise<unknown>;
 
-const HTML_MODULE_SCRIPT_RE =
-  /<script\b(?=[^>]*\btype=["']module["'])(?=[^>]*\bsrc=(['"])([^'"]+)\1)[^>]*>/gi;
-
 async function loadScan(): Promise<Scan> {
   const viteRequire = createRequire(resolveImportPath('vite'));
   const { scan } = await import(pathToFileURL(viteRequire.resolve('rolldown/experimental')).href);
   return scan;
 }
 
-export function findRemoteName(source: string, remotes: string[]): string | undefined {
-  return remotes.find((name) => source === name || source.startsWith(`${name}/`));
-}
-
-function getStartupEntries({ root, entryFiles }: EntryScanOptions): string[] {
+function getStartupEntries({ root, entryFiles, aliases }: EntryScanOptions): string[] {
   const files = entryFiles.length ? entryFiles : [path.join(root, 'index.html')];
 
   return files.flatMap((file) => {
     if (!file.endsWith('.html')) return [file];
-    if (!existsSync(file)) return [];
 
-    return Array.from(readFileSync(file, 'utf8').matchAll(HTML_MODULE_SCRIPT_RE), ([, , src]) =>
-      src.startsWith('/') ? path.join(root, src) : path.resolve(path.dirname(file), src)
-    ).map((entry) => entry.replace(/[?#].*$/, ''));
+    return getHtmlModuleScripts(file).map((src) => {
+      const request = src.replace(/[?#].*$/, '');
+
+      return (
+        resolveEntryAlias(request, aliases, root) ??
+        (request.startsWith('/')
+          ? path.join(root, request)
+          : path.resolve(path.dirname(file), request))
+      );
+    });
   });
 }
 
@@ -77,13 +83,10 @@ export async function scanEntryImports(options: EntryScanOptions): Promise<Entry
   const importers = new Map<string, Set<string>>();
   const result: EntryScan = { imports: [], hasJsxSource: false };
 
-  const resolveAlias = (source: string): string | undefined => {
-    const matched = aliases.find(({ find }) =>
-      typeof find === 'string'
-        ? source === find || source.startsWith(`${find}/`)
-        : find.test(source)
-    );
-    if (matched) return path.resolve(root, source.replace(matched.find, matched.replacement));
+  const resolveLocal = (source: string): string | undefined => {
+    const aliased = resolveEntryAlias(source, aliases, root);
+    if (aliased || source.startsWith('.')) return aliased ?? source;
+
     if (path.isAbsolute(source)) {
       return source.startsWith(root + path.sep) ? source : path.join(root, source);
     }
@@ -95,7 +98,7 @@ export async function scanEntryImports(options: EntryScanOptions): Promise<Entry
     logLevel: 'silent',
     tsconfig: false,
     moduleTypes: { '.js': 'jsx' },
-    resolve: { extensions: ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.vue', '.svelte'] },
+    resolve: { extensions: ENTRY_SOURCE_EXTENSIONS },
     transform: { jsx: 'preserve', typescript: { onlyRemoveTypeImports: true } },
     plugins: [
       {
@@ -110,7 +113,7 @@ export async function scanEntryImports(options: EntryScanOptions): Promise<Entry
             return { id: source, external: true };
           }
 
-          const local = request.startsWith('.') ? request : resolveAlias(request);
+          const local = resolveLocal(request);
           const resolved = local && (await this.resolve(local, importer, { skipSelf: true }));
           if (resolved) return resolved;
 
