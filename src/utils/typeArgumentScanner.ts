@@ -62,7 +62,8 @@ function hasLikelyTypeArgumentFollower(
 ): boolean {
   let next = end + 1;
   while (next < source.length && (!codePositions[next] || /\s/.test(source[next]))) next++;
-  // `{` is a class body: `class Store<K, V> {}`. A relational `c > {` cannot follow a comma here.
+  // `{` is a class body: `class Store<K, V> {}`. A relational `a < b, c > {` needs an enclosing
+  // group, where commas do not separate declarators.
   if (next >= source.length || /[([{.!?=;,)\]}:|&]/.test(source[next])) return true;
   // A line break after `>` ends the statement in semicolon-less code: `a < b, c >` followed by a
   // new line cannot continue a declarator list, so the range can only be type arguments.
