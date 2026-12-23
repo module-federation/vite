@@ -1875,12 +1875,23 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         test: PRELOAD_HELPER_TEST,
         priority: MF_GROUP_PRIORITY + 1,
       };
+      // Keep the stock runtime and its helpers in one cacheable chunk. Otherwise
+      // Rolldown can emit a separate request for each tiny runtime entry point.
+      const runtimeHelpers = getRuntimeHelpersImplementation(options.implementation);
+      const groupRuntime =
+        snapshotOutput &&
+        options.implementation.endsWith('/@module-federation/runtime/dist/index.js');
       const mfNameGroup = {
         name: isolateFederationDeps
           ? (id: string, ctx?: ChunkingModuleGraph) =>
               mfChunkName(id) ??
               getFederationDependencyChunkName(id, ctx, runtimeInitId, federationReachability)
-          : mfChunkName,
+          : groupRuntime
+            ? (id: string) =>
+                id === options.implementation || id === runtimeHelpers
+                  ? 'mf-runtime'
+                  : mfChunkName(id)
+            : mfChunkName,
         priority: MF_GROUP_PRIORITY,
         ...federationGroupDebugName,
       };

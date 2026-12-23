@@ -1182,6 +1182,19 @@ describe('module-federation-esm-shims', () => {
     expect(mfWarn).toHaveBeenCalledTimes(1);
   });
 
+  it('groups only the configured runtime entry and helpers in a Rolldown build', () => {
+    const plugin = getEsmShimsPlugin({ react: {} });
+    const config: any = { build: {} };
+    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+
+    const name = federationNameFn(config.build.rolldownOptions.output);
+    const entry = getNormalizeModuleFederationOptions().implementation;
+    expect(name(entry)).toBe('mf-runtime');
+    expect(name(entry.replace(/index\.js$/, 'helpers.js'))).toBe('mf-runtime');
+    expect(name('/other/node_modules/@module-federation/runtime/dist/index.js')).toBeNull();
+    expect(name('/app/dist/helpers.js')).toBeNull();
+  });
+
   it('leaves consume-only loadShare wrappers to the bundler instead of a chunk each', () => {
     const plugin = getEsmShimsPlugin({
       react: { import: false },
