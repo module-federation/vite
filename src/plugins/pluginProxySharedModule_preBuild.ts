@@ -102,6 +102,7 @@ function tryResolveFromProjectRoot(
   const installedEntry = getInstalledPackageEntry(source, {
     cwd: getPackageDetectionCwd(),
     conditions: exportConditions,
+    resolveSubpathWithRequire: !exportConditions,
   });
   if (installedEntry) return installedEntry;
   try {

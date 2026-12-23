@@ -1,7 +1,14 @@
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { build, createBuilder, createServer, version as viteVersion, type Rollup } from 'vite';
+import {
+  build,
+  createBuilder,
+  createServer,
+  version as viteVersion,
+  type InlineConfig,
+  type Rollup,
+} from 'vite';
 import { afterEach, describe, expect, it } from 'vitest';
 import { federation } from '../src';
 import { getAllChunkCode } from './helpers/matchers';
@@ -12,12 +19,13 @@ const roots: string[] = [];
 
 type Layout = 'direct' | 'transitive';
 
-async function createWorkspace(layout: Layout) {
+async function createWorkspace(layout: Layout, request = 'conditional-lib') {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'mf-vite-ssr-conditions-')));
   roots.push(root);
   // `lib` is linked only into the package that declares it, as pnpm does.
   const consumer = layout === 'direct' ? 'app' : 'parent';
   const dependency = layout === 'direct' ? 'conditional-lib' : 'parent-lib';
+  const appImport = layout === 'direct' ? request : dependency;
   const manifest = (name: string, dependencyName: string) =>
     JSON.stringify({
       name,
@@ -29,15 +37,19 @@ async function createWorkspace(layout: Layout) {
   const files = {
     'package.json': '{"name":"root","private":true}',
     'app/package.json': manifest('app', dependency),
-    'app/client.js': `import { target } from '${dependency}'; globalThis.__target = target;`,
-    'app/server.js': `import { target } from '${dependency}'; export const readTarget = () => target;`,
+    'app/client.js': `import { target } from '${appImport}'; globalThis.__target = target;`,
+    'app/server.js': `import { target } from '${appImport}'; export const readTarget = () => target;`,
     'parent/package.json': manifest('parent-lib', 'conditional-lib'),
-    'parent/index.js': "export { target } from 'conditional-lib';",
+    'parent/index.js': `export { target } from '${request}';`,
     'lib/package.json': JSON.stringify({
       name: 'conditional-lib',
       version: '1.0.0',
       type: 'module',
-      exports: { '.': { browser: './browser.js', default: './server.js' } },
+      exports: {
+        '.': { browser: './browser.js', default: './server.js' },
+        './browser-condition': { browser: './browser.js', default: './server.js' },
+        './ssr-condition': { 'custom-ssr': './server.js', default: './browser.js' },
+      },
     }),
     'lib/browser.js': "export const target = 'browser-entry';",
     'lib/server.js': "export const target = 'server-entry';",
@@ -55,7 +67,7 @@ async function createWorkspace(layout: Layout) {
   return join(root, 'app');
 }
 
-function createFederation(share: Record<string, unknown>) {
+function createFederation(share: Record<string, unknown>, request = 'conditional-lib') {
   return federation({
     name: 'ssrHost',
     // A remote pulls the shared map and the tree-shaking provider into the server graph.
@@ -66,7 +78,7 @@ function createFederation(share: Record<string, unknown>) {
         entry: 'http://localhost/remoteEntry.js',
       },
     },
-    shared: { 'conditional-lib': share },
+    shared: { [request]: share },
     dts: false,
     moduleParseIdleTimeout: 1,
   });
@@ -121,6 +133,33 @@ describe.each<Layout>(['direct', 'transitive'])(
 
       expectEnvironmentEntries(client, server);
     });
+
+    it.each(['browser-condition', 'ssr-condition'])(
+      'bundles the entry of a tree-shaken subpath: %s',
+      async (subpath) => {
+        const request = `conditional-lib/${subpath}`;
+        const root = await createWorkspace(layout, request);
+        const share = { singleton: true, treeShaking: { mode: 'runtime-infer' } };
+        const config: InlineConfig = {
+          root,
+          configFile: false,
+          logLevel: 'silent',
+          ssr: { noExternal: true, resolve: { conditions: ['custom-ssr'] } },
+        };
+        const client = await build({
+          ...config,
+          plugins: createFederation(share, request),
+          build: clientBuild(root),
+        });
+        const server = await build({
+          ...config,
+          plugins: createFederation(share, request),
+          build: { ...serverBuild(root), ssr: true },
+        });
+
+        expectEnvironmentEntries(client, server);
+      }
+    );
 
     it.skipIf(viteMajor < 6)(
       'bundles the entry of each environment when they share plugins',
