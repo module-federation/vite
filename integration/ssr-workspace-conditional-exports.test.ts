@@ -152,6 +152,7 @@ describe.each<Layout>(['direct', 'transitive'])(
         logLevel: 'silent',
         appType: 'custom',
         server: { middlewareMode: true, watch: null, ws: false },
+        optimizeDeps: { noDiscovery: true },
         ssr: { noExternal: true },
         plugins: createFederation({ singleton: true }),
       });
