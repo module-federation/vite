@@ -52,6 +52,7 @@ import { pluginHostProvidesAllSharedHost } from './plugins/pluginHostProvidesAll
 import { pluginHostProvidesAllSharedRemote } from './plugins/pluginHostProvidesAllSharedRemote';
 import { getIgnoredOptionWarning } from './utils/hostProvidesAllShared';
 import { createModuleFederationError, mfWarn } from './utils/logger';
+import { mapCodeToCodeWithSourcemap } from './utils/mapCodeToCodeWithSourcemap';
 import { getSharedExportConditions } from './utils/sharedExportConditions';
 import { getSharedRequest, getSharedRuntimeKey } from './utils/sharedKeyMatcher';
 import type {
@@ -2048,12 +2049,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
               getLoadHookExportConditions(this as LoadHookContext, loadOptions)
             );
           }
-          if (id.includes(PENDING_SHARES_TAG) && isOwnedPendingSharesId(id, options)) {
-            return moduleParseController.parsePromise.then(() => {
-              refreshPendingShares(options);
-              return VirtualModule.findById(id)?.code;
-            });
-          }
+          if (id.includes(PENDING_SHARES_TAG) && isOwnedPendingSharesId(id, options)) return '';
           const virtualModule = VirtualModule.findById(id);
           if (!virtualModule) return;
           if (
@@ -2075,6 +2071,17 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
             }
           }
           return code;
+        },
+      },
+
+      transform: {
+        filter: { id: FEDERATION_ID_RE },
+        async handler(_code: string, id: string) {
+          if (!id.includes(PENDING_SHARES_TAG) || !isOwnedPendingSharesId(id, options)) return;
+
+          await moduleParseController.parsePromise;
+          refreshPendingShares(options);
+          return mapCodeToCodeWithSourcemap(VirtualModule.findById(id)?.code);
         },
       },
     },
