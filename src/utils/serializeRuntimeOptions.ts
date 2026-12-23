@@ -10,6 +10,9 @@ const UNSAFE_JS_CHAR_MAP: Record<string, string> = {
   '\u2029': '\\u2029',
 };
 const UNSAFE_JS_CHAR_PATTERN = /[<\u2028\u2029]/g;
+// JSON.stringify escapes quotes inside strings. A raw quoted key after
+// an opening brace or comma can only be an object property.
+const PROTO_KEY_PATTERN = /([{,])"__proto__":/g;
 
 export function toSafeJsLiteral(value: unknown): string {
   const json = JSON.stringify(value);
@@ -17,7 +20,9 @@ export function toSafeJsLiteral(value: unknown): string {
   // than a string. Interpolating that into a template literal previously produced
   // the bare `undefined` keyword in the generated code; preserve that behavior.
   if (json === undefined) return 'undefined';
-  return json.replace(UNSAFE_JS_CHAR_PATTERN, (char) => UNSAFE_JS_CHAR_MAP[char]);
+  return json
+    .replace(UNSAFE_JS_CHAR_PATTERN, (char) => UNSAFE_JS_CHAR_MAP[char])
+    .replace(PROTO_KEY_PATTERN, '$1["__proto__"]:');
 }
 
 const JS_IDENTIFIER_START = '[$_\\p{ID_Start}]';
@@ -27,6 +32,12 @@ const JS_IDENTIFIER_REGEX = new RegExp(`^${JS_IDENTIFIER_PATTERN}$`, 'u');
 
 export function isValidJsIdentifier(name: string): boolean {
   return JS_IDENTIFIER_REGEX.test(name);
+}
+
+// In an object literal a computed key keeps __proto__ as an own data property.
+function propertyKeyToCode(key: string): string {
+  const literal = toSafeJsLiteral(key);
+  return key === '__proto__' ? `[${literal}]` : literal;
 }
 
 /**
@@ -99,7 +110,7 @@ export function serializeRuntimeOptions(options: Record<string, unknown>): strin
         const properties: string[] = [];
         for (const key in val) {
           if (Object.hasOwn(val, key)) {
-            properties.push(`${toSafeJsLiteral(key)}: ${valueToCode(val[key])}`);
+            properties.push(`${propertyKeyToCode(key)}: ${valueToCode(val[key])}`);
           }
         }
         return `{${properties.join(', ')}}`;
@@ -119,7 +130,7 @@ export function serializeRuntimeOptions(options: Record<string, unknown>): strin
   // Iterate over the properties of the root 'options' object
   for (const key in options) {
     if (Object.hasOwn(options, key)) {
-      topLevelProps.push(`${toSafeJsLiteral(key)}: ${valueToCode(options[key])}`);
+      topLevelProps.push(`${propertyKeyToCode(key)}: ${valueToCode(options[key])}`);
     }
   }
 
