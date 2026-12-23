@@ -139,6 +139,15 @@ export function serializeRuntimeOptions(options: Record<string, unknown>): strin
 
 const NATIVE_FUNCTION_SOURCE = /\{\s*\[native code\]\s*\}\s*$/;
 
+// A method name is an identifier, a string literal or a number (`'a-b'() {}`).
+const METHOD_NAME = String.raw`(?:${JS_IDENTIFIER_PATTERN}|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\d[\w.]*)`;
+const METHOD_SHORTHAND_PATTERNS: Array<[RegExp, string]> = [
+  [new RegExp(String.raw`^async\s*\*\s*${METHOD_NAME}\s*(\([\s\S]*)$`, 'u'), 'async function* '],
+  [new RegExp(String.raw`^\*\s*${METHOD_NAME}\s*(\([\s\S]*)$`, 'u'), 'function* '],
+  [new RegExp(String.raw`^async\s+${METHOD_NAME}\s*(\([\s\S]*)$`, 'u'), 'async function '],
+  [new RegExp(String.raw`^${METHOD_NAME}\s*(\([\s\S]*)$`, 'u'), 'function '],
+];
+
 /**
  * Turns `Function#toString()` output into a JS expression that is valid as an
  * object-literal value.
@@ -156,31 +165,26 @@ function functionToExpression(fn: Function): string {
     return 'undefined';
   }
 
-  if (NATIVE_FUNCTION_SOURCE.test(source) || /^(async\s+)?(?:get|set)\s+/.test(source)) {
-    return 'undefined';
-  }
+  if (NATIVE_FUNCTION_SOURCE.test(source)) return 'undefined';
 
   // FunctionExpression, AsyncFunction, Generator, ClassExpression, or ArrowFunction.
+  // Methods named `async`, `class` or `function` start the same way, so a source
+  // that does not parse as an expression is tried as method shorthand below.
   if (
-    /^(async\s+)?function\b/.test(source) ||
-    /^(async\s*)?\(/.test(source) ||
-    /^class\b/.test(source) ||
-    /^(async\s+)?[$_\p{ID_Start}][$\p{ID_Continue}]*\s*=>/u.test(source)
+    (/^(async\s+)?function\b/.test(source) ||
+      /^(async\s*)?\(/.test(source) ||
+      /^class\b/.test(source) ||
+      /^(async\s+)?[$_\p{ID_Start}][$\p{ID_Continue}]*\s*=>/u.test(source)) &&
+    isParsableExpression(source)
   ) {
-    return isParsableExpression(source) ? source : 'undefined';
+    return source;
   }
 
   // Method shorthand. Drop the method name: object methods may use reserved
   // words, while function declarations may not (`default() {}` is valid but
   // `function default() {}` is not). Computed names cannot be reconstructed
   // safely from Function#toString, so they fall through to `undefined`.
-  const methodPatterns: Array<[RegExp, string]> = [
-    [/^async\s*\*\s*[$_\p{ID_Start}][$\p{ID_Continue}]*\s*(\([\s\S]*)$/u, 'async function* '],
-    [/^\*\s*[$_\p{ID_Start}][$\p{ID_Continue}]*\s*(\([\s\S]*)$/u, 'function* '],
-    [/^async\s+[$_\p{ID_Start}][$\p{ID_Continue}]*\s*(\([\s\S]*)$/u, 'async function '],
-    [/^[$_\p{ID_Start}][$\p{ID_Continue}]*\s*(\([\s\S]*)$/u, 'function '],
-  ];
-  for (const [pattern, prefix] of methodPatterns) {
+  for (const [pattern, prefix] of METHOD_SHORTHAND_PATTERNS) {
     const match = source.match(pattern);
     if (!match) continue;
     const expression = `${prefix}${match[1]}`;
