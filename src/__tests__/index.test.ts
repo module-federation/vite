@@ -2806,6 +2806,65 @@ describe('vite:module-federation-early-init', () => {
     );
   });
 
+  it.each([
+    { importFallback: false as const, proxied: true },
+    { importFallback: undefined, proxied: false },
+  ])(
+    'proxies an internal require of its own package in dev only when import is false ($importFallback)',
+    ({ importFallback, proxied }) => {
+      const root = mkdtempSync(path.join(tmpdir(), 'mf-own-package-edge-'));
+      onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+      const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(root);
+      onTestFinished(() => cwdSpy.mockRestore());
+      const reactDir = path.join(root, 'node_modules/react');
+      mkdirSync(reactDir, { recursive: true });
+      writeFileSync(
+        path.join(reactDir, 'package.json'),
+        JSON.stringify({ name: 'react', version: '19.2.0', exports: { '.': './index.js' } })
+      );
+      writeFileSync(path.join(reactDir, 'index.js'), 'exports.version = "19.2.0";\n');
+      const importer = path.join(reactDir, 'cjs/react-compiler-runtime.development.js');
+      const shared = { react: { singleton: true, import: importFallback } };
+
+      const getConfig = (meta: Record<string, string>) => {
+        const plugin = (federation({ name: 'remote', shared }) as Plugin[]).find(
+          (entry) => entry.name === 'vite:module-federation-early-init'
+        );
+        if (!plugin) throw new Error('vite:module-federation-early-init plugin not found');
+        const config: any = { root, optimizeDeps: { include: [] } };
+        runConfig(plugin, { meta } as unknown as ConfigPluginContext, config, {
+          command: 'serve',
+          mode: 'test',
+        });
+        return config.optimizeDeps;
+      };
+
+      const rolldownResolver = getConfig({
+        viteVersion: '8.0.0',
+        rolldownVersion: '1.0.0',
+      }).rolldownOptions.plugins.find(
+        (entry: any) => entry.name === 'module-federation:optimize-shared-resolver'
+      );
+      expect(
+        rolldownResolver.resolveId('react', importer, { kind: 'require-call' }) !== undefined
+      ).toBe(proxied);
+
+      const onResolve: Array<(args: any) => unknown> = [];
+      getConfig({ viteVersion: '7.0.0' })
+        .esbuildOptions.plugins.find(
+          (entry: any) => entry.name === 'module-federation:optimize-shared-proxy'
+        )
+        .setup({
+          onStart() {},
+          onLoad() {},
+          onResolve: (_: unknown, callback: (args: any) => unknown) => onResolve.push(callback),
+        });
+      expect(onResolve[1]({ path: 'react', importer, kind: 'require-call' }) !== undefined).toBe(
+        proxied
+      );
+    }
+  );
+
   it('keeps a Rolldown edge from a public entry of a shared package dependency', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'mf-shared-dep-cycle-'));
     onTestFinished(() => rmSync(root, { recursive: true, force: true }));
