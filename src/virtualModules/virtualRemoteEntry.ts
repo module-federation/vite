@@ -2765,6 +2765,11 @@ export function generateRemoteEntry(
     if (__mfModuleCache.pendingShareLoads) {
       await Promise.all(__mfModuleCache.pendingShareLoads)
     }
+    const { missingShares } = ${command === 'build' ? '__mfResolveState' : 'globalThis[globalKey]'};
+    for (const pkg of missingShares ?? []) {
+      missingShares.delete(pkg);
+      console.warn(\`[Module Federation] Shared module "\${pkg}" has "import: false", but no provider was available. Add it to the host's shared config.\`);
+    }
     return () => res
   }
   ${
