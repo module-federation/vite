@@ -921,7 +921,18 @@ function getNamedExportsViaRegex(
     'gu'
   );
   while ((match = exportKeywordRegex.exec(source)) !== null) {
-    if (recognizedExportStarts.has(match.index)) continue;
+    if (recognizedExportStarts.has(match.index)) {
+      // The lexer can expose text at the start of a regex after a block or
+      // just inside a JSX tag. Neither slash nor > can precede a declaration
+      // on the same line. Let the wrapper re-export the actual module instead.
+      let prev = match.index - 1;
+      while (prev >= 0 && /[^\S\r\n\u2028\u2029]/.test(source[prev])) prev--;
+      if (source[prev] === '/' || source[prev] === '>') {
+        scanState.complete = false;
+        break;
+      }
+      continue;
+    }
     // A member named `export` is not an export declaration.
     if (!isKeywordAt(source, match.index, codePositions, topLevel)) continue;
 

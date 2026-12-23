@@ -2697,6 +2697,35 @@ describe('writeLoadShareModule', () => {
     expectLiveSingletonProxy(generatedCode, pkg, ['config', 'reexport']);
   });
 
+  it.each([
+    ['function f() {} /export const x = 1/.test(s);', undefined],
+    ['export const A = <p>export let hidden = 1</p>;', undefined],
+    ['export const A = <p> export {hidden}</p>;', undefined],
+    ['@dec export class A {}', ['A', 'visible']],
+    ['const pattern = /ok/', ['visible']],
+    ['export const A = <p />', ['A', 'visible']],
+  ])('checks the context of a shared export in %s', (source, expected) => {
+    const file = '/repo/packages/export-as-name.js';
+    const item: ShareItem = {
+      name: 'mock-package-with-reserved',
+      from: '',
+      version: '1.0.0',
+      shareConfig: { import: file, singleton: true, requiredVersion: '^1.0.0' },
+      scope: 'default',
+    };
+    invalidateSharedExportInspectionCache(file);
+    try {
+      vi.mocked(readFileSync).mockReturnValueOnce(`${source}\nexport const visible = 1;`);
+      expect(getSharedNamedExports(item.name, item)).toEqual(expected);
+      if (!expected) {
+        writePreBuildLibPath(item.name, item, getNormalizeModuleFederationOptions());
+        expect(writeSyncSpy.mock.calls.at(-1)?.[0]).toContain('export * from');
+      }
+    } finally {
+      invalidateSharedExportInspectionCache(file);
+    }
+  });
+
   it('keeps semicolonless JSX exports live', () => {
     const pkg = 'mock-package-with-reserved';
     const mockShareItem: ShareItem = {
