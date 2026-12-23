@@ -226,6 +226,29 @@ function injectHostInitPreloads(
   return script === -1 ? `${tags}${html}` : html.slice(0, script) + tags + html.slice(script);
 }
 
+// Rolldown can leave the browser to discover each level of the remote entry's
+// static imports a round trip later. Append those imports after the original
+// ones to preserve evaluation order. Dynamic imports stay lazy.
+function hoistRemoteEntryImports(bundle: Rollup.OutputBundle, fileName: string) {
+  const chunks = getChunksByFileName(bundle);
+  const entry = chunks.get(fileName);
+  if (!entry?.imports?.length) return;
+
+  const direct = new Set([fileName, ...entry.imports]);
+  const extra = collectPreloadChunkFiles(chunks, [entry], isRemoteWarmupExcluded).filter(
+    (file) => !direct.has(file)
+  );
+  if (!extra.length) return;
+
+  const directory = path.posix.dirname(fileName);
+  for (const file of extra) {
+    const relative = path.posix.relative(directory, file);
+    const specifier = relative.startsWith('../') ? relative : './' + relative;
+    entry.code += '\nimport ' + JSON.stringify(specifier) + ';';
+  }
+  entry.imports = [...entry.imports, ...extra];
+}
+
 // Init chunks are discovered one dynamic import at a time. The build knows
 // every hash, so the entry injects modulepreload links for its init-critical
 // chunks as soon as it evaluates. A remote entry needs this because consumers
@@ -1280,6 +1303,11 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           // config's file. The configured filename identifies this instance.
           const remoteEntryFile = findRemoteEntryFile(fileName, bundle);
           if (remoteEntryFile) {
+            // Rolldown omits hoistTransitiveImports from normalized output options.
+            const output = buildOptions?.rollupOptions?.output;
+            if (![output].flat().some((config) => config?.hoistTransitiveImports === false)) {
+              hoistRemoteEntryImports(bundle, remoteEntryFile);
+            }
             appendInitWarmup(
               bundle,
               remoteEntryFile,

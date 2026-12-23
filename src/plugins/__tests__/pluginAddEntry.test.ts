@@ -3380,6 +3380,73 @@ describe('pluginAddEntry', () => {
     expect(code).not.toContain('assets/_virtual_mf-localSharedImportMap___other.Zz.js');
   });
 
+  it.each([
+    ['es', {}, true],
+    ['es', { modulePreload: false }, false],
+    ['es', { rollupOptions: { output: { hoistTransitiveImports: false } } }, false],
+    ['es', { ssr: true }, false],
+    ['system', {}, false],
+  ] as const)(
+    'hoists only static remote dependencies for %s with build options %j',
+    (format, build, enabled) => {
+      const fileName = 'mf/remoteEntry.js';
+      const plugin = addEntry({
+        entryName: 'remoteEntry',
+        entryPath: '/virtual/remoteEntry.js',
+        fileName,
+      })[1];
+      const chunk = (fileName: string, imports: string[] = []) => ({
+        type: 'chunk',
+        name: fileName,
+        fileName,
+        imports,
+        code: '',
+        dynamicImports: [] as string[],
+      });
+      const entry = chunk(fileName, ['assets/direct.js']);
+      entry.code = 'import "../assets/direct.js";';
+      entry.dynamicImports = ['mf/localSharedImportMap.js'];
+      const bundle = {
+        [fileName]: entry,
+        'assets/direct.js': chunk('assets/direct.js', [
+          'assets/core.js',
+          'mf/helper.js',
+          'external',
+          'removed-css.js',
+        ]),
+        'assets/core.js': chunk('assets/core.js', ['mf/helper.js', fileName]),
+        'mf/helper.js': chunk('mf/helper.js'),
+        'mf/localSharedImportMap.js': chunk('mf/localSharedImportMap.js'),
+      };
+
+      runConfigResolved(plugin, {
+        root: '/repo/remote',
+        base: '/',
+        command: 'build',
+        build: { rollupOptions: {}, ...build },
+      } as unknown as ResolvedConfig);
+      runBuildStart(
+        plugin,
+        { emitFile: () => 'ref' } as unknown as Rollup.PluginContext,
+        {} as Rollup.NormalizedInputOptions
+      );
+      runGenerateBundle(
+        plugin,
+        { getFileName: () => fileName } as unknown as Rollup.PluginContext,
+        { format } as Rollup.NormalizedOutputOptions,
+        bundle as unknown as Rollup.OutputBundle
+      );
+      expect(entry.code.match(/^import .*$/gm)).toEqual([
+        'import "../assets/direct.js";',
+        ...(enabled ? ['import "../assets/core.js";', 'import "./helper.js";'] : []),
+      ]);
+      expect(entry.imports).toEqual([
+        'assets/direct.js',
+        ...(enabled ? ['assets/core.js', 'mf/helper.js'] : []),
+      ]);
+    }
+  );
+
   it('skips remote entry warmup for non-esm output formats', () => {
     const plugins = addEntry({
       entryName: 'remoteEntry',
