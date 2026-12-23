@@ -2,6 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { isAbsoluteUrl, rebaseImport, resolveHashPlaceholderFileName } from '../buildPaths';
 
 describe('rebaseImport', () => {
+  it('counts only directory levels when the output path contains dot segments', () => {
+    expect(rebaseImport('assets/index.js', 'static/./js/')).toBe('../../assets/index.js');
+    expect(rebaseImport('/static/./js/hostInit.js', 'static/./js/')).toBe('./hostInit.js');
+  });
+
   it('strips dir prefix from absolute path and makes relative', () => {
     expect(rebaseImport('/static/js/hostInit.js', 'static/js/')).toBe('./hostInit.js');
   });
