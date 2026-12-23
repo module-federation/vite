@@ -126,6 +126,48 @@ describe('generateRuntimePluginOption - safe JS literal', () => {
     expect(evaluated.default()).toBe(1);
   });
 
+  it.each(['async', 'class', 'function', "'on-error'", '"quoted"', 'get ', 'set ', '42'])(
+    'preserves a method written as %s()',
+    (name) => {
+      // Preserve the original spelling, including whitespace, through transpilation.
+      const holder = new Function(`return ({ ${name}() { return 7 } });`)();
+      const code = serializeRuntimeOptions({ method: Object.values(holder)[0] });
+      expect(new Function(`return (${code});`)().method()).toBe(7);
+    }
+  );
+
+  it('retains async and generator behavior for quoted method names', async () => {
+    const options = {
+      async 'on-error'() {
+        return 1;
+      },
+      *'next-item'() {
+        yield 2;
+      },
+      async *'next-async'() {
+        yield 3;
+      },
+    };
+    const result = new Function(`return (${serializeRuntimeOptions(options)});`)();
+    await expect(result['on-error']()).resolves.toBe(1);
+    expect(result['next-item']().next().value).toBe(2);
+    expect((await result['next-async']().next()).value).toBe(3);
+  });
+
+  it('still skips getter and setter functions', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      {
+        get value() {
+          return 1;
+        },
+        set value(_value: number) {},
+      },
+      'value'
+    )!;
+    const code = serializeRuntimeOptions({ read: descriptor.get, write: descriptor.set });
+    expect(code).toBe('{"read": undefined, "write": undefined}');
+  });
+
   it('skips computed method names instead of emitting invalid JavaScript', () => {
     const hook = 'onError';
     const options = {
