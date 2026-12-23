@@ -186,7 +186,6 @@ export default function (
   // Large builds can exceed a fixed total timeout while still making progress.
   // Default to an idle timeout so we only force-resolve after parsing stalls.
   const idleTimeout = options.moduleParseIdleTimeout ?? options.moduleParseTimeout;
-  let configuredInputImports: string[] = [];
   let configuredExternal: ExternalOption | undefined;
   let root: string | undefined;
   return [
@@ -197,27 +196,24 @@ export default function (
       configResolved(config) {
         root = config.root;
         const buildOptions = config.build as typeof config.build & {
-          rolldownOptions?: { input?: unknown; external?: ExternalOption };
+          rolldownOptions?: { external?: ExternalOption };
         };
-        configuredInputImports = getConfiguredInputImports(
-          buildOptions.rollupOptions.input ?? buildOptions.rolldownOptions?.input
-        );
         configuredExternal =
           buildOptions.rollupOptions.external ?? buildOptions.rolldownOptions?.external;
       },
-      async buildStart() {
+      async buildStart(inputOptions) {
         resetParseState(controller);
         // The idle timer is armed by the first load: Vite finishes every
         // plugin's buildStart before loading, so time spent there is not idle.
         if (!idleTimeout && options.moduleParseTimeout) {
           setParseTimeout(controller, options.moduleParseTimeout);
         }
-        // Exposed modules and explicit Rollup inputs can be scheduled
+        // Exposed modules and Rollup inputs can be scheduled
         // independently. Seed every known entry before loading starts so one
         // fast entry cannot finalize shared export usage ahead of the others.
         const entryImports = new Set([
           ...(options.exposedModuleImports || []),
-          ...configuredInputImports,
+          ...getConfiguredInputImports(inputOptions?.input),
         ]);
         for (const importSource of entryImports) {
           // Relative exposes resolve from the project root, as in proxyRemoteEntry.
