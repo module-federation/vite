@@ -2172,6 +2172,7 @@ function generateDeferredHostProvidedExports(
     ? ''
     : `__mfSubscribeSharedCache(__mfModuleCache.share, ${cacheDescriptor}, (mod) => {
         exportModule = mod;
+        __mfPromiseState.missingShares?.delete(${escapeGeneratedStringLiteral(pkg)});
         __mfApplyHostProvidedExports(mod);
       });
       `;
@@ -2193,6 +2194,8 @@ function generateDeferredHostProvidedExports(
         }
       }).then(() => {
         if (exportModule === undefined) {
+          // get() can miss this rejection, since a settled load leaves pendingShareLoads. Keep the name for it.
+          (__mfPromiseState.missingShares ||= new Set()).add(${escapeGeneratedStringLiteral(pkg)});
           throw new Error("[Module Federation] Shared module ${pkg} was imported before federation bootstrap finished.");
         }
         __mfApplyHostProvidedExports(exportModule);
