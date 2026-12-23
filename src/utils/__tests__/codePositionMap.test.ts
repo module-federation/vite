@@ -37,7 +37,17 @@ describe('createCodePositionMap', () => {
     const positions = createCodePositionMap(source);
 
     expect(positions[source.indexOf('/')]).toBe(0);
-    expect(positions[source.indexOf('export')]).toBe(1);
+    expect(positions[source.lastIndexOf('export')]).toBe(1);
+  });
+
+  it('masks a default-exported regex across a comment and a slash in a character class', () => {
+    const pattern = '/[a/b]/g';
+    const source = `export default /* pattern */ ${pattern}; export const answer = 1;`;
+    const positions = createCodePositionMap(source);
+    const start = source.indexOf(pattern);
+
+    expect(positions.slice(start, start + pattern.length)).not.toContain(1);
+    expect(positions[source.indexOf('export const')]).toBe(1);
   });
 
   it.each(['else', 'do', 'in', 'new', 'delete', 'return', 'default'])(
