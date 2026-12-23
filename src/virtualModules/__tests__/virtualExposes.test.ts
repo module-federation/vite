@@ -44,7 +44,7 @@ describe('virtualExposes', () => {
     ).toBe('virtual:mf-exposes:__mfe_internal___scope_remote_app__nested_remoteEntry_js_x_1');
   });
 
-  it('emits css placeholder only when bundleAllCSS is enabled', () => {
+  it('omits the CSS injector when Vite handles all expose styles', () => {
     const noCssBundleCode = generateExposes(
       getDefaultMockOptions({
         exposes: {
@@ -62,7 +62,9 @@ describe('virtualExposes', () => {
       })
     );
 
-    expect(noCssBundleCode).toContain('const cssAssetMap = {};');
+    expect(noCssBundleCode).not.toContain('cssAssetMap');
+    expect(noCssBundleCode).not.toContain('injectCssAssets');
+    expect(cssBundleCode).toContain('await injectCssAssets("./Button")');
     expect(cssBundleCode).toContain(`const cssAssetMap = "${getExposesCssMapPlaceholder()}";`);
   });
 
