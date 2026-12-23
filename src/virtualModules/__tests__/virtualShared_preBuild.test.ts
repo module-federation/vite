@@ -662,7 +662,10 @@ export function pick<
       return `export const Store = class Store<K, V> {}, first = 1;
 export const Derived = class Derived<K, V> extends Store<K, V> {}, second = 2;
 export const pick = flag ? <T, U>(value: T) => value : null, third = 3;
-export const compared = left < right, fourth = value > { size: 1 }.size;`;
+export const compared = left < right, fourth = value > { size: 1 }.size;
+export const enabled = flag && <Map<Key, Value>>source;
+export const fallback = source || <Map<Key, Value>>defaults;
+export const selected = source ?? <Map<Key, Value>>defaults, last = 5;`;
     }
     if (filePath.endsWith('/repo/packages/relational-multi-declarator.ts')) {
       return 'export const first = left < right, second = value > (fallback);';
@@ -2534,10 +2537,14 @@ describe('writeLoadShareModule', () => {
       'Derived',
       'pick',
       'compared',
+      'enabled',
+      'fallback',
+      'selected',
       'first',
       'second',
       'third',
       'fourth',
+      'last',
     ]);
   });
 
