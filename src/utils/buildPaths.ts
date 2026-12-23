@@ -36,7 +36,8 @@ export function rebaseImport(importSrc: string, dir: string): string {
     return remainder ? './' + remainder : './';
   }
 
-  const upLevels = normalizedDir.split('/').filter(Boolean).length;
+  // A dot segment in output.chunkFileNames does not add a directory level.
+  const upLevels = normalizedDir.split('/').filter((segment) => segment && segment !== '.').length;
   const prefix = upLevels > 0 ? '../'.repeat(upLevels) : './';
 
   if (importSrc.startsWith('./')) {
