@@ -78,6 +78,10 @@ export function getSharePreloadsPlaceholder(options: NormalizedModuleFederationO
   return `__MF_SHARE_PRELOADS__${getVirtualModuleScopeKey(options)}`;
 }
 
+export function getExposePreloadsPlaceholder(options: NormalizedModuleFederationOptions) {
+  return `__MF_EXPOSE_PRELOADS__${getVirtualModuleScopeKey(options)}`;
+}
+
 const localOwnerIds = new WeakMap<NormalizedModuleFederationOptions, number>();
 let nextLocalOwnerId = 1;
 
@@ -1093,8 +1097,6 @@ function generateRuntimeSharedCacheSeedCode(
     };
     const __mfSharePreloads = ${JSON.stringify(command === 'build' ? getSharePreloadsPlaceholder(options) : {})};
     const __mfPreloadLocalProviders = (seedKeys) => {
-      if (typeof document === "undefined") return;
-
       const preloaded = (__mfModuleCache.preloads ||= new Set());
 
       for (const pkg of seedKeys) {
@@ -1114,18 +1116,7 @@ function generateRuntimeSharedCacheSeedCode(
         ) continue;
 
         preloaded.add(descriptor.canonical);
-
-        for (const file of files) {
-          const href = new URL(file, __mfModuleUrl).href;
-          if (preloaded.has(href)) continue;
-          preloaded.add(href);
-
-          const link = document.createElement("link");
-          link.rel = "modulepreload";
-          link.crossOrigin = "";
-          link.href = href;
-          document.head.appendChild(link);
-        }
+        __mfPreloadModules(files);
       }
     };
     var __mfSeedLocalShared = async (seedKeys) => {
@@ -1676,6 +1667,27 @@ export function generateRemoteEntry(
     throw err;
   };
   ${getRuntimeModuleCacheBootstrapCode(exportConditions)}
+
+  const __mfExposePreloads = ${JSON.stringify(command === 'build' ? getExposePreloadsPlaceholder(options) : {})};
+
+  const __mfPreloadModules = (files) => {
+    if (typeof document === "undefined") return;
+
+    const preloaded = (__mfModuleCache.preloads ||= new Set());
+
+    for (const file of files) {
+      const href = new URL(file, __mfModuleUrl).href;
+      if (preloaded.has(href)) continue;
+      preloaded.add(href);
+
+      const link = document.createElement("link");
+      link.rel = "modulepreload";
+      link.crossOrigin = "";
+      link.href = href;
+      document.head.appendChild(link);
+    }
+  };
+
   const initTokens = {}
   const shareScopeNames = Array.isArray(${toSafeJsLiteral(options.shareScope)}) ? ${toSafeJsLiteral(options.shareScope)} : [${toSafeJsLiteral(options.shareScope)}]
   const shareScopeName = ${toSafeJsLiteral(
@@ -2738,6 +2750,8 @@ export function generateRemoteEntry(
   }
 
   async function getExposes(moduleName) {
+    __mfPreloadModules(__mfExposePreloads[moduleName] ?? []);
+
     // init() failures surface from init() itself; get() only waits for it to settle.
     if (__mfInitsInFlight) await __mfInitsSettled
     const exposesMap = await getExposesMap()

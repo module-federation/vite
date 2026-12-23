@@ -7,12 +7,21 @@ import {
 } from '../../utils/normalizeModuleFederationOptions';
 import {
   addUsedShares,
+  getExposePreloadsPlaceholder,
   getSharePreloadsPlaceholder,
 } from '../../virtualModules/virtualRemoteEntry';
 import pluginSharePreloads from '../pluginSharePreloads';
 
 function chunk(fileName: string, overrides: Partial<Rollup.RenderedChunk> = {}) {
-  return { type: 'chunk', fileName, moduleIds: [], modules: {}, imports: [], ...overrides };
+  return {
+    type: 'chunk',
+    fileName,
+    moduleIds: [],
+    modules: {},
+    imports: [],
+    dynamicImports: [],
+    ...overrides,
+  };
 }
 
 function createInstance(
@@ -123,5 +132,103 @@ describe('pluginSharePreloads', () => {
     );
 
     expect(code).toBe('const p = {};');
+  });
+
+  describe('exposes', () => {
+    async function renderExposes(
+      entry: ReturnType<typeof chunk>,
+      others: ReturnType<typeof chunk>[],
+      build: Partial<ResolvedConfig['build']> = {}
+    ) {
+      const options = normalizeModuleFederationOptions({
+        name: 'remote',
+        exposes: { './Card': './Card.js', './Missing': './Missing.js' },
+      });
+
+      const plugin = pluginSharePreloads(options);
+      callHook(plugin.configResolved, {} as never, { build } as ResolvedConfig);
+
+      const resolve = async (source: string) =>
+        source === './Card.js' ? { id: '/Card.js' } : null;
+
+      const result = await callHook(
+        plugin.renderChunk,
+        { resolve } as unknown as Rollup.PluginContext,
+        `const e = "${getExposePreloadsPlaceholder(options)}";`,
+        entry as unknown as Rollup.RenderedChunk,
+        { format: 'es' } as Rollup.NormalizedOutputOptions,
+        {
+          chunks: Object.fromEntries([entry, ...others].map((file) => [file.fileName, file])),
+        } as never
+      );
+
+      return (result as { code: string }).code;
+    }
+
+    const entry = chunk('remote/entry.js', {
+      imports: ['assets/common.js'],
+      dynamicImports: ['assets/Card.js', 'assets/Other.js'],
+    });
+
+    const dependencies = [
+      chunk('assets/common.js'),
+      chunk('assets/Other.js'),
+      chunk('assets/ui.js', { imports: ['assets/theme.js'], dynamicImports: ['assets/lazy.js'] }),
+      chunk('assets/theme.js'),
+      chunk('assets/lazy.js'),
+    ];
+
+    it.each([
+      ['its facade', { facadeModuleId: '/Card.js' }],
+      ['a chunk that contains it', { moduleIds: ['/ui.js', '/Card.js'] }],
+    ])('lists the static imports of an expose imported through %s', async (_name, target) => {
+      const code = await renderExposes(entry, [
+        chunk('assets/Card.js', { imports: ['assets/common.js', 'assets/ui.js'], ...target }),
+        ...dependencies,
+      ]);
+
+      expect(code).toBe(
+        'const e = {"./Card":["../assets/Card.js","../assets/ui.js","../assets/theme.js"]};'
+      );
+    });
+
+    it('skips chunks that only hold extracted CSS', async () => {
+      const code = await renderExposes(entry, [
+        chunk('assets/Card.js', {
+          facadeModuleId: '/Card.js',
+          imports: ['assets/style.js', 'assets/tokens.js'],
+        }),
+        chunk('assets/style.js', {
+          moduleIds: ['/style.css'],
+          modules: { '/style.css': { renderedLength: 0 } as Rollup.RenderedModule },
+        }),
+        chunk('assets/tokens.js', {
+          moduleIds: ['/tokens.module.css'],
+          modules: { '/tokens.module.css': { renderedLength: 20 } as Rollup.RenderedModule },
+        }),
+      ]);
+
+      expect(code).toBe('const e = {"./Card":["../assets/Card.js","../assets/tokens.js"]};');
+    });
+
+    it('skips the local fallback of a share wrapper', async () => {
+      const wrapper = 'assets/vue__loadShare__.js';
+      const fallback = 'assets/vue__prebuild__.js';
+
+      const code = await renderExposes(entry, [
+        chunk('assets/Card.js', { facadeModuleId: '/Card.js', imports: [wrapper] }),
+        chunk(wrapper, { imports: [fallback, 'assets/common.js'] }),
+        chunk(fallback),
+        chunk('assets/common.js'),
+      ]);
+
+      expect(code).toBe(`const e = {"./Card":["../assets/Card.js","../${wrapper}"]};`);
+    });
+
+    it('leaves the table empty when module preloading is disabled', async () => {
+      const card = chunk('assets/Card.js', { facadeModuleId: '/Card.js' });
+
+      expect(await renderExposes(entry, [card], { modulePreload: false })).toBe('const e = {};');
+    });
   });
 });
