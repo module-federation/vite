@@ -1105,7 +1105,7 @@ function createEarlyVirtualModulesPlugin(
                 if (
                   !reactDomSelfReference &&
                   ((importerPackage === getPackageName(key) &&
-                    keepsOwnPackageEdge(importer, shared, root)) ||
+                    keepsOwnPackageEdge(importer, key, shared, root)) ||
                     (importerPackage && isSharedPackageDependency(key, importerPackage)))
                 )
                   return;
@@ -1163,7 +1163,7 @@ function createEarlyVirtualModulesPlugin(
                   if (
                     importerPackage === getPackageName(args.path) &&
                     !isReactDomSelfReference(args.path, args.importer) &&
-                    keepsOwnPackageEdge(args.importer, shared, root)
+                    keepsOwnPackageEdge(args.importer, key, shared, root)
                   )
                     return;
                   if (importerPackage && isSharedPackageDependency(key, importerPackage)) return;

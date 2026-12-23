@@ -215,13 +215,17 @@ export function getSharedPackageFromFile(
 /**
  * Whether an import of its own package from `importer` keeps an ordinary module edge. Internal
  * files and files of shared subpaths do; a file published only under an unshared subpath (e.g.
- * `vue/sub` when only `vue` is shared) imports the shared root like any consumer.
+ * `vue/sub` when only `vue` is shared) imports the shared root like any consumer. So does every
+ * file when `key` is `import: false`: the share has no local fallback to stay coherent with, and
+ * an ordinary edge would bundle a second instance next to the host's.
  */
 export function keepsOwnPackageEdge(
   importer: string | undefined,
+  key: string,
   shared: NormalizedShared,
   cwd = getPackageDetectionCwd()
 ): boolean {
+  if (shared[key].shareConfig.import === false) return false;
   const nodeModulePackage = importer && getPackageNameFromNodeModulePath(importer);
   if (!nodeModulePackage) return true;
   // Without `exports` every file is public at its own path, which never names a share key.
@@ -1022,7 +1026,7 @@ export function proxySharedModule(options: {
           // Compare package roots because `key` may be an explicit subpath or a
           // trailing-slash wildcard share key.
           const importerPackage = getSharedPackageFromFile(importer, shared);
-          if (importerPackage === getPackageName(key) && keepsOwnPackageEdge(importer, shared))
+          if (importerPackage === getPackageName(key) && keepsOwnPackageEdge(importer, key, shared))
             return;
           // A dependency of the shared package that imports it back (a package-level
           // cycle) keeps its ordinary edge too. Proxying it would place the loadShare
