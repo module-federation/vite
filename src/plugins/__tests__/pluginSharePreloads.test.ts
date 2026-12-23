@@ -192,6 +192,39 @@ describe('pluginSharePreloads', () => {
       );
     });
 
+    it('skips chunks that only hold extracted CSS', async () => {
+      const code = await renderExposes(entry, [
+        chunk('assets/Card.js', {
+          facadeModuleId: '/Card.js',
+          imports: ['assets/style.js', 'assets/tokens.js'],
+        }),
+        chunk('assets/style.js', {
+          moduleIds: ['/style.css'],
+          modules: { '/style.css': { renderedLength: 0 } as Rollup.RenderedModule },
+        }),
+        chunk('assets/tokens.js', {
+          moduleIds: ['/tokens.module.css'],
+          modules: { '/tokens.module.css': { renderedLength: 20 } as Rollup.RenderedModule },
+        }),
+      ]);
+
+      expect(code).toBe('const e = {"./Card":["../assets/Card.js","../assets/tokens.js"]};');
+    });
+
+    it('skips the local fallback of a share wrapper', async () => {
+      const wrapper = 'assets/vue__loadShare__.js';
+      const fallback = 'assets/vue__prebuild__.js';
+
+      const code = await renderExposes(entry, [
+        chunk('assets/Card.js', { facadeModuleId: '/Card.js', imports: [wrapper] }),
+        chunk(wrapper, { imports: [fallback, 'assets/common.js'] }),
+        chunk(fallback),
+        chunk('assets/common.js'),
+      ]);
+
+      expect(code).toBe(`const e = {"./Card":["../assets/Card.js","../${wrapper}"]};`);
+    });
+
     it('leaves the table empty when module preloading is disabled', async () => {
       const card = chunk('assets/Card.js', { facadeModuleId: '/Card.js' });
 

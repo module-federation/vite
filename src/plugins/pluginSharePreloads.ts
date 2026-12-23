@@ -7,6 +7,7 @@ import {
   type NormalizedModuleFederationOptions,
 } from '../utils/normalizeModuleFederationOptions';
 import { isServerBuildContext } from '../utils/remoteConsumerTarget';
+import { LOAD_SHARE_TAG, PREBUILD_TAG } from '../virtualModules/shareTags';
 import { getVirtualExposesId } from '../virtualModules/virtualExposes';
 import {
   getExposePreloadsPlaceholder,
@@ -21,13 +22,34 @@ const isRemovedCssChunk = ({ moduleIds, modules }: Rollup.RenderedChunk) =>
 
 type RenderedChunks = Record<string, Rollup.RenderedChunk>;
 
-function createPreloadCollector(chunks: RenderedChunks, entry: Rollup.RenderedChunk) {
+const isDeferredFallbackImport = (importer: string, imported: string) =>
+  importer.includes(LOAD_SHARE_TAG) && imported.includes(PREBUILD_TAG);
+
+function getFinalStaticImports(chunks: RenderedChunks) {
+  return Object.fromEntries(
+    Object.entries(chunks)
+      .filter(([, chunk]) => !isRemovedCssChunk(chunk))
+      .map(([fileName, { type, imports, dynamicImports, modules }]) => [
+        fileName,
+        {
+          type,
+          fileName,
+          modules,
+          dynamicImports,
+          imports: imports.filter((imported) => !isDeferredFallbackImport(fileName, imported)),
+        },
+      ])
+  );
+}
+
+function createPreloadCollector(renderedChunks: RenderedChunks, entry: Rollup.RenderedChunk) {
+  const chunks = getFinalStaticImports(renderedChunks);
   const loaded = new Set(collectStaticChunks(chunks, [entry.fileName]));
   const directory = path.posix.dirname(entry.fileName);
 
   return (roots: string[]) =>
     collectStaticChunks(chunks, roots)
-      .filter((chunk) => !loaded.has(chunk) && !isRemovedCssChunk(chunks[chunk.fileName]))
+      .filter((chunk) => !loaded.has(chunk))
       .map((chunk) => path.posix.relative(directory, chunk.fileName));
 }
 
