@@ -20,7 +20,10 @@ import pluginDevRemoteHmr, { shouldIgnoreFile } from './plugins/pluginDevRemoteH
 import pluginExternalRuntimeCore from './plugins/pluginExternalRuntimeCore';
 import pluginLazyConsumeOnlyShares from './plugins/pluginLazyConsumeOnlyShares';
 import pluginManifest from './plugins/pluginMFManifest';
-import pluginModuleParseEnd, { createModuleParseController } from './plugins/pluginModuleParseEnd';
+import pluginModuleParseEnd, {
+  createModuleParseController,
+  getSharedRequireSignal,
+} from './plugins/pluginModuleParseEnd';
 import pluginProxyRemoteEntry from './plugins/pluginProxyRemoteEntry';
 import pluginProxyRemotes from './plugins/pluginProxyRemotes';
 import pluginSharePreloads from './plugins/pluginSharePreloads';
@@ -1074,7 +1077,6 @@ function createEarlyVirtualModulesPlugin(
                 const optimizedRequirePrefix = 'module-federation:optimized-require-';
                 if (!id.startsWith(optimizedRequirePrefix)) return;
                 const sourcePackage = id.slice(optimizedRequirePrefix.length);
-                if (sourcePackage !== 'react' && sourcePackage !== 'react-dom') return;
                 const loadSharePath = getLoadShareModulePath(sourcePackage, options);
                 // Keep the raw virtual id in Rolldown's generated optimized
                 // dependency. Vite runs import analysis over the emitted file;
@@ -1120,15 +1122,29 @@ function createEarlyVirtualModulesPlugin(
                 const isReactDomRequire =
                   resolveOptions?.kind?.startsWith('require') &&
                   isReactDomSelfReference(source, importer);
+                // The package's own CommonJS files must not reach the local copy of an
+                // `import: false` share.
+                const isConsumeOnlySelfReference =
+                  shareItem.shareConfig?.import === false &&
+                  importerPackage === getPackageName(key);
+                const isConsumeOnlyRequire =
+                  resolveOptions?.kind?.startsWith('require') && isConsumeOnlySelfReference;
                 if (
                   resolveOptions?.kind?.startsWith('require') &&
                   !isReactRequire &&
-                  !isReactDomRequire
+                  !isReactDomRequire &&
+                  !isConsumeOnlyRequire
                 )
                   return;
-                if (isCommonJsImporter(importer) && !isReactSingleton && !isReactDomRequire) return;
+                if (
+                  isCommonJsImporter(importer) &&
+                  !isReactSingleton &&
+                  !isReactDomRequire &&
+                  !isConsumeOnlySelfReference
+                )
+                  return;
                 if (resolveOptions?.kind !== 'entry-point') addUsedShares(source, options);
-                if (isReactRequire || isReactDomRequire) {
+                if (isReactRequire || isReactDomRequire || isConsumeOnlyRequire) {
                   writeSharedModules(source, shareItem);
                   return { id: `module-federation:optimized-require-${source}` };
                 }
@@ -1652,7 +1668,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
     const key = findSharedKey(pkg, shared);
     if (!key || shared[key].shareConfig.import !== false) return undefined;
 
-    return moduleParseController.parsePromise.then((completion) => {
+    const analyzedUsage = moduleParseController.parsePromise.then((completion) => {
       if (!completion.complete) {
         // The fallback is safe but invisible: without this the build silently
         // pays the barrier's timeout and emits the complete export surface.
@@ -1671,6 +1687,11 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       }
       return getSharedExportUsage(pkg, shared[key], key, options);
     });
+    // A require can use any export, so there is nothing to wait for.
+    return Promise.race([
+      analyzedUsage,
+      getSharedRequireSignal(moduleParseController, pkg).promise.then(() => undefined),
+    ]);
   };
 
   // Isolates runtimeInit, loadShare wrappers and the preload helper in their own
@@ -2223,6 +2244,8 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       shared,
       federationOptions: options,
       getParsePromise: () => moduleParseController.parsePromise,
+      onConsumeOnlyRequire: (source) =>
+        getSharedRequireSignal(moduleParseController, source).resolve(),
     }),
     pluginLazyConsumeOnlyShares(options),
     {

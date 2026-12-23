@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { dirname, join, resolve } from 'path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
@@ -92,7 +92,7 @@ describe('shared dependencies', () => {
   it('does not bundle an import:false share through one of its unshared subpaths', async () => {
     // Same shape as `react/compiler-runtime`: the public subpath only re-exports an internal
     // file, and that file requires the package root.
-    const root = mkdtempSync(join(tmpdir(), 'mf-consume-only-subpath-'));
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'mf-consume-only-subpath-')));
     onTestFinished(() => rmSync(root, { recursive: true, force: true }));
     const files = {
       'index.html': '',
@@ -124,6 +124,13 @@ describe('shared dependencies', () => {
       );
 
     expect(await buildRemote({})).toContain('host-lib-root-source');
+    expect(await buildRemote({ import: false })).not.toContain('host-lib-root-source');
+
+    // An ES import that already waits for the export analysis must not deadlock with the require.
+    writeFileSync(
+      join(root, 'expose.js'),
+      "import { state } from 'host-lib';\nimport { read } from 'host-lib/sub';\nexport const value = () => state + read();\n"
+    );
     expect(await buildRemote({ import: false })).not.toContain('host-lib-root-source');
   });
 

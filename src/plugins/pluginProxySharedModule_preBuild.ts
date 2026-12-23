@@ -599,8 +599,14 @@ export function proxySharedModule(options: {
   shared?: NormalizedShared;
   federationOptions: NormalizedModuleFederationOptions;
   getParsePromise?: () => Promise<unknown>;
+  onConsumeOnlyRequire?: (source: string) => void;
 }): Plugin[] {
-  const { shared = {}, federationOptions, getParsePromise = () => Promise.resolve() } = options;
+  const {
+    shared = {},
+    federationOptions,
+    getParsePromise = () => Promise.resolve(),
+    onConsumeOnlyRequire,
+  } = options;
   let _config: ResolvedConfig | undefined;
   // Vite 5 has no environment object; its instances share the resolved config.
   const getBuildImportAnalysis = (environment?: Environment) =>
@@ -1121,6 +1127,12 @@ export function proxySharedModule(options: {
             for (const observe of (_config && sharedImportObservers.get(_config)) || []) {
               if (observe !== observeSharedImport) observe(shareSource, aliasedImport);
             }
+          }
+          if (
+            shared[key].shareConfig.import === false &&
+            resolveOptions.custom?.['node-resolve']?.isRequire
+          ) {
+            onConsumeOnlyRequire?.(shareSource);
           }
           return this.resolve(loadSharePath, importer, { skipSelf: true });
         },

@@ -44,12 +44,28 @@ export function createModuleParseController() {
     // reached module imports it; until then they wait in `deferredImports`.
     reached: new Set<string>(),
     deferredImports: new Map<string, () => void>(),
+    sharedRequireSignals: new Map<string, { promise: Promise<void>; resolve: () => void }>(),
     lastLoadedModule: '',
     lastParsedModule: '',
   };
 }
 
 type ModuleParseController = ReturnType<typeof createModuleParseController>;
+
+/**
+ * Settles once a file requires `source`. Vite 5-7's CommonJS plugin loads a required module before
+ * it finishes parsing the importer, so a wrapper that waits for `parsePromise` would deadlock.
+ */
+export function getSharedRequireSignal(controller: ModuleParseController, source: string) {
+  let signal = controller.sharedRequireSignals.get(source);
+  if (!signal) {
+    let resolve!: () => void;
+    const promise = new Promise<void>((settle) => (resolve = settle));
+    signal = { promise, resolve };
+    controller.sharedRequireSignals.set(source, signal);
+  }
+  return signal;
+}
 
 function clearParseTimeout(controller: ModuleParseController) {
   if (controller.parseTimeout) {
@@ -76,6 +92,7 @@ function resetParseState(controller: ModuleParseController) {
   controller.pendingProbes = new Map();
   controller.reached = new Set();
   controller.deferredImports = new Map();
+  controller.sharedRequireSignals = new Map();
   controller.discardWarned = false;
   controller.lastLoadedModule = '';
   controller.lastParsedModule = '';
