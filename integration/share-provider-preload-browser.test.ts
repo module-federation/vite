@@ -123,3 +123,52 @@ describe('local share providers of a remote', () => {
     expect(result).toEqual({ value: 'host-alpha beta gamma', evaluated: ['beta', 'gamma'] });
   }, 30_000);
 });
+
+describe('CSS shared by several local share providers', () => {
+  it('is loaded without requesting a script the build removed', async () => {
+    const outDir = await mkdtemp(path.join(tmpdir(), 'mf-share-preload-css-'));
+    let server: StaticServer | undefined;
+    let browser: Awaited<ReturnType<typeof createBrowser>> | undefined;
+
+    try {
+      await buildFixtureTo('styled-shares-remote', outDir, {
+        name: 'styledRemote',
+        filename: 'remoteEntry.js',
+        exposes: { './Module': './exposed-module.js' },
+        shared: { base: {}, card: {}, dialog: {} },
+        dts: false,
+      });
+
+      await writeFile(
+        path.join(outDir, 'host.html'),
+        `<!doctype html>
+<script type="module">
+  const container = await import('./remoteEntry.js');
+  await container.init({});
+  const factory = await container.get('./Module');
+  window.__result = factory().value;
+</script>`
+      );
+
+      server = await serveDirectory(outDir);
+      browser = await createBrowser();
+      const page = await browser.newPage();
+
+      const missing: string[] = [];
+      page.on('response', (response) => {
+        if (response.status() === 404) missing.push(response.url());
+      });
+
+      await page.goto(`${server.origin}/host.html`);
+      await page.waitForFunction(() => '__result' in window, null, { timeout: 15_000 });
+      await page.waitForLoadState('networkidle');
+
+      expect(await page.evaluate(() => (window as any).__result)).toBe('base card base dialog');
+      expect(missing).toEqual([]);
+    } finally {
+      await browser?.close();
+      await server?.close();
+      await rm(outDir, { recursive: true, force: true });
+    }
+  }, 60_000);
+});
