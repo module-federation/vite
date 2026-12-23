@@ -81,6 +81,27 @@ describe('generateRuntimePluginOption - safe JS literal', () => {
     );
   });
 
+  it.each([
+    ['serializeRuntimeOptions', serializeRuntimeOptions],
+    ['toSafeJsLiteral', toSafeJsLiteral],
+  ] as const)('preserves own __proto__ properties with %s', (_name, serialize) => {
+    const input = JSON.parse('{"__proto__":{"flag":true},"items":[{"x":1,"__proto__":null}]}');
+    const result = new Function(`return (${serialize(input)});`)();
+    expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+    expect(Object.hasOwn(result, '__proto__')).toBe(true);
+    expect(result.__proto__).toEqual({ flag: true });
+    expect(result.flag).toBeUndefined();
+    expect(Object.getPrototypeOf(result.items[0])).toBe(Object.prototype);
+    expect(Object.hasOwn(result.items[0], '__proto__')).toBe(true);
+    expect(result.items[0].__proto__).toBeNull();
+  });
+
+  it('leaves text resembling a __proto__ property unchanged', () => {
+    const input = { text: '{"__proto__":"value"}' };
+    expect(toSafeJsLiteral(input)).toBe(JSON.stringify(input));
+    expect(new Function(`return (${serializeRuntimeOptions(input)});`)()).toEqual(input);
+  });
+
   it('serializes repeated references without treating them as circular', () => {
     const shared = { nested: { value: 1 } };
 
