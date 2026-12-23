@@ -1079,6 +1079,11 @@ describe('normalizeModuleFederationOption', () => {
           '19.2.0+',
           '19.2.0-',
           '19.2.0-+build',
+          '19.2.0-rc..0+build.5',
+          '19.2.0-rc.0+build..5',
+          '19.2.0-rc.0+build_test',
+          '19.2.0-rc.0+.',
+          '19.2.0-rc.0+build.',
           '+build',
         ]) {
           writeFixture({ react: range });
@@ -1100,6 +1105,7 @@ describe('normalizeModuleFederationOption', () => {
           '^19.2.0-rc.0',
           '^19.2.0+build.5',
           '^19.2.0-rc.0+build.5',
+          '>=19.2.0-rc-1.0+build-5.007 <20',
         ]) {
           writeFixture({ react: range });
           const shared = normalizeModuleFederationOptions({
@@ -1300,6 +1306,9 @@ describe('normalizeModuleFederationOption', () => {
       for (const [requiredVersion, expected] of [
         ['^19.1.1', '19.1.1'],
         ['>=1.2.3-beta.1', '1.2.3-beta.1'],
+        ['>=1.2.3-rc.0+build.5 <2', '1.2.3-rc.0+build.5'],
+        ['^1.2.3+build.007', '1.2.3+build.007'],
+        ['^1.2.3-rc.0+build..5', '1.2.3'],
         ['workspace:^', undefined],
         [`${'9'.repeat(100_000)}x1.2.3`, '1.2.3'],
       ] as const) {

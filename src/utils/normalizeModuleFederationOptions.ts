@@ -215,13 +215,6 @@ function inferVersionFromRequiredVersion(
 
   const isDigit = (char: string | undefined): boolean =>
     char !== undefined && char >= '0' && char <= '9';
-  const isSuffixChar = (char: string | undefined): boolean =>
-    char !== undefined &&
-    ((char >= '0' && char <= '9') ||
-      (char >= 'A' && char <= 'Z') ||
-      (char >= 'a' && char <= 'z') ||
-      char === '.' ||
-      char === '-');
 
   let index = 0;
   while (index < requiredVersion.length) {
@@ -243,12 +236,11 @@ function inferVersionFromRequiredVersion(
     if (!isDigit(requiredVersion[index])) continue;
     while (isDigit(requiredVersion[index])) index += 1;
 
-    if (
-      (requiredVersion[index] === '-' || requiredVersion[index] === '+') &&
-      isSuffixChar(requiredVersion[index + 1])
-    ) {
-      index += 1;
-      while (isSuffixChar(requiredVersion[index])) index += 1;
+    if (requiredVersion[index] === '-' || requiredVersion[index] === '+') {
+      let end = index;
+      while (end < requiredVersion.length && !/[\s|]/.test(requiredVersion[end])) end++;
+      const candidate = requiredVersion.slice(start, end);
+      if (SEMVER_COMPARATOR_RE.test(candidate)) return candidate;
     }
     return requiredVersion.slice(start, index);
   }
@@ -267,7 +259,7 @@ function isProtocolRequiredVersion(requiredVersion: string): boolean {
 // a hyphen range. Dist-tags ("latest") and GitHub shorthands ("user/repo") are
 // valid package.json ranges but not semver ranges for runtime satisfy().
 const SEMVER_COMPARATOR_RE =
-  /^(?:[<>=~^]*v?(?:\d+|[xX*])(?:\.(?:\d+|[xX*]))*(?:-[\w.-]+)?(?:\+[\w.-]+)?|[<>=~^]+|[xX*]|-)$/;
+  /^(?:[<>=~^]*v?(?:\d+|[xX*])(?:\.(?:\d+|[xX*]))*(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?|[<>=~^]+|[xX*]|-)$/;
 
 function isSemverRange(range: string): boolean {
   return range.split('||').every((alternative) => {
