@@ -85,27 +85,38 @@ function resolveExportsEntry(
   exportsField: unknown,
   conditions = DEFAULT_EXPORT_CONDITIONS
 ): string | undefined {
-  return resolveExportsEntryWithConditions(exportsField, new Set(conditions));
+  return resolveExportsEntryWithConditions(exportsField, new Set(conditions)) ?? undefined;
 }
 
+/**
+ * Node's PACKAGE_TARGET_RESOLVE: a path, `null` when the package blocks the
+ * request, or `undefined` when no branch applies. The difference matters inside
+ * a condition object: the first matching condition decides, so
+ * `{ "browser": null, "default": "./server.js" }` blocks browser consumers
+ * instead of falling through to `default`. Array fallbacks skip a `null` and try
+ * the next target.
+ */
 function resolveExportsEntryWithConditions(
   exportsField: unknown,
   conditions: ReadonlySet<string>
-): string | undefined {
+): string | null | undefined {
   if (typeof exportsField === 'string') return exportsField;
-  if (!exportsField || typeof exportsField !== 'object') return undefined;
+  if (exportsField === null) return null;
+  if (typeof exportsField !== 'object') return undefined;
 
   if (Array.isArray(exportsField)) {
+    if (exportsField.length === 0) return null;
+    let result: null | undefined;
     for (const target of exportsField) {
       const resolved = resolveExportsEntryWithConditions(target, conditions);
-      if (resolved) return resolved;
+      if (typeof resolved === 'string') return resolved;
+      if (resolved === null) result = null;
     }
-    return undefined;
+    return result;
   }
 
   const record = exportsField as Record<string, unknown>;
-  const rootExport = record['.'];
-  if (rootExport) return resolveExportsEntryWithConditions(rootExport, conditions);
+  if ('.' in record) return resolveExportsEntryWithConditions(record['.'], conditions);
 
   // Conditional exports are matched in package.json key order. Conditions
   // identify the active branches, but their own order does not affect which
@@ -113,7 +124,7 @@ function resolveExportsEntryWithConditions(
   for (const [condition, value] of Object.entries(record)) {
     if (condition !== 'default' && !conditions.has(condition)) continue;
     const target = resolveExportsEntryWithConditions(value, conditions);
-    if (target) return target;
+    if (target !== undefined) return target;
   }
 
   return undefined;
