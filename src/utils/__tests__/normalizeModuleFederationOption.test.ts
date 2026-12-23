@@ -986,7 +986,7 @@ describe('normalizeModuleFederationOption', () => {
 
         // Real ranges — including leading spaces / compound OR — stay unchanged.
         // Do not use isRequiredVersion(); it only checks a prefix regex.
-        for (const range of ['^19.0.0', ' >= 8.0.0', '* || ^8.0.0']) {
+        for (const range of ['^19.0.0', ' >= 8.0.0', '* || ^8.0.0', '^19.2.0-rc.0+build.5']) {
           const shared = normalizeModuleFederationOptions({
             ...minimalOptions,
             shared: {
@@ -1083,7 +1083,21 @@ describe('normalizeModuleFederationOption', () => {
       });
 
       it('ignores non-semver dependency ranges from package.json', () => {
-        for (const range of ['latest', 'next', 'facebook/react', 'github:facebook/react']) {
+        for (const range of [
+          'latest',
+          'next',
+          'facebook/react',
+          'github:facebook/react',
+          '19.2.0+',
+          '19.2.0-',
+          '19.2.0-+build',
+          '19.2.0-rc..0+build.5',
+          '19.2.0-rc.0+build..5',
+          '19.2.0-rc.0+build_test',
+          '19.2.0-rc.0+.',
+          '19.2.0-rc.0+build.',
+          '+build',
+        ]) {
           writeFixture({ react: range });
           const shared = normalizeModuleFederationOptions({
             ...minimalOptions,
@@ -1094,7 +1108,17 @@ describe('normalizeModuleFederationOption', () => {
       });
 
       it('keeps semver dependency ranges from package.json', () => {
-        for (const range of ['~19.2.0', '>=19.0.0 <20', '19.x', '1.2.3 - 2.3.4', 'v19.2.7']) {
+        for (const range of [
+          '~19.2.0',
+          '>=19.0.0 <20',
+          '19.x',
+          '1.2.3 - 2.3.4',
+          'v19.2.7',
+          '^19.2.0-rc.0',
+          '^19.2.0+build.5',
+          '^19.2.0-rc.0+build.5',
+          '>=19.2.0-rc-1.0+build-5.007 <20',
+        ]) {
           writeFixture({ react: range });
           const shared = normalizeModuleFederationOptions({
             ...minimalOptions,
@@ -1294,6 +1318,9 @@ describe('normalizeModuleFederationOption', () => {
       for (const [requiredVersion, expected] of [
         ['^19.1.1', '19.1.1'],
         ['>=1.2.3-beta.1', '1.2.3-beta.1'],
+        ['>=1.2.3-rc.0+build.5 <2', '1.2.3-rc.0+build.5'],
+        ['^1.2.3+build.007', '1.2.3+build.007'],
+        ['^1.2.3-rc.0+build..5', '1.2.3'],
         ['workspace:^', undefined],
         [`${'9'.repeat(100_000)}x1.2.3`, '1.2.3'],
       ] as const) {
