@@ -516,6 +516,7 @@ vi.mock('fs', () => ({
       filePath.endsWith('/repo/packages/semicolonless-statements.js') ||
       filePath.endsWith('/repo/packages/generic-and-multi.ts') ||
       filePath.endsWith('/repo/packages/relational-multi-declarator.ts') ||
+      filePath.endsWith('/repo/packages/type-argument-followers.ts') ||
       filePath.endsWith('/repo/packages/multi-declarator.js') ||
       filePath.endsWith('/repo/packages/postfix-multi-declarator.js') ||
       filePath.endsWith('/repo/packages/default-regex.js') ||
@@ -657,6 +658,15 @@ export function pick<
     }
     if (filePath.endsWith('/repo/packages/generic-and-multi.ts')) {
       return 'export const first = factory<Result, Options>(), second = 2;';
+    }
+    if (filePath.endsWith('/repo/packages/type-argument-followers.ts')) {
+      return `export const Store = class Store<K, V> {}, first = 1;
+export const Derived = class Derived<K, V> extends Store<K, V> {}, second = 2;
+export const pick = flag ? <T, U>(value: T) => value : null, third = 3;
+export const compared = left < right, fourth = value > { size: 1 }.size;
+export const enabled = flag && <Map<Key, Value>>source;
+export const fallback = source || <Map<Key, Value>>defaults;
+export const selected = source ?? <Map<Key, Value>>defaults, last = 5;`;
     }
     if (filePath.endsWith('/repo/packages/relational-multi-declarator.ts')) {
       return 'export const first = left < right, second = value > (fallback);';
@@ -2506,6 +2516,41 @@ describe('writeLoadShareModule', () => {
     expect(generatedCode).not.toContain(
       'export * from "/repo/packages/relational-multi-declarator.ts"'
     );
+  });
+
+  it('does not read type parameters of class expressions and conditional generics as exports', () => {
+    const pkg = 'mock-package-with-reserved';
+    const mockShareItem: ShareItem = {
+      name: pkg,
+      from: '',
+      version: '1.0.0',
+      shareConfig: {
+        import: '/repo/packages/type-argument-followers.ts',
+        singleton: true,
+        strictVersion: false,
+        requiredVersion: '^1.0.0',
+      },
+      scope: 'default',
+    };
+
+    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+
+    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+
+    expectLiveSingletonProxy(generatedCode, pkg, [
+      'Store',
+      'Derived',
+      'pick',
+      'compared',
+      'enabled',
+      'fallback',
+      'selected',
+      'first',
+      'second',
+      'third',
+      'fourth',
+      'last',
+    ]);
   });
 
   it('enumerates simple multi-declarator exports', () => {

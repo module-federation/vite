@@ -42,8 +42,28 @@ describe('findLikelyTypeArgumentEnd', () => {
   });
 
   it.each([
+    ['const Store = class Store<K, V> {}', '<K, V>'],
+    ['const Store = class Store<K, V> extends Base {}', '<K, V>'],
+    ['const Store = class Store<K, V> implements Shape {}', '<K, V>'],
+  ])('finds class type parameters in %s', (source, expected) => {
+    expect(findTypeArgumentRange(source)).toBe(expected);
+  });
+
+  it.each([
+    ['const pick = flag ? <T, U>(value: T) => value : null;', '<T, U>'],
+    ['const registry = flag && <Map<object, any>>value;', '<Map<object, any>>'],
+    ['const registry = value || <Map<object, any>>fallback;', '<Map<object, any>>'],
+  ])('finds a generic after an operator in %s', (source, expected) => {
+    expect(findTypeArgumentRange(source)).toBe(expected);
+  });
+
+  it.each([
     'const value = left < right;',
     'const first = left < right, second = value > fallback;',
+    'const first = left < right, second = value > { size: 1 }.size;',
+    'const first = flag ? left < right : other, second = value > (fallback);',
+    'const first = mask | left < right, second = value > (fallback);',
+    'const first = flag ? left < right : value > other, second = 2;',
     'const value = factory<Result, Options;',
   ])('fails closed for ambiguous syntax in %s', (source) => {
     expect(findTypeArgumentRange(source)).toBeUndefined();
