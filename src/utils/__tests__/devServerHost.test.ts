@@ -5,6 +5,7 @@ describe('formatDevServerHostForOrigin', () => {
   it.each([
     [undefined, 'localhost'],
     [true, 'localhost'],
+    ['', 'localhost'],
     ['0.0.0.0', 'localhost'],
     ['::', 'localhost'],
     ['localhost', 'localhost'],
