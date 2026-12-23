@@ -2906,6 +2906,11 @@ describe('pluginAddEntry', () => {
         name: 'hostInit',
         fileName: 'assets/chunk-hostInit.D8.js',
       },
+      'assets/chunk-pendingShares.Xy.js': {
+        type: 'chunk',
+        name: 'pendingShares',
+        fileName: 'assets/chunk-pendingShares.Xy.js',
+      },
       'assets/chunk-remoteEntry.u3.js': {
         type: 'chunk',
         name: 'remoteEntry',
@@ -2988,6 +2993,9 @@ describe('pluginAddEntry', () => {
     );
     expect(html).toContain(
       '<link rel="modulepreload" crossorigin href="/app/assets/chunk-remoteEntry.u3.js">'
+    );
+    expect(html).toContain(
+      '<link rel="modulepreload" crossorigin href="/app/assets/chunk-pendingShares.Xy.js">'
     );
     expect(html).toContain(
       '<link rel="modulepreload" crossorigin href="/app/assets/chunk-_virtual_mf-localSharedImportMap___app.Bl.js">'

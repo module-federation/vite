@@ -98,6 +98,8 @@ const isPreloadableVirtualMfChunk = (name: string) =>
 const HOST_INIT_PRELOAD_CHUNKS: ReadonlyArray<(name: string) => boolean> = [
   (name) => name === 'hostInit',
   (name) => name === 'remoteEntry',
+  // The bootstrap imports it after host init, before the app entry.
+  (name) => name === 'pendingShares',
   isPreloadableVirtualMfChunk,
 ];
 
@@ -1350,9 +1352,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
                 bundle,
                 bootstrap.fileName,
                 (chunk) =>
-                  chunk === app ||
-                  chunk.name === 'pendingShares' ||
-                  HOST_INIT_PRELOAD_CHUNKS.some((match) => match(chunk.name)),
+                  chunk === app || HOST_INIT_PRELOAD_CHUNKS.some((match) => match(chunk.name)),
                 undefined,
                 app.fileName
               );
