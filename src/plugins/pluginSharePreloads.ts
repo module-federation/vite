@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import type { Plugin, ResolvedConfig, Rollup } from 'vite';
+import { isCSSRequest, type Plugin, type ResolvedConfig, type Rollup } from 'vite';
 import { CodeRewriter } from '../utils/codeRewriter';
 import { collectStaticChunks } from '../utils/cssModuleHelpers';
 import {
@@ -12,6 +12,10 @@ import {
   getSharePreloadsPlaceholder,
   getUsedShares,
 } from '../virtualModules/virtualRemoteEntry';
+
+const isRemovedCssChunk = ({ moduleIds, modules }: Rollup.RenderedChunk) =>
+  moduleIds.some(isCSSRequest) &&
+  Object.values(modules).every(({ renderedLength }) => renderedLength === 0);
 
 async function collectSharePreloads(
   context: Rollup.PluginContext,
@@ -34,7 +38,7 @@ async function collectSharePreloads(
     if (!provider) continue;
 
     sharePreloads[pkg] = collectStaticChunks(chunks, [provider.fileName])
-      .filter((chunk) => !loaded.has(chunk))
+      .filter((chunk) => !loaded.has(chunk) && !isRemovedCssChunk(chunks[chunk.fileName]))
       .map((chunk) => path.posix.relative(directory, chunk.fileName));
   }
 

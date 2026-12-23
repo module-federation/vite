@@ -12,7 +12,7 @@ import {
 import pluginSharePreloads from '../pluginSharePreloads';
 
 function chunk(fileName: string, overrides: Partial<Rollup.RenderedChunk> = {}) {
-  return { type: 'chunk', fileName, moduleIds: [], imports: [], ...overrides };
+  return { type: 'chunk', fileName, moduleIds: [], modules: {}, imports: [], ...overrides };
 }
 
 function createInstance(
@@ -66,6 +66,22 @@ describe('pluginSharePreloads', () => {
     );
 
     expect(code).toBe('const p = {"alpha":["../assets/alpha.js","alpha-core.js"]};');
+  });
+
+  it('skips chunks that only hold extracted CSS', async () => {
+    const code = await render(createInstance('remote'), chunk('entry.js'), [
+      chunk('alpha.js', { moduleIds: ['/alpha.js'], imports: ['style.js', 'tokens.js'] }),
+      chunk('style.js', {
+        moduleIds: ['/style.css'],
+        modules: { '/style.css': { renderedLength: 0 } as Rollup.RenderedModule },
+      }),
+      chunk('tokens.js', {
+        moduleIds: ['/tokens.module.css'],
+        modules: { '/tokens.module.css': { renderedLength: 20 } as Rollup.RenderedModule },
+      }),
+    ]);
+
+    expect(code).toBe('const p = {"alpha":["alpha.js","tokens.js"]};');
   });
 
   it('only fills the table of its own instance', async () => {
