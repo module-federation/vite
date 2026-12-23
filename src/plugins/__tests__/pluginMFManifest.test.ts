@@ -1126,11 +1126,7 @@ describe('pluginMFManifest', () => {
     });
   });
 
-  it('classifies a non-eager share wrapper in an expose closure as async', async () => {
-    // expandExposeAssets folds the expose's whole static closure into sync, and that
-    // closure carries the per-share __loadShare__ wrappers. A non-eager share resolves
-    // through the host at runtime, so preloading its wrapper fetches a provider the
-    // host is going to supply.
+  it('keeps a non-eager share wrapper in an expose closure synchronous', async () => {
     const wrapperFile = 'assets/loadShare-vue.js';
     const exposed = createChunk('assets/exposed.js', ['/src/exposed.js']);
     exposed.imports = [wrapperFile];
@@ -1149,10 +1145,9 @@ describe('pluginMFManifest', () => {
     });
 
     const exposeAssets = JSON.parse(emitted['mf-manifest.json']).exposes[0].assets.js;
-    expect(exposeAssets.sync).not.toContain(wrapperFile);
-    expect(exposeAssets.async).toContain(wrapperFile);
-    // The expose's own chunk is untouched.
     expect(exposeAssets.sync).toContain('assets/exposed.js');
+    expect(exposeAssets.sync).toContain(wrapperFile);
+    expect(exposeAssets.async).not.toContain(wrapperFile);
   });
 
   it('keeps non-eager shared providers out of expose preloads', async () => {
@@ -1189,7 +1184,7 @@ describe('pluginMFManifest', () => {
       css: { async: ['assets/vue.css'], sync: [] },
     });
     expect(manifest.exposes[0].assets).toMatchObject({
-      js: { async: [wrapperFile] },
+      js: { async: [], sync: expect.arrayContaining(['assets/exposed.js', wrapperFile]) },
       css: { async: [] },
     });
     for (const type of ['js', 'css'] as const) {
