@@ -94,10 +94,16 @@ function getPrebuildResolutionSource(pkgName: string, shareItem?: ShareItem): st
   return getConcreteSharedImportSource(pkgName, shareItem) || pkgName;
 }
 
-function tryResolveFromProjectRoot(source: string): string | undefined {
+function tryResolveFromProjectRoot(
+  source: string,
+  exportConditions?: string[]
+): string | undefined {
   if (path.isAbsolute(source) || source.startsWith('.') || source.startsWith('/')) return source;
-  const browserEntry = getInstalledPackageEntry(source, { cwd: getPackageDetectionCwd() });
-  if (browserEntry) return browserEntry;
+  const installedEntry = getInstalledPackageEntry(source, {
+    cwd: getPackageDetectionCwd(),
+    conditions: exportConditions,
+  });
+  if (installedEntry) return installedEntry;
   try {
     return resolveModulePath(source, path.join(getPackageDetectionCwd(), 'package.json'));
   } catch {
@@ -628,10 +634,6 @@ export function proxySharedModule(options: {
       };
     };
   };
-  const getEnvironmentConfig = (context: unknown) =>
-    (context as RuntimeDependencyContext).environment?.config;
-  const getEnvironmentConditions = (context: unknown): string[] | undefined =>
-    getEnvironmentConfig(context)?.resolve?.conditions;
   const getRuntimeDependencyConditions = (
     context: unknown,
     resolveOptions: { ssr?: boolean }
@@ -674,7 +676,11 @@ export function proxySharedModule(options: {
     materializeLoadShare(shareSource, key);
   };
   const refreshTreeShakingForEnvironment = (context: unknown) =>
-    refreshTreeShakingModules(federationOptions, _command, getEnvironmentConditions(context));
+    refreshTreeShakingModules(
+      federationOptions,
+      _command,
+      getRuntimeDependencyConditions(context, {})
+    );
 
   const normalizeTreeShakingOutputPath = (value: string) => {
     const normalized = normalizePathForImport(value);
@@ -780,7 +786,10 @@ export function proxySharedModule(options: {
                 const shareItem = shared[pkg] || (sharedKey ? shared[sharedKey] : undefined);
                 if (shareItem) emitTreeShakingProvider(this, pkg, shareItem);
               }
-              return generateLocalSharedImportMap(federationOptions);
+              return generateLocalSharedImportMap(
+                federationOptions,
+                getRuntimeDependencyConditions(this, {})
+              );
             });
           }
         },
@@ -941,7 +950,10 @@ export function proxySharedModule(options: {
         }
 
         const projectResolvedSource = sourceToken
-          ? tryResolveFromProjectRoot(cleanSource) || cleanSource
+          ? tryResolveFromProjectRoot(
+              cleanSource,
+              getRuntimeDependencyConditions(this, resolveOptions)
+            ) || cleanSource
           : cleanSource;
         const resolved = await this.resolve(projectResolvedSource, cleanImporter, {
           ...resolveOptions,

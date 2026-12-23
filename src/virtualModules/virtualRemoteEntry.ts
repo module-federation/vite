@@ -132,15 +132,16 @@ function shouldUseDirectReactImport() {
 export function getLocalSharedPackagePath(
   pkg: string,
   shareItem: ShareItem,
-  options: NormalizedModuleFederationOptions
+  options: NormalizedModuleFederationOptions,
+  exportConditions?: string[]
 ) {
   const useDirectReactImport = shouldUseDirectReactImport();
   if (useDirectReactImport && pkg === 'react') return 'react';
 
   return (
-    getConcreteSharedImportSource(pkg, shareItem) ||
-    getLocalProviderImportPath(pkg) ||
-    getSharedImportSource(pkg, shareItem, options)
+    getConcreteSharedImportSource(pkg, shareItem, exportConditions) ||
+    getLocalProviderImportPath(pkg, exportConditions) ||
+    getSharedImportSource(pkg, shareItem, options, exportConditions)
   );
 }
 
@@ -160,7 +161,10 @@ function getDirectSharedCacheSeedImportPath(pkg: string, shareItem: ShareItem) {
   );
 }
 
-export function generateLocalSharedImportMap(options?: NormalizedModuleFederationOptions) {
+export function generateLocalSharedImportMap(
+  options?: NormalizedModuleFederationOptions,
+  exportConditions?: string[]
+) {
   const resolvedOptions = options ?? getNormalizeModuleFederationOptions();
   const useDirectReactImport = shouldUseDirectReactImport();
   const orderedShares = getOrderedUsedShares(resolvedOptions);
@@ -175,7 +179,7 @@ export function generateLocalSharedImportMap(options?: NormalizedModuleFederatio
         return '';
       }
       return `import * as __mfEagerShare_${index} from ${toSafeJsLiteral(
-        getLocalSharedPackagePath(pkg, shareItem, resolvedOptions)
+        getLocalSharedPackagePath(pkg, shareItem, resolvedOptions, exportConditions)
       )};`;
     })
     .filter(Boolean)
@@ -265,7 +269,7 @@ export function generateLocalSharedImportMap(options?: NormalizedModuleFederatio
             shareItem?.shareConfig.eager
               ? `let pkg = __mfEagerShare_${index};
             return pkg;`
-              : `let pkg = await import(${toSafeJsLiteral(getLocalSharedPackagePath(pkg, shareItem, resolvedOptions))});
+              : `let pkg = await import(${toSafeJsLiteral(getLocalSharedPackagePath(pkg, shareItem, resolvedOptions, exportConditions))});
             return pkg;`
           }
         }
