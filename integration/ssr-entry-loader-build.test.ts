@@ -97,6 +97,11 @@ describe('SSR entry loader build output', () => {
         expect(/ssrEntryLoader|ssrVmStrategy/.test(getAllChunkCode(client))).toBe(false);
         expect(getAllChunkCode(server)).toContain('mf-vite:ssr-entry-loader');
         expect(getChunkNames(server).join('\n')).toMatch(/ssrVmStrategy/);
+
+        const runsRuntimeInit = ({ plugins }: { plugins: readonly { name: string }[] }) =>
+          plugins.some(({ name }) => name === 'module-federation-ssr-runtime-init');
+        expect(runsRuntimeInit(builder.environments.client)).toBe(false);
+        expect(runsRuntimeInit(builder.environments.ssr)).toBe(true);
       }
     }
   );

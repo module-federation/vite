@@ -113,6 +113,11 @@ async function build(
   return builder;
 }
 
+const environmentsWithSsrEntryResolver = ({ environments }: Awaited<ReturnType<typeof build>>) =>
+  Object.keys(environments).filter((name) =>
+    environments[name].plugins.some((plugin) => plugin.name === 'mf:ssr-remote-entry:pre')
+  );
+
 async function getExpose(entry: string) {
   const { stdout } = await promisify(execFile)(process.execPath, [
     '--input-type=module',
@@ -128,7 +133,8 @@ async function getExpose(entry: string) {
 describe.runIf(Number(version.split('.')[0]) >= 7)('ssrEnvironment', () => {
   it('publishes server-only code from the app server bundle by default', async () => {
     const root = await remoteApp();
-    await build(root, {});
+    const builder = await build(root, {});
+    expect(environmentsWithSsrEntryResolver(builder)).toEqual(['ssr']);
 
     const client = await readTree(path.join(root, 'dist/client'));
     expect(client.has('remoteEntry.ssr.js')).toBe(true);
@@ -141,6 +147,7 @@ describe.runIf(Number(version.split('.')[0]) >= 7)('ssrEnvironment', () => {
       const root = await remoteApp();
       const builder = await build(root, { ssrEnvironment: 'mf_ssr', frameworkBuildApp });
 
+      expect(environmentsWithSsrEntryResolver(builder)).toEqual(['mf_ssr']);
       expect(builder.environments.mf_ssr.isBuilt).toBe(true);
       expect(builder.environments.mf_ssr.config.consumer).toBe('server');
       expect(builder.environments.mf_ssr.config.build.outDir).toBe(
