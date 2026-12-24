@@ -1624,6 +1624,13 @@ export function generateRemoteEntry(
       console.error('[Module Federation]', e)
     }`;
 
+  const finishInitWithoutSharesCode = hasShared(options)
+    ? ''
+    : `${initializeSharingCode}
+    __mfRestoreForeignSharedProviders();
+    initResolve(initRes);
+    return initRes;`;
+
   // The exposes map is imported statically: it only holds dynamic imports, so
   // it adds no expose or share payload to the entry, and the entry's own
   // preload list is emptied by build.modulePreload.resolveDependencies. A
@@ -1977,6 +1984,7 @@ export function generateRemoteEntry(
       __mfGetRuntimeShareScope('${options.shareScope}', shared)
     );`
     }
+    ${finishInitWithoutSharesCode}
     function __mfSharePinLifecyclePlugin() {
       return {
         name: "vite-share-pin-lifecycle-plugin",
