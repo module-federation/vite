@@ -1,4 +1,6 @@
-export type MfCommand = 'serve' | 'build';
+import type { ConfigEnv } from 'vite';
+
+export type MfCommand = ConfigEnv['command'];
 
 /** A browser-safe generated expression that is true only in Node.js. */
 // Use Vite's environment flag rather than process.versions.node. Frameworks

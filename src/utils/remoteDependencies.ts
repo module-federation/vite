@@ -4,8 +4,8 @@ import { findModuleImportDescriptors, getScannableModuleSource } from './htmlEnt
 import { isNodeModulePath } from './pathNormalization';
 import { getRemoteRequest } from '../virtualModules/virtualRemotes';
 
-interface ResolveContext {
-  resolve(source: string, importer?: string): Promise<{ id?: string } | null | undefined>;
+export interface ResolveContext {
+  resolve(source: string, importer?: string): Promise<{ id: string } | null | undefined>;
   getModuleInfo: vite.Rollup.PluginContext['getModuleInfo'];
 }
 

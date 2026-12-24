@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import { fileURLToPath } from 'url';
-import type { Plugin } from 'vite';
+import type { Plugin, ResolvedConfig } from 'vite';
 import {
   normalizePathForImport,
   resolveExposeImport,
@@ -11,6 +11,7 @@ import {
   collectCssAssets,
   collectStaticChunks,
   createEmptyAssetMap,
+  type PreloadMap,
   processModuleAssets,
 } from '../utils/cssModuleHelpers';
 import { mapCodeToCodeWithSourcemap } from '../utils/mapCodeToCodeWithSourcemap';
@@ -20,7 +21,11 @@ import {
 } from '../utils/normalizeModuleFederationOptions';
 import { isRemoteSpecifier } from '../utils/hostProvidesAllShared';
 import { getReactIslandExposes } from '../utils/reactIsland';
-import { collectRemoteDependencies, type RemoteDependencyCache } from '../utils/remoteDependencies';
+import {
+  collectRemoteDependencies,
+  type RemoteDependencyCache,
+  type ResolveContext,
+} from '../utils/remoteDependencies';
 import { isDedicatedSsrEnvironment, isServerBuildContext } from '../utils/remoteConsumerTarget';
 import { formatDevServerHostForOrigin } from '../utils/devServerHost';
 import { ensureTrailingSlash, filterId, resolvePublicPath } from '../utils/pathNormalization';
@@ -33,6 +38,8 @@ import {
 import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
 import { isOwnedHostAutoInitId } from '../virtualModules/virtualRemoteEntry';
 import type { ParseCompletion } from './pluginModuleParseEnd';
+import type { HookContext } from '../utils/viteTypes';
+import type { MfCommand } from '../utils/ssrCapabilities';
 
 interface ProxyRemoteEntryParams {
   options: NormalizedModuleFederationOptions;
@@ -101,7 +108,10 @@ export default function ({
   virtualExposesId,
   getParsePromise = () => Promise.resolve({ complete: false, reason: 'initial' }),
 }: ProxyRemoteEntryParams): Plugin {
-  let viteConfig: any, _command: string, root: string, originalConfigBase: string | undefined;
+  let viteConfig: ResolvedConfig,
+    _command: MfCommand,
+    root: string,
+    originalConfigBase: string | undefined;
   let exposeRemoteDependencies: Record<string, string[]> = {};
   let exposeRemoteDependenciesDirty = true;
   let refreshPromise: Promise<void> | undefined;
@@ -111,13 +121,12 @@ export default function ({
 
   const isHostAutoInitId = (id: string) => isOwnedHostAutoInitId(id, options);
 
-  const getEnvironmentConditions = (context: unknown): readonly string[] | undefined =>
-    (context as { environment?: { config?: { resolve?: { conditions?: string[] } } } }).environment
-      ?.config?.resolve?.conditions;
+  const getEnvironmentConditions = (context: HookContext): readonly string[] | undefined =>
+    context.environment?.config?.resolve?.conditions;
 
-  const isSsrBuild = (context: unknown): boolean => isServerBuildContext(context, viteConfig);
+  const isSsrBuild = (context: HookContext): boolean => isServerBuildContext(context, viteConfig);
 
-  const loadRemoteEntryCode = (context: unknown) =>
+  const loadRemoteEntryCode = (context: HookContext) =>
     getParsePromise().then((_) =>
       generateRemoteEntry(
         options,
@@ -135,14 +144,14 @@ export default function ({
     return generateExposes(options, exposeRemoteDependencies, _command, reactIslandExposes);
   };
 
-  const resolveExpose = async (ctx: any, source: string) =>
+  const resolveExpose = async (ctx: ResolveContext, source: string) =>
     (await ctx.resolve(source)) ?? (await ctx.resolve(resolveExposeImport(source, root)));
 
   function isRemoteImport(source: string): boolean {
     return isRemoteSpecifier(source, Object.keys(options.remotes));
   }
 
-  async function refreshExposeRemoteDependencies(ctx: { resolve: Plugin['resolveId'] }) {
+  async function refreshExposeRemoteDependencies(ctx: ResolveContext) {
     if (!exposeRemoteDependenciesDirty) return;
     // Without remotes there is no remote import to find, so skip walking each expose's graph.
     if (!hasRemotes(options)) {
@@ -163,7 +172,7 @@ export default function ({
         for (const [exposeKey, expose] of Object.entries(options.exposes)) {
           const resolved = await resolveExpose(ctx, expose.import);
           next[exposeKey] = resolved?.id
-            ? await collectRemoteDependencies(ctx as any, resolved.id, isRemoteImport, {
+            ? await collectRemoteDependencies(ctx, resolved.id, isRemoteImport, {
                 followDynamicImports,
                 cache,
                 isGraphComplete,
@@ -325,13 +334,7 @@ export default function ({
       handler(_, bundle) {
         if (_command !== 'build') return;
 
-        const filesMap: Record<
-          string,
-          {
-            js: { sync: string[]; async: string[] };
-            css: { sync: string[]; async: string[] };
-          }
-        > = {};
+        const filesMap: PreloadMap = {};
         const exposeEntries = Object.entries(options.exposes);
         const allCssAssets = options.bundleAllCSS ? collectCssAssets(bundle) : new Set<string>();
 

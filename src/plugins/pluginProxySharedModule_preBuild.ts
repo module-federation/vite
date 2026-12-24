@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'f
 import type { Dirent } from 'fs';
 import { isBuiltin } from 'module';
 import * as path from 'node:path';
-import type { Environment, Plugin, ResolvedConfig, UserConfig, ViteDevServer } from 'vite';
+import type { Environment, Plugin, ResolvedConfig, Rollup, UserConfig, ViteDevServer } from 'vite';
 import { normalizePathForImport } from '../utils/buildPaths';
 import { findModuleImportDescriptors } from '../utils/htmlEntryUtils';
 import { mfWarn } from '../utils/logger';
@@ -86,6 +86,8 @@ import {
   stripTreeShakingGraphQuery,
 } from '../virtualModules';
 import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
+import type { MfCommand } from '../utils/ssrCapabilities';
+import type { HookContext } from '../utils/viteTypes';
 
 export { findSharedKey, matchesSharedSource };
 
@@ -126,7 +128,7 @@ function isBuildConfigImporter(importer: string | undefined): boolean {
 function getPackageDependencies(pkg: string): string[] {
   const packageName = getPackageName(pkg);
   const installed = getInstalledPackageJson(packageName, { packageName });
-  return Object.keys((installed?.packageJson.dependencies as Record<string, string>) || {});
+  return Object.keys(installed?.packageJson.dependencies || {});
 }
 
 /**
@@ -304,10 +306,7 @@ function getDependencyManifest(dep: string, fromDir: string): InstalledPackageJs
         found = {
           path: packageJsonPath,
           dir,
-          packageJson: JSON.parse(readFileSync(packageJsonPath, 'utf-8')) as Record<
-            string,
-            unknown
-          >,
+          packageJson: JSON.parse(readFileSync(packageJsonPath, 'utf-8')),
         };
       } catch {
         // Unreadable manifest: fall through to the resolver below.
@@ -341,7 +340,7 @@ export function isSharedPackageDependency(sharedKey: string, dependency: string)
       const installed = queue.shift();
       if (!installed || visited.has(installed.dir)) continue;
       visited.add(installed.dir);
-      const manifest = installed.packageJson as Record<string, Record<string, string> | undefined>;
+      const manifest = installed.packageJson;
       for (const dep of Object.keys({
         ...manifest.dependencies,
         ...manifest.peerDependencies,
@@ -611,7 +610,7 @@ export function proxySharedModule(options: {
   // Vite 5 has no environment object; its instances share the resolved config.
   const getBuildImportAnalysis = (environment?: Environment) =>
     getImportAnalysis(environment ?? _config ?? options);
-  let _command = 'serve';
+  let _command: MfCommand = 'serve';
   // Shares the map held when a parse timeout forced it out early (#1610).
   let sharesInForcedMap: Set<string> | undefined;
   let useDirectReactImport = false;
@@ -638,22 +637,11 @@ export function proxySharedModule(options: {
   const hasAnalyzableShares = Object.values(shared).some((share) =>
     shouldAnalyzeSharedExports(share)
   );
-  type RuntimeDependencyContext = {
-    environment?: {
-      name?: string;
-      config?: {
-        consumer?: string;
-        build?: { ssr?: boolean | string };
-        isProduction?: boolean;
-        resolve?: { conditions?: string[] };
-      };
-    };
-  };
   const getRuntimeDependencyConditions = (
-    context: unknown,
+    context: HookContext,
     resolveOptions: { ssr?: boolean }
   ): string[] => {
-    const environment = (context as RuntimeDependencyContext).environment;
+    const environment = context.environment;
     const environmentConfig = environment?.config;
     const isSsr =
       resolveOptions.ssr === true ||
@@ -690,7 +678,7 @@ export function proxySharedModule(options: {
     }
     materializeLoadShare(shareSource, key);
   };
-  const refreshTreeShakingForEnvironment = (context: unknown) =>
+  const refreshTreeShakingForEnvironment = (context: HookContext) =>
     refreshTreeShakingModules(
       federationOptions,
       _command,
@@ -732,7 +720,7 @@ export function proxySharedModule(options: {
   };
 
   const emitTreeShakingProvider = (
-    context: { emitFile: (file: any) => string },
+    context: { emitFile: (file: Rollup.EmittedFile) => string },
     pkg: string,
     shareItem: ShareItem
   ) => {
@@ -761,7 +749,7 @@ export function proxySharedModule(options: {
           // SSR ModuleRunner then re-enters the map before `usedShared` exists.
           const graph = server.environments?.client?.moduleGraph ?? server.moduleGraph;
           const module = graph.getModuleById(getResolvedLocalSharedImportMapId(federationOptions));
-          if (module) graph.invalidateModule(module as never);
+          if (module) graph.invalidateModule(module);
         }, federationOptions);
       },
       resolveId: {
@@ -1005,7 +993,7 @@ export function proxySharedModule(options: {
         async handler(source, importer, resolveOptions) {
           if (
             isSharedEntryLookup(source, importer, resolveOptions) ||
-            (resolveOptions.custom as Record<string, unknown> | undefined)?.__mfTreeShakingGraph
+            resolveOptions.custom?.__mfTreeShakingGraph
           ) {
             return;
           }
@@ -1168,7 +1156,7 @@ export function proxySharedModule(options: {
           if (!source.includes(PREBUILD_TAG)) return;
           if (source.startsWith('.')) return;
 
-          const module = assertModuleFound(PREBUILD_TAG, source) as VirtualModule;
+          const module = assertModuleFound(PREBUILD_TAG, source);
           const pkgName = module.name;
           const importSource = getPrebuildResolutionSource(
             pkgName,

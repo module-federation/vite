@@ -7,7 +7,7 @@ import {
 } from './normalizeModuleFederationOptions';
 
 type RuntimeCapabilityOption = 'disableRemote' | 'disableShared' | 'disableSnapshot';
-type DefineConfig = NonNullable<UserConfig['define']>;
+export type DefineConfig = NonNullable<UserConfig['define']>;
 
 const RUNTIME_CAPABILITIES = [
   {

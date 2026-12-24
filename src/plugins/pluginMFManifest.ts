@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { Plugin } from 'vite';
+import type { Plugin, ResolvedConfig } from 'vite';
 import packageJson from '../../package.json' with { type: 'json' };
 import {
   getNormalizeModuleFederationOptions,
@@ -29,8 +29,6 @@ import {
   createEmptyAssetMap,
   deduplicateAssets,
   LOAD_TIMINGS,
-  type OutputBundleItem,
-  type OutputChunkWithViteMetadata,
   type PreloadMap,
   processModuleAssets,
 } from '../utils/cssModuleHelpers';
@@ -41,6 +39,8 @@ import { normalizeVirtualModuleId } from '../utils/VirtualModule';
 import { getVirtualExposesId } from '../virtualModules/virtualExposes';
 import { getSsrRemoteEntryFileName } from '../virtualModules/virtualRemoteEntrySSR';
 import { getPluginEnvironmentName, isDedicatedSsrEnvironment } from '../utils/remoteConsumerTarget';
+import type { OutputBundle, OutputChunk, OutputFile } from '../utils/viteTypes';
+import type { MfCommand } from '../utils/ssrCapabilities';
 
 /**
  * Resolves the build version for the module federation manifest.
@@ -109,7 +109,7 @@ function createRemoteEntryAssetMap(fileName: string) {
   };
 }
 
-function isTreeShakingProviderChunk(file: Record<string, any>) {
+function isTreeShakingProviderChunk(file: OutputBundle[string]) {
   if (file.type !== 'chunk') return false;
   if (file.facadeModuleId?.includes(TREE_SHAKING_PROVIDER_TAG)) return true;
   return Object.keys(file.modules || {}).some(
@@ -117,16 +117,13 @@ function isTreeShakingProviderChunk(file: Record<string, any>) {
   );
 }
 
-function isContainerBootstrapChunk(
-  chunk: OutputChunkWithViteMetadata,
-  moduleIds: Set<string>
-): boolean {
+function isContainerBootstrapChunk(chunk: OutputChunk, moduleIds: Set<string>): boolean {
   return [chunk.facadeModuleId, ...(chunk.moduleIds ?? [])].some(
     (id) => typeof id === 'string' && moduleIds.has(normalizeVirtualModuleId(id))
   );
 }
 
-function collectImportedCss(chunks: OutputChunkWithViteMetadata[]): string[] {
+function collectImportedCss(chunks: OutputChunk[]): string[] {
   const css = new Set<string>();
   for (const chunk of chunks) {
     for (const cssFile of chunk.viteMetadata?.importedCss ?? []) css.add(cssFile);
@@ -137,7 +134,7 @@ function collectImportedCss(chunks: OutputChunkWithViteMetadata[]): string[] {
 function expandExposeAssets(
   filesMap: PreloadMap,
   exposeModules: string[],
-  bundle: Record<string, OutputBundleItem>,
+  bundle: OutputBundle,
   remoteEntryFileName: string | undefined,
   options: NormalizedModuleFederationOptions
 ): void {
@@ -266,9 +263,9 @@ const Manifest = (providedOptions?: NormalizedModuleFederationOptions): Plugin[]
   let remoteEntryFile: string;
   let ssrRemoteEntryFile: string | undefined;
   let publicPath: string;
-  let _command: string;
+  let _command: MfCommand;
   let _originalConfigBase: string | undefined;
-  let viteConfig: any;
+  let viteConfig: ResolvedConfig;
 
   return [
     {
@@ -446,7 +443,7 @@ const Manifest = (providedOptions?: NormalizedModuleFederationOptions): Plugin[]
         if (allCssAssets.size > 0) {
           const secondaryCss = new Set<string>();
           const primaryCss = new Set<string>();
-          for (const file of Object.values(bundle) as Array<Record<string, any>>) {
+          for (const file of Object.values(bundle)) {
             if (file.type !== 'chunk') continue;
             const target = isTreeShakingProviderChunk(file) ? secondaryCss : primaryCss;
             for (const css of file.viteMetadata?.importedCss || []) target.add(css);
@@ -720,9 +717,9 @@ const Manifest = (providedOptions?: NormalizedModuleFederationOptions): Plugin[]
   }
 
   function generateMFStats(
-    manifest: Record<string, any>,
+    manifest: Record<string, unknown>,
     preloadMap: PreloadMap,
-    bundle: Record<string, { [key: string]: any }>,
+    bundle: Record<string, OutputFile>,
     disableAssetsAnalyze = false
   ) {
     const bundleSummary = Object.entries(bundle).map(([fileName, chunkOrAsset]) => ({
@@ -743,8 +740,8 @@ const Manifest = (providedOptions?: NormalizedModuleFederationOptions): Plugin[]
   }
 
   async function applyManifestAdditionalData(
-    stats: Record<string, any>,
-    manifest?: Record<string, any>
+    stats: Record<string, unknown>,
+    manifest?: Record<string, unknown>
   ) {
     if (
       typeof manifestOptions !== 'object' ||

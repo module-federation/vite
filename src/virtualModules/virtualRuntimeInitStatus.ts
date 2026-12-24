@@ -4,6 +4,7 @@ import { SERVER_ENV_GUARD } from '../utils/ssrCapabilities';
 import { isReactServerConditions } from '../utils/sharedExportConditions';
 import { toSafeJsLiteral } from '../utils/serializeRuntimeOptions';
 import { getFederationScopeKey } from './virtualModuleScope';
+import type { MfCommand } from '../utils/ssrCapabilities';
 
 export const virtualRuntimeInitStatus = new VirtualModule('runtimeInit');
 const runtimeInitModules = new WeakMap<NormalizedModuleFederationOptions, VirtualModule>();
@@ -284,7 +285,7 @@ export function getRuntimeInitResolveBootstrapCode(
 }
 
 export function writeRuntimeInitStatus(
-  command: string,
+  command: MfCommand,
   enableSsrInit = false,
   hostInitImportId?: string,
   options?: NormalizedModuleFederationOptions,

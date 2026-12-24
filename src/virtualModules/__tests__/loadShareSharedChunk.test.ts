@@ -10,7 +10,9 @@ import {
 const SHARED_CHUNK = 'assets/app__mf_owner__7__loadShare__shared-abc123.js';
 const SHARED_NAME = 'app__mf_owner__7__loadShare__shared';
 
-const chunk = (over: Partial<{ name: string; imports: string[]; modules: object }> = {}) => ({
+const chunk = (
+  over: Partial<{ name: string; imports: string[]; modules: Record<string, unknown> }> = {}
+) => ({
   type: 'chunk',
   name: SHARED_NAME,
   imports: [],

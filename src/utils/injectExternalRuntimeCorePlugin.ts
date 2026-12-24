@@ -22,7 +22,7 @@ type FederationGlobal = Record<string, unknown> & {
 const PLUGIN_VERSION = runtimePackage.version;
 
 function getFederationGlobal(): FederationGlobal | undefined {
-  const globalRef = runtimeCore.Global as FederationGlobal | undefined;
+  const globalRef = runtimeCore.Global;
   if (!globalRef || typeof globalRef !== 'object') return undefined;
   return globalRef;
 }

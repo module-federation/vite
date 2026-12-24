@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { findRemoteEntryFile } from '../bundleHelpers';
-import type { OutputBundleItem } from '../cssModuleHelpers';
+import type { OutputBundle } from '../viteTypes';
 
-const chunk = (fileName: string, name: string): OutputBundleItem => ({
+const chunk = (fileName: string, name: string): OutputBundle[string] => ({
   type: 'chunk',
   fileName,
   name,
@@ -19,7 +19,7 @@ describe('findRemoteEntryFile', () => {
     (base) => {
       const filename = `${base}.js`;
       const exposeFile = `assets/${base}-abc123.js`;
-      const bundle: Record<string, OutputBundleItem> = {
+      const bundle: OutputBundle = {
         [exposeFile]: chunk(exposeFile, base),
         [filename]: chunk(filename, base),
       };
@@ -30,7 +30,7 @@ describe('findRemoteEntryFile', () => {
   it('returns the container when an unrelated expose is literally named `remoteEntry`', () => {
     // The matcher also has a hardcoded `name === 'remoteEntry'` branch; guard it for a
     // custom `filename` so a camelCase expose can't hijack the manifest.
-    const bundle: Record<string, OutputBundleItem> = {
+    const bundle: OutputBundle = {
       'assets/remoteEntry-abc123.js': chunk('assets/remoteEntry-abc123.js', 'remoteEntry'),
       'mfEntry.js': chunk('mfEntry.js', 'mfEntry'),
     };
@@ -38,7 +38,7 @@ describe('findRemoteEntryFile', () => {
   });
 
   it('falls back to the name match when no chunk equals the filename (hashed/dev)', () => {
-    const bundle: Record<string, OutputBundleItem> = {
+    const bundle: OutputBundle = {
       'assets/remoteEntry-abc123.js': chunk('assets/remoteEntry-abc123.js', 'remoteEntry'),
     };
     expect(findRemoteEntryFile('remoteEntry.js', bundle)).toBe('assets/remoteEntry-abc123.js');

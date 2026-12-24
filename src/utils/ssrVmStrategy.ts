@@ -168,7 +168,7 @@ async function loadBareModule(specifier: string, options: VmStrategyOptions): Pr
     // `file://${path}` would misread `#`, `?` and `%` in the path as URL syntax.
     let url = resolvedPath;
     if (!isAbsoluteUrl(url)) {
-      const { pathToFileURL } = (await import(/* @vite-ignore */ 'url')) as typeof import('url');
+      const { pathToFileURL } = await import(/* @vite-ignore */ 'url');
       url = pathToFileURL(url).href;
     }
     return import(/* @vite-ignore */ /* webpackIgnore: true */ url);

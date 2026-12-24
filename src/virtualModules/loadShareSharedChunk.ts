@@ -3,6 +3,7 @@ import { sharedCacheHelperCode } from '../utils/packageUtils';
 import VirtualModule from '../utils/VirtualModule';
 import { getFederationScopeKey } from './virtualModuleScope';
 import { LOAD_SHARE_TAG, PREBUILD_TAG } from './shareTags';
+import type { OutputFile } from '../utils/viteTypes';
 
 const HELPERS_MODULE_NAME = 'loadShareHelpers';
 const HELPERS_MODULE_TAG = '__mf_v__';
@@ -80,11 +81,9 @@ export function getSharedChunkName(id: string): string {
 
 // Matched on the name, not the file name: a share called `shared-lib` produces
 // a wrapper file name that also contains `__loadShare__shared`.
-export function isSharedChunk(chunk: { name?: string }): boolean {
+export function isSharedChunk(chunk: Pick<OutputFile, 'name'>): boolean {
   return chunk.name?.endsWith(SHARED_CHUNK_SUFFIX) ?? false;
 }
-
-type BundleItem = { type: string; name?: string; modules?: object };
 
 /**
  * Fallbacks inlined into a shared chunk, which means they are no longer lazy.
@@ -93,7 +92,7 @@ type BundleItem = { type: string; name?: string; modules?: object };
  * chunk first uses them.
  */
 export function findEagerFallbacksInSharedChunk(
-  bundle: Record<string, BundleItem>
+  bundle: Record<string, OutputFile>
 ): Map<string, string[]> {
   const offenders = new Map<string, string[]>();
   for (const [fileName, chunk] of Object.entries(bundle)) {

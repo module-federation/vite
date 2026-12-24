@@ -8,6 +8,7 @@ import {
   getNormalizeModuleFederationOptions,
   type NormalizedModuleFederationOptions,
 } from '../utils/normalizeModuleFederationOptions';
+import type { MfCommand } from '../utils/ssrCapabilities';
 
 export {
   addConfiguredShare,
@@ -81,7 +82,7 @@ export { generateExposes, getExposesCssMapPlaceholder } from './virtualExposes';
 export { setSsrRemotes } from './virtualRuntimeInitStatus';
 
 export function initVirtualModules(
-  command: string,
+  command: MfCommand,
   remoteEntryId?: string,
   enableSsrInit = false,
   options?: NormalizedModuleFederationOptions

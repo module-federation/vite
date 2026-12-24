@@ -1,5 +1,5 @@
-import type { OutputAsset, OutputChunk } from 'rollup';
-import type { OutputBundleItem, PreloadMap } from '../cssModuleHelpers';
+import type { PreloadMap } from '../cssModuleHelpers';
+import type { OutputAsset, OutputBundle, OutputChunk } from '../viteTypes';
 import {
   addCssAssetsToAllExports,
   buildFileToShareKeyMap,
@@ -12,10 +12,7 @@ import {
 } from '../cssModuleHelpers';
 import { normalizeModuleFederationOptions } from '../normalizeModuleFederationOptions';
 
-type OutputChunkItem = Extract<OutputBundleItem, { type: 'chunk' }>;
-type RenderedModule = NonNullable<OutputChunk['modules']>[string];
-
-function createRenderedModule(): RenderedModule {
+function createRenderedModule() {
   return {
     code: '',
     originalLength: 0,
@@ -34,11 +31,10 @@ function createAsset(fileName: string): OutputAsset {
     originalFileName: null,
     originalFileNames: [],
     source: '',
-    needsCodeReference: false,
   };
 }
 
-function createChunk(fileName: string, overrides: Partial<OutputChunkItem> = {}): OutputChunkItem {
+function createChunk(fileName: string, overrides: Partial<OutputChunk> = {}): OutputChunk {
   return {
     type: 'chunk',
     fileName,
@@ -54,9 +50,7 @@ function createChunk(fileName: string, overrides: Partial<OutputChunkItem> = {})
     exports: [],
     modules: {},
     dynamicImports: [],
-    importedBindings: {},
     imports: [],
-    referencedFiles: [],
     ...overrides,
   };
 }
@@ -125,7 +119,7 @@ describe('cssModuleHelpers', () => {
         'styles.css': createAsset('styles.css'),
         'script.js': createChunk('script.js'),
         'other.css': createAsset('other.css'),
-      } satisfies Record<string, OutputBundleItem>;
+      } satisfies OutputBundle;
 
       const result = collectCssAssets(bundle);
       expect(result).toEqual(new Set(['styles.css', 'other.css']));
@@ -138,7 +132,7 @@ describe('cssModuleHelpers', () => {
         'script.js': createChunk('script.js', {
           viteMetadata: { importedAssets: new Set(['print.css']) },
         }),
-      } satisfies Record<string, OutputBundleItem>;
+      } satisfies OutputBundle;
 
       expect(collectCssAssets(bundle)).toEqual(new Set(['styles.css']));
     });
@@ -147,7 +141,7 @@ describe('cssModuleHelpers', () => {
       const bundle = {
         'script.js': createChunk('script.js'),
         'image.png': createAsset('image.png'),
-      } satisfies Record<string, OutputBundleItem>;
+      } satisfies OutputBundle;
 
       const result = collectCssAssets(bundle);
       expect(result.size).toBe(0);
@@ -166,7 +160,7 @@ describe('cssModuleHelpers', () => {
           dynamicImports: ['async.js'],
         },
         'async.js': createChunk('async.js'),
-      } satisfies Record<string, OutputBundleItem>;
+      } satisfies OutputBundle;
 
       const filesMap = {};
       const moduleMatcher = (path: string) => path;
@@ -206,7 +200,7 @@ describe('cssModuleHelpers', () => {
         },
         'async.js': createChunk('async.js'),
         'nested-async.js': createChunk('nested-async.js'),
-      } satisfies Record<string, OutputBundleItem>;
+      } satisfies OutputBundle;
 
       const filesMap = {};
       const moduleMatcher = (path: string) => path;
@@ -242,7 +236,7 @@ describe('cssModuleHelpers', () => {
           dynamicImports: ['route-c.js'],
         },
         'route-c.js': createChunk('route-c.js'),
-      } satisfies Record<string, OutputBundleItem>;
+      } satisfies OutputBundle;
 
       const filesMap = {};
       processModuleAssets(bundle, filesMap, (modulePath) => modulePath);
@@ -291,7 +285,7 @@ describe('cssModuleHelpers', () => {
         'async.css': createAsset('async.css'),
         'nested-async.js': createChunk('nested-async.js'),
         'entry.css': createAsset('entry.css'),
-      } satisfies Record<string, OutputBundleItem>;
+      } satisfies OutputBundle;
 
       const filesMap = {};
       processModuleAssets(bundle, filesMap, (modulePath) => modulePath);
@@ -325,7 +319,7 @@ describe('cssModuleHelpers', () => {
           },
         },
         'app.css': createAsset('app.css'),
-      } satisfies Record<string, OutputBundleItem>;
+      } satisfies OutputBundle;
 
       const filesMap = {};
       const moduleMatcher = (path: string) => (path === '/src/App.tsx' ? path : undefined);
@@ -356,7 +350,7 @@ describe('cssModuleHelpers', () => {
           },
         },
         'app.css': createAsset('app.css'),
-      } satisfies Record<string, OutputBundleItem>;
+      } satisfies OutputBundle;
 
       const filesMap = {};
       const moduleMatcher = (path: string) => (path === '/src/App.tsx' ? path : undefined);

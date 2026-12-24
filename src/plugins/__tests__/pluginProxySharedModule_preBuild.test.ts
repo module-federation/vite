@@ -252,7 +252,7 @@ vi.mock('../../virtualModules', async (importOriginal) => {
     writeLoadShareModule: (
       pkg: string,
       shareItem: NormalizedShared[string],
-      command: string,
+      command: 'serve' | 'build',
       options: NormalizedModuleFederationOptions
     ) => {
       writeLoadShareModuleMock(pkg, shareItem, command);

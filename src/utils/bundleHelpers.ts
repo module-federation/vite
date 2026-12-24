@@ -1,11 +1,8 @@
 import { parseAst } from 'vite';
-import type { OutputBundleItem } from './cssModuleHelpers';
 import { escapeRegExp } from './regexEscape';
+import type { CodeBundle, CodeChunk, OutputBundle } from './viteTypes';
 
-type BundleChunkLike = { type: 'chunk'; fileName: string; code: string };
-type BundleAssetLike = { type: 'asset'; fileName: string };
-type BundleLike = Record<string, BundleChunkLike | BundleAssetLike>;
-type ProxyChunkInfo = { code: string; fileName: string };
+type ProxyChunkInfo = Pick<CodeChunk, 'code' | 'fileName'>;
 type SystemProxyInfo = {
   loadShareDep: string;
   exportMap: Record<
@@ -14,7 +11,7 @@ type SystemProxyInfo = {
   >;
 };
 
-function isOutputChunk(chunk: BundleLike[string]): chunk is BundleChunkLike {
+function isOutputChunk(chunk: CodeBundle[string]): chunk is CodeChunk {
   return chunk.type === 'chunk';
 }
 
@@ -117,7 +114,7 @@ export function resolveProxyAlias(
 }
 
 export function collectLoadShareProxyChunks(
-  bundle: BundleLike,
+  bundle: CodeBundle,
   loadShareTag: string
 ): Map<string, ProxyChunkInfo> {
   const proxyChunks = new Map<string, ProxyChunkInfo>();
@@ -342,7 +339,7 @@ export function rewriteSystemProxyConsumers(
   return nextCode;
 }
 
-export function findRemoteEntryFile(filename: string, bundle: Record<string, OutputBundleItem>) {
+export function findRemoteEntryFile(filename: string, bundle: OutputBundle) {
   // The container is emitted with this exact `fileName`, so match it directly: matching
   // by `name` alone can pick a same-named expose chunk, which lacks the container's
   // `init`/`get`. The name heuristic stays as a fallback for hashed/dev filenames.

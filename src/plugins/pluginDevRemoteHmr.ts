@@ -219,9 +219,7 @@ export default function pluginDevRemoteHmr(options: NormalizedModuleFederationOp
       order: 'pre',
       handler(id) {
         if (!isRemote || !isRemoteHmrEnabled(options.dev) || !root) return;
-        const isBundled =
-          (this as { environment?: { config?: { isBundled?: boolean } } }).environment?.config
-            ?.isBundled === true;
+        const isBundled = this.environment?.config?.isBundled === true;
         for (const adapter of adapters) {
           const code = adapter.remote?.load?.(id, { root, isBundled });
           if (code !== undefined) return code;

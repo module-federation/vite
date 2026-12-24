@@ -16,13 +16,14 @@ import {
   getSsrRuntimeRemotes,
   MODULE_CACHE_SHARE_SCOPE_KEY,
 } from './virtualRuntimeInitStatus';
+import type { MfCommand } from '../utils/ssrCapabilities';
 
 const cacheRemoteMap = new WeakMap<NormalizedModuleFederationOptions, Map<string, VirtualModule>>();
 const remoteModuleMetadata = new WeakMap<
   VirtualModule,
   {
     remote: string;
-    command: string;
+    command: MfCommand;
     enableSsrInit: boolean;
     consumer: RemoteConsumer;
     options: NormalizedModuleFederationOptions;
@@ -43,7 +44,7 @@ export const LOAD_REMOTE_TAG = '__loadRemote__';
 
 export function getRemoteVirtualModule(
   remote: string,
-  command: string,
+  command: MfCommand,
   enableSsrInit = false,
   consumer: RemoteConsumer = 'unified',
   options: NormalizedModuleFederationOptions = getNormalizeModuleFederationOptions()
@@ -244,7 +245,7 @@ function shouldDeferRemoteLoad(initMode: RemoteInitMode) {
 }
 
 /** Dev client wrappers can preload remotes while exposing stable proxies. */
-function shouldEagerLoadClientRemoteInDev(command: string, enableSsrInit: boolean) {
+function shouldEagerLoadClientRemoteInDev(command: MfCommand, enableSsrInit: boolean) {
   return enableSsrInit && command === 'serve';
 }
 
@@ -436,7 +437,11 @@ function getServerThenExport() {
 }`;
 }
 
-function getRemoteExportBlock(command: string, deferRemoteLoad: boolean, consumer: RemoteConsumer) {
+function getRemoteExportBlock(
+  command: MfCommand,
+  deferRemoteLoad: boolean,
+  consumer: RemoteConsumer
+) {
   if (command !== 'serve' && command !== 'build') {
     return `__mfSyncDefaultExport();
 export { __mfDefaultExport as default };`;
@@ -451,7 +456,7 @@ export { __mfDefaultExport as default };`;
 
 export function generateRemotes(
   id: string,
-  command: string,
+  command: MfCommand,
   enableSsrInit = false,
   consumer: RemoteConsumer = 'unified',
   options?: NormalizedModuleFederationOptions,

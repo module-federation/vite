@@ -6083,7 +6083,7 @@ describe('loadShare wrapper coalescing eligibility', () => {
 
   // Exposing something makes the container a remote, which is what makes its
   // singleton wrappers reach the fallback lazily.
-  const write = (pkg: string, item: ShareItem, command: string, asRemote = true) => {
+  const write = (pkg: string, item: ShareItem, command: 'serve' | 'build', asRemote = true) => {
     const options = normalizeModuleFederationOptions({
       name: 'test',
       ...(asRemote ? { exposes: { './Module': './module.js' } } : {}),

@@ -47,6 +47,7 @@ import {
   getTreeShakingSharedProviderImportId,
   hasTreeShakingSharedProvider,
 } from './virtualShared_preBuild';
+import type { MfCommand } from '../utils/ssrCapabilities';
 
 const usedSharesByOptions = new WeakMap<NormalizedModuleFederationOptions, Set<string>>();
 const materializedSharesByOptions = new WeakMap<NormalizedModuleFederationOptions, Set<string>>();
@@ -551,10 +552,10 @@ function getMaterializedShares(options: NormalizedModuleFederationOptions) {
       getInstalledPackageJson(pkg)?.packageJson ??
       (pkg !== packageName ? getInstalledPackageJson(packageName)?.packageJson : undefined);
     const dependencies = {
-      ...((packageJson?.dependencies as Record<string, string> | undefined) || {}),
-      ...((packageJson?.peerDependencies as Record<string, string> | undefined) || {}),
-      ...((packageJson?.optionalDependencies as Record<string, string> | undefined) || {}),
-      ...((packageJson?.peerDependenciesMeta as Record<string, unknown> | undefined) || {}),
+      ...(packageJson?.dependencies || {}),
+      ...(packageJson?.peerDependencies || {}),
+      ...(packageJson?.optionalDependencies || {}),
+      ...(packageJson?.peerDependenciesMeta || {}),
     };
     for (const dependency of Object.keys(dependencies)) {
       for (const sharedDependency of sharedKeysByPackage.get(dependency) ?? []) {
@@ -646,11 +647,11 @@ function getSharePrerequisites(ordered: string[], options: NormalizedModuleFeder
       getInstalledPackageJson(pkg)?.packageJson ??
       (pkg !== packageName ? getInstalledPackageJson(packageName)?.packageJson : undefined);
     const dependencies = {
-      ...((packageJson?.dependencies as Record<string, string> | undefined) || {}),
-      ...((packageJson?.peerDependencies as Record<string, string> | undefined) || {}),
-      ...((packageJson?.optionalDependencies as Record<string, string> | undefined) || {}),
+      ...(packageJson?.dependencies || {}),
+      ...(packageJson?.peerDependencies || {}),
+      ...(packageJson?.optionalDependencies || {}),
       // Optional peers (e.g. react-query -> react-dom) can still be imported at evaluation.
-      ...((packageJson?.peerDependenciesMeta as Record<string, unknown> | undefined) || {}),
+      ...(packageJson?.peerDependenciesMeta || {}),
     };
     const prerequisites = Object.keys(dependencies)
       .map((dependency) => roots.get(dependency))
@@ -723,10 +724,10 @@ function orderSharedDependenciesFirst(
       getInstalledPackageJson(pkg)?.packageJson ??
       (pkg !== packageName ? getInstalledPackageJson(packageName)?.packageJson : undefined);
     const dependencies = {
-      ...((packageJson?.dependencies as Record<string, string> | undefined) || {}),
-      ...((packageJson?.peerDependencies as Record<string, string> | undefined) || {}),
-      ...((packageJson?.optionalDependencies as Record<string, string> | undefined) || {}),
-      ...((packageJson?.peerDependenciesMeta as Record<string, unknown> | undefined) || {}),
+      ...(packageJson?.dependencies || {}),
+      ...(packageJson?.peerDependencies || {}),
+      ...(packageJson?.optionalDependencies || {}),
+      ...(packageJson?.peerDependenciesMeta || {}),
     };
     Object.keys(dependencies).forEach((dependency) => {
       const sharedDependency = sharedKeyByPackageName.get(dependency);
@@ -2807,7 +2808,7 @@ export const HOST_AUTO_INIT_TAG = '__H_A_I__';
 interface HostAutoInitState {
   module: VirtualModule;
   remoteEntryId: string;
-  command: string;
+  command: MfCommand;
   exportConditions?: readonly string[];
 }
 
@@ -3047,7 +3048,7 @@ export function generateHostAutoInitCode(
 }
 export function writeHostAutoInit(
   remoteEntryId = REMOTE_ENTRY_ID,
-  command: string,
+  command: MfCommand,
   options: NormalizedModuleFederationOptions,
   exportConditions?: readonly string[]
 ) {
@@ -3096,7 +3097,7 @@ export function isOwnedHostAutoInitId(id: string, options: NormalizedModuleFeder
 export const PENDING_SHARES_TAG = '__P_S__';
 interface PendingSharesState {
   module: VirtualModule;
-  command: string;
+  command: MfCommand;
 }
 const pendingSharesStates = new WeakMap<NormalizedModuleFederationOptions, PendingSharesState>();
 function getPendingSharesState(options: NormalizedModuleFederationOptions) {
@@ -3164,7 +3165,7 @@ export function generatePendingSharesCode(
     }
   `;
 }
-export function writePendingShares(command: string, options: NormalizedModuleFederationOptions) {
+export function writePendingShares(command: MfCommand, options: NormalizedModuleFederationOptions) {
   const state = getPendingSharesState(options);
   state.command = command;
   state.module.writeSync(generatePendingSharesCode(command, options), true);

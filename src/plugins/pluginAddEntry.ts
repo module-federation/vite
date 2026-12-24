@@ -2,7 +2,7 @@ import { stripQueryAndHash, toRelativeImport } from '../utils/pathNormalization'
 import * as fs from 'fs';
 import { createHash } from 'node:crypto';
 import * as path from 'node:path';
-import type { Environment, Plugin, ResolvedConfig, Rollup, ViteDevServer } from 'vite';
+import type { Environment, Plugin, ResolvedConfig, Rollup, UserConfig, ViteDevServer } from 'vite';
 import {
   normalizePathForImport,
   rebaseImport,
@@ -66,6 +66,8 @@ import {
   getRuntimeModuleCacheBootstrapCode,
   getRuntimeRemoteCachePrefix,
 } from '../virtualModules/virtualRuntimeInitStatus';
+import type { HookContext } from '../utils/viteTypes';
+import type { MfCommand } from '../utils/ssrCapabilities';
 
 interface AddEntryOptions {
   entryName: string;
@@ -132,7 +134,7 @@ function getChunksByFileName(bundle: Rollup.OutputBundle) {
   return new Map(
     Object.values(bundle)
       .filter((chunk) => chunk.type === 'chunk')
-      .map((chunk) => [chunk.fileName, chunk as Rollup.OutputChunk])
+      .map((chunk) => [chunk.fileName, chunk])
   );
 }
 
@@ -313,7 +315,9 @@ function isReactRouterClientRouteInput(file: string) {
   return /[?&](?:__react-router-build-client-route(?:[=&]|$)|route-chunk=)/.test(file);
 }
 
-export function getBuildInput(config: any): Environment['config']['input'] {
+export function getBuildInput(config: {
+  build?: UserConfig['build'];
+}): Environment['config']['input'] {
   return config.build?.rollupOptions?.input ?? config.build?.rolldownOptions?.input;
 }
 
@@ -335,7 +339,7 @@ function patchHashEntryFileName(
   }
 }
 
-function patchHashEntryFileNames(config: any, entryName: string, fileName?: string) {
+function patchHashEntryFileNames(config: UserConfig, entryName: string, fileName?: string) {
   if (!fileName?.includes?.('[hash')) return;
   fileName = fileName.replace(/(\[hash(?::\d+)?\])$/, '$1.js');
   config.build ??= {};
@@ -410,7 +414,7 @@ const addEntry = ({
   let devEntryPath = '';
   let entryFiles: string[] = [];
   let htmlFilePath: string | undefined;
-  let _command: string;
+  let _command: MfCommand;
   let emitFileId: string;
   let pendingSharesEmitId: string | undefined;
   let viteConfig: ResolvedConfig;
@@ -438,13 +442,13 @@ const addEntry = ({
 
   // One plugin instance can serve several environments, and `viteConfig` is then
   // the last one resolved: ask the hook's own environment whether it builds for a server.
-  const isSsrBuild = (ctx: unknown) => isServerBuildContext(ctx, viteConfig);
+  const isSsrBuild = (ctx: HookContext) => isServerBuildContext(ctx, viteConfig);
 
   function isLoadedFirstClientBuildFor(shareStrategy: string | undefined, isSsr: boolean) {
     return !isSsr && shareStrategy === 'loaded-first';
   }
 
-  function skipSvelteKitSsrBuild(ctx: unknown) {
+  function skipSvelteKitSsrBuild(ctx: HookContext) {
     return isBuildCommand() && isSsrBuild(ctx) && hasPackageDependency('@sveltejs/kit');
   }
 
@@ -962,7 +966,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           entryName === 'remoteEntry' &&
           federationOptions !== undefined &&
           isRemoteContainer(federationOptions) &&
-          (config.environments?.client as { isBundled?: boolean } | undefined)?.isBundled === true;
+          config.environments?.client?.isBundled === true;
         if (isBundledDevRemote) {
           bundledDevRemoteEntryCode = new Promise((resolve) => {
             resolveBundledDevRemoteEntryCode = resolve;
@@ -1091,9 +1095,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         const entrySrc = params.get('entry');
         if (!initSrc || !entrySrc) return;
         const source = getBootstrapSource(initSrc, entrySrc, false, {
-          isBundled:
-            (this as { environment?: { config?: { isBundled?: boolean } } }).environment?.config
-              ?.isBundled === true,
+          isBundled: this.environment?.config?.isBundled === true,
         });
         return warmupDevEntryGraph(entrySrc).then(() => source);
       },
@@ -1236,7 +1238,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         // The dedicated SSR remote entry build holds only the published SSR graph.
         if (isDedicatedSsrEnvironment(this, getFederationOptions())) return;
         const hasHash = fileName?.includes?.('[hash');
-        const emitFileOptions: any = {
+        const emitFileOptions: Rollup.EmittedChunk = {
           name: entryName,
           type: 'chunk',
           id: getEntryPath(),
@@ -1286,15 +1288,13 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         const isSsr = isSsrBuild(this);
         // Build options are per environment too: React Router enables `build.manifest`
         // in its environments, never at the root. Vite 5 hooks have no environment.
-        const buildOptions =
-          (this as { environment?: { config?: { build?: ResolvedConfig['build'] } } }).environment
-            ?.config?.build ?? viteConfig.build;
+        const buildOptions = this.environment?.config?.build ?? viteConfig.build;
         if (
           entryName === 'remoteEntry' &&
           emitFileId &&
           fileName &&
           !isSsr &&
-          (_options as { format?: string })?.format === 'es' &&
+          _options?.format === 'es' &&
           buildOptions?.modulePreload !== false
         ) {
           // Not this.getFileName(emitFileId): with several federation configs
@@ -1717,10 +1717,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           }
           const bootstrap = getBootstrapSource(getEntryPath(), entrySrc, false, {
             skipRemotePreload: _command === 'serve' && isNuxtEntryAsyncModule,
-            isBundled:
-              _command === 'serve' &&
-              (this as { environment?: { config?: { isBundled?: boolean } } }).environment?.config
-                ?.isBundled === true,
+            isBundled: _command === 'serve' && this.environment?.config?.isBundled === true,
           });
           return mapCodeToCodeWithSourcemap(bootstrap);
         }

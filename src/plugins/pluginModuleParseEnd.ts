@@ -4,7 +4,7 @@
  * the package root after #1158, so they are not a dynamic prefix.
  * This plugin waits until all modules are built, then exposes them together.
  */
-import type { Plugin } from 'vite';
+import type { Plugin, Rollup } from 'vite';
 import { resolveExposeImport } from '../utils/buildPaths';
 import { mfWarn } from '../utils/logger';
 import { resolveInternally } from '../utils/sharedSource';
@@ -166,14 +166,12 @@ interface ModuleParseOptions {
   exposedModuleImports?: string[];
 }
 
-type ExternalOption =
-  | string
-  | RegExp
-  | Array<string | RegExp>
-  | ((source: string, importer: string | undefined, isResolved: boolean) => boolean | null | void);
+type ModuleResolutions = Array<
+  Pick<Rollup.ResolvedId, 'id'> & Partial<Pick<Rollup.ResolvedId, 'external'>>
+>;
 
 function matchesExternal(
-  external: ExternalOption | undefined,
+  external: Rollup.ExternalOption | undefined,
   id: string,
   importer: string
 ): boolean {
@@ -203,7 +201,7 @@ export default function (
   // Large builds can exceed a fixed total timeout while still making progress.
   // Default to an idle timeout so we only force-resolve after parsing stalls.
   const idleTimeout = options.moduleParseIdleTimeout ?? options.moduleParseTimeout;
-  let configuredExternal: ExternalOption | undefined;
+  let configuredExternal: Rollup.ExternalOption | undefined;
   let root: string | undefined;
   return [
     {
@@ -212,9 +210,7 @@ export default function (
       apply: 'build',
       configResolved(config) {
         root = config.root;
-        const buildOptions = config.build as typeof config.build & {
-          rolldownOptions?: { external?: ExternalOption };
-        };
+        const buildOptions = config.build;
         configuredExternal =
           buildOptions.rollupOptions.external ?? buildOptions.rolldownOptions?.external;
       },
@@ -273,15 +269,10 @@ export default function (
         // equal and resolve parsePromise before child modules contribute shared
         // export usage.
         const parsedModule = module as typeof module & {
-          importedIdResolutions?: Array<{ id: string; external?: boolean | 'absolute' }>;
-          dynamicallyImportedIdResolutions?: Array<{
-            id: string;
-            external?: boolean | 'absolute';
-          }>;
+          importedIdResolutions?: ModuleResolutions;
+          dynamicallyImportedIdResolutions?: ModuleResolutions;
         };
-        const addPendingResolutions = (
-          resolutions: Array<{ id: string; external?: boolean | 'absolute' }> | undefined
-        ) => {
+        const addPendingResolutions = (resolutions: ModuleResolutions | undefined) => {
           for (const resolution of resolutions || []) {
             if (resolution.external) continue;
             if (excludeFn(resolution.id)) reach(resolution.id);

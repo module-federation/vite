@@ -158,7 +158,7 @@ export async function scanEntryImports(options: EntryScanOptions): Promise<Entry
             isPreloaded: isStartupModule(staticImporters),
           })).sort((a, b) => a.source.localeCompare(b.source));
         },
-      } as ScanPlugin,
+      },
     ],
   });
 

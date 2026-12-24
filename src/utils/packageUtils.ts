@@ -9,13 +9,15 @@ import type { ShareItem } from './normalizeModuleFederationOptions';
 import { getNodeModulesSuffix } from './pathNormalization';
 import { REACT_INTERNALS_KEYS } from './reactShares';
 import { getSharedRuntimeKey } from './sharedKeyMatcher';
+import type { HookContext } from './viteTypes';
 
-type PackageJsonDependencyGroups = {
-  dependencies?: Record<string, string>;
-  devDependencies?: Record<string, string>;
-  peerDependencies?: Record<string, string>;
-  optionalDependencies?: Record<string, string>;
-};
+export type PackageJson = Record<string, unknown> &
+  Partial<
+    Record<
+      'dependencies' | 'devDependencies' | 'peerDependencies' | 'optionalDependencies',
+      Record<string, string>
+    >
+  > & { peerDependenciesMeta?: Record<string, unknown> };
 
 const dependencyPresenceCache = new Map<string, boolean>();
 let packageDetectionCwd: string | undefined;
@@ -67,7 +69,7 @@ export function resolveImportPath(specifier: string): string {
 export type InstalledPackageJson = {
   path: string;
   dir: string;
-  packageJson: Record<string, unknown>;
+  packageJson: PackageJson;
 };
 
 type PackageEntryConditions = {
@@ -115,7 +117,7 @@ function resolveExportsEntryWithConditions(
     return result;
   }
 
-  const record = exportsField as Record<string, unknown>;
+  const record = exportsField;
   if ('.' in record) return resolveExportsEntryWithConditions(record['.'], conditions);
 
   // Conditional exports are matched in package.json key order. Conditions
@@ -690,10 +692,7 @@ function tryReadPackageJson(
 ): InstalledPackageJson | undefined {
   try {
     // A missing file throws like a malformed one; no separate existence check.
-    const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf-8')) as Record<
-      string,
-      unknown
-    >;
+    const packageJson = JSON.parse(readFileSync(packageJsonPath, 'utf-8')) as PackageJson;
     if (expectedName !== undefined && packageJson.name !== expectedName) return undefined;
     return { path: packageJsonPath, dir: path.dirname(packageJsonPath), packageJson };
   } catch {
@@ -1101,8 +1100,8 @@ function resolveExportsTargetFile(
 }
 
 /** Detect Vite 8+ (Rolldown) from the Vite version on the plugin hook context. */
-export function getIsRolldown(ctx: unknown): boolean {
-  const viteVersion = (ctx as any)?.meta?.viteVersion;
+export function getIsRolldown(ctx: HookContext | undefined): boolean {
+  const viteVersion = ctx?.meta?.viteVersion;
   const viteMajor = Number(String(viteVersion ?? '').split('.')[0]);
   return Number.isFinite(viteMajor) && viteMajor >= 8;
 }
@@ -1111,8 +1110,8 @@ export function getIsRolldown(ctx: unknown): boolean {
  * Rolldown 1.2.10 added `codeSplitting.groups[].debugName` and warns when a group's
  * `name` is a function without one. Older versions reject it as an unknown option.
  */
-export function supportsCodeSplittingGroupDebugName(ctx: unknown): boolean {
-  const rolldownVersion = (ctx as any)?.meta?.rolldownVersion;
+export function supportsCodeSplittingGroupDebugName(ctx: HookContext | undefined): boolean {
+  const rolldownVersion = ctx?.meta?.rolldownVersion;
   if (typeof rolldownVersion !== 'string') return false;
   const [major = 0, minor = 0, patch = 0] = rolldownVersion
     .split(/[.+-]/, 3)
@@ -1147,7 +1146,7 @@ export function hasPackageDependency(
   try {
     const packageJson = JSON.parse(
       readFileSync(path.join(cwd, 'package.json'), 'utf8')
-    ) as PackageJsonDependencyGroups;
+    ) as PackageJson;
 
     const hasDependency = [
       packageJson.dependencies,
