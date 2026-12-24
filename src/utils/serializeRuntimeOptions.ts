@@ -65,26 +65,18 @@ export function serializeRuntimeOptions(options: Record<string, unknown>): strin
     const type = typeof val;
 
     if (type === 'string') return toSafeJsLiteral(val);
-    if (type === 'number') return Object.is(val, -0) ? '-0' : String(val);
-    if (type === 'boolean') return String(val);
+    if (type === 'number' || type === 'boolean') return Object.is(val, -0) ? '-0' : String(val);
     if (type === 'undefined') return 'undefined';
 
     // Handle Symbol
-    if (type === 'symbol') {
-      const desc = val.description;
-      return desc === undefined ? 'Symbol()' : `Symbol(${toSafeJsLiteral(desc)})`;
-    }
+    if (type === 'symbol') return `Symbol(${toSafeJsLiteral(val.description)})`;
 
     // Handle Function (returns the function's source code)
     if (type === 'function') return functionToExpression(val);
 
     // 2. Handle special built-in objects
-    if (val instanceof Date) {
-      // toISOString() throws a RangeError for an invalid date.
-      return Number.isNaN(val.getTime())
-        ? 'new Date(NaN)'
-        : `new Date(${toSafeJsLiteral(val.toISOString())})`;
-    }
+    if (val instanceof Date)
+      return `new Date(${Number.isNaN(+val) ? NaN : toSafeJsLiteral(val.toISOString())})`;
     if (val instanceof RegExp) {
       return `new RegExp(${toSafeJsLiteral(val.source)}, ${toSafeJsLiteral(val.flags)})`;
     }

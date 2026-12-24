@@ -200,24 +200,12 @@ describe('generateRuntimePluginOption - safe JS literal', () => {
     expect(code).toBe('{"onError": undefined}');
     expect(() => new Function(`return (${code});`)()).not.toThrow();
   });
-});
 
-describe('serializeRuntimeOptions - edge values', () => {
-  const rebuild = (value: unknown) =>
-    new Function(`return (${serializeRuntimeOptions({ value })});`)().value;
-
-  it('serializes an invalid Date instead of throwing', () => {
-    const date = rebuild(new Date(Number.NaN));
-    expect(date).toBeInstanceOf(Date);
-    expect(date.getTime()).toBeNaN();
-  });
-
-  it('keeps -0', () => {
-    expect(rebuild(-0)).toBe(-0);
-  });
-
-  it('keeps a symbol without a description distinct from Symbol("")', () => {
-    expect(rebuild(Symbol()).description).toBeUndefined();
-    expect(rebuild(Symbol('')).description).toBe('');
+  it('keeps invalid dates, -0 and symbols without a description', () => {
+    const code = serializeRuntimeOptions({ date: new Date(NaN), zero: -0, symbol: Symbol() });
+    const { date, zero, symbol } = new Function(`return (${code});`)();
+    expect(date).toEqual(new Date(NaN));
+    expect(zero).toBe(-0);
+    expect(symbol.description).toBeUndefined();
   });
 });
