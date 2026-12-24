@@ -655,9 +655,9 @@ function getSharePrerequisites(ordered: string[], options: NormalizedModuleFeder
       // Optional peers (e.g. react-query -> react-dom) can still be imported at evaluation.
       ...(packageJson?.peerDependenciesMeta || {}),
     };
-    const prerequisites = Object.keys(dependencies)
-      .map((dependency) => roots.get(dependency))
-      .filter((dependency): dependency is string => Boolean(dependency));
+    const prerequisites = Object.keys(dependencies).flatMap((dependency) =>
+      roots.has(dependency) ? [dependency] : (subpaths.get(dependency) ?? [])
+    );
     if (pkg !== packageName && (packageName === 'react' || packageName === 'react-dom')) {
       const root = roots.get(packageName);
       if (root) prerequisites.push(root);
@@ -733,7 +733,8 @@ function orderSharedDependenciesFirst(
     };
     Object.keys(dependencies).forEach((dependency) => {
       const sharedDependency = sharedKeyByPackageName.get(dependency);
-      if (sharedDependency) visit(sharedDependency);
+      if (sharedDependency === dependency) visit(dependency);
+      else subpathKeysByPackageName.get(dependency)?.forEach(visit);
     });
     // Most packages can consume their own shared subpath exports through
     // self-referencing bare specifiers at module-evaluation time, so subpath

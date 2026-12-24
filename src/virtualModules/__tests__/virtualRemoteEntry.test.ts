@@ -3438,7 +3438,11 @@ describe('virtualRemoteEntry', () => {
     expect(code).toMatch(/"@repro\/shared-lib\/media": \{[^}]*?materialize: false,/);
   });
 
-  it('seeds optional peers before their consumers', async () => {
+  it.each([
+    [['@repro/zzz-dom']],
+    // Shared only by subpaths, without the package root (#1705).
+    [['@repro/zzz-dom/css', '@repro/zzz-dom/define']],
+  ])('seeds optional peers shared as %j before their consumers', async (peerKeys) => {
     const shareItem = (name: string) => ({
       name,
       from: '',
@@ -3448,13 +3452,13 @@ describe('virtualRemoteEntry', () => {
     });
     normalizedSharedMock.mockReturnValue({
       '@repro/aaa-optional-peer': shareItem('@repro/aaa-optional-peer'),
-      '@repro/zzz-dom': shareItem('@repro/zzz-dom'),
+      ...Object.fromEntries(peerKeys.map((key) => [key, shareItem(key)])),
     });
     const mod = await import('../virtualRemoteEntry');
 
     mod.getUsedShares(normalizedOptionsMock).clear();
     mod.addUsedShares('@repro/aaa-optional-peer', normalizedOptionsMock);
-    mod.addUsedShares('@repro/zzz-dom', normalizedOptionsMock);
+    for (const key of peerKeys) mod.addUsedShares(key, normalizedOptionsMock);
 
     const code = mod.generateRemoteEntry(
       {
@@ -3475,10 +3479,7 @@ describe('virtualRemoteEntry', () => {
     const batchesMatch = code.match(/const __mfSeedBatches = (\[.*?\]);\n/);
     expect(batchesMatch).not.toBeNull();
     // react-query lists react-dom only in peerDependenciesMeta but imports it at evaluation.
-    expect(JSON.parse(batchesMatch![1])).toEqual([
-      ['@repro/zzz-dom'],
-      ['@repro/aaa-optional-peer'],
-    ]);
+    expect(JSON.parse(batchesMatch![1])).toEqual([peerKeys, ['@repro/aaa-optional-peer']]);
   });
 
   it.each(['serve', 'build'])(
