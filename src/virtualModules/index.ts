@@ -38,6 +38,7 @@ export {
 export {
   addUsedRemote,
   ensureUsedRemote,
+  getRemoteImportCode,
   getRemoteVirtualModule,
   getUsedRemotesMap,
   markDynamicRemote,

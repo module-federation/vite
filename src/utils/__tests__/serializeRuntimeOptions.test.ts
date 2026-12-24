@@ -200,4 +200,12 @@ describe('generateRuntimePluginOption - safe JS literal', () => {
     expect(code).toBe('{"onError": undefined}');
     expect(() => new Function(`return (${code});`)()).not.toThrow();
   });
+
+  it('keeps invalid dates, -0 and symbols without a description', () => {
+    const code = serializeRuntimeOptions({ date: new Date(NaN), zero: -0, symbol: Symbol() });
+    const { date, zero, symbol } = new Function(`return (${code});`)();
+    expect(date).toEqual(new Date(NaN));
+    expect(zero).toBe(-0);
+    expect(symbol.description).toBeUndefined();
+  });
 });

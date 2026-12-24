@@ -25,5 +25,7 @@ describe('css remote entry', () => {
     expect(allCode).toContain('injectCssAssets');
     expect(allCode).toContain('.css');
     expect(allCode).toContain('./widget');
+    // The files that every expose loads are listed once.
+    expect(allCode).toMatch(/"\*":\s*\["[^"]+\.css"/);
   });
 });

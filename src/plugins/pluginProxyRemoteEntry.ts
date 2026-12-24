@@ -7,7 +7,6 @@ import {
   resolveHashPlaceholderFileName,
 } from '../utils/buildPaths';
 import {
-  addCssAssetsToAllExports,
   collectCssAssets,
   collectStaticChunks,
   createEmptyAssetMap,
@@ -337,25 +336,15 @@ export default function ({
 
         const filesMap: PreloadMap = {};
         const exposeEntries = Object.entries(options.exposes);
+        const exposePaths = exposeEntries.map(([, expose]) => path.resolve(root, expose.import));
         const allCssAssets = options.bundleAllCSS ? collectCssAssets(bundle) : new Set<string>();
 
         processModuleAssets(
           bundle,
           filesMap,
-          (modulePath) => {
-            const matchedExpose = exposeEntries.find(([_, exposeOptions]) => {
-              const exposePath = path.resolve(root, exposeOptions.import);
-              return modulePath === exposePath;
-            });
-
-            return matchedExpose?.[1].import;
-          },
+          (modulePath) => exposeEntries[exposePaths.indexOf(modulePath)]?.[1].import,
           { root, stripKnownJsExtensions: true }
         );
-
-        if (options.bundleAllCSS) {
-          addCssAssetsToAllExports(filesMap, allCssAssets);
-        }
 
         const exposeChunks = (cssInjection: CssInjection) =>
           exposeEntries
@@ -402,6 +391,10 @@ export default function ({
               return acc;
             },
             {}
+          );
+          // Once for all exposes: per expose, the map grows with their number squared.
+          cssAssetMap['*'] = [...allCssAssets].map((cssAsset) =>
+            ensureRelativeImportPath(file.fileName, cssAsset)
           );
 
           for (const placeholderPattern of placeholderPatterns) {

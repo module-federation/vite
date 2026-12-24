@@ -385,6 +385,8 @@ describe('host build', () => {
     const allCode = getAllChunkCode(output);
     expect(allCode).toContain('loadRemote');
     expect(allCode).toContain('remote1/Module');
+    // Host init loads it: a wrapper chunk per remote would be one more serial request.
+    expect(getChunkNames(output).some((name) => name.includes('__loadRemote__'))).toBe(false);
     const localSharedImportMap = findChunk(output, 'localSharedImportMap');
     expect(localSharedImportMap).toBeDefined();
     expect(localSharedImportMap!.code).toMatch(

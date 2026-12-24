@@ -2704,6 +2704,8 @@ describe('writeLoadShareModule', () => {
     ['@dec export class A {}', ['A', 'visible']],
     ['const pattern = /ok/', ['visible']],
     ['export const A = <p />', ['A', 'visible']],
+    ['export const A = <h1>Hello, world</h1>', undefined],
+    ['export let A = 1\nx = 2, y = 3\nfoo(<p />)', ['A', 'visible']],
   ])('checks the context of a shared export in %s', (source, expected) => {
     const file = '/repo/packages/export-as-name.js';
     const item: ShareItem = {

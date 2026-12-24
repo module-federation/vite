@@ -566,7 +566,7 @@ function getAdditionalTopLevelDeclaratorNames(
     if (char === '\n' || char === '\r' || char === '\u2028' || char === '\u2029') {
       // Semicolon-less code: `export let a = 1⏎x = 2, y = 3` declares only `a`.
       if (
-        canInferStatementBoundary &&
+        (canInferStatementBoundary || !/<[$_>\p{ID_Start}]/u.test(source.slice(start, index))) &&
         depth === 0 &&
         afterOperand &&
         endsStatementAtLineBreak(source, index, codePositions)
@@ -636,8 +636,12 @@ function getAdditionalTopLevelDeclaratorNames(
         .slice(bindingStart)
         .match(new RegExp(`^(${JS_IDENTIFIER_PATTERN})`, 'u'));
       if (!binding || !isValidEsmExportName(binding[1])) return undefined;
-      names.push(binding[1]);
       index = bindingStart + binding[1].length - 1;
+      // Without an initializer, a name in a JSX file may be text: `<h1>Hello, world</h1>`.
+      if (!canInferStatementBoundary && !/^\s*=(?![=>])/.test(source.slice(index + 1))) {
+        return undefined;
+      }
+      names.push(binding[1]);
       afterOperand = true;
       continue;
     }

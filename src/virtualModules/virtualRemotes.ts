@@ -451,6 +451,20 @@ ${command === 'serve' && consumer === 'server' ? getServerThenExport() : ''}
 export { __mfDefaultExport as default };`;
 }
 
+/** `import(id)` as a call to the loader that host init, already on the page, exports. */
+export function getRemoteImportCode(id: string, options: NormalizedModuleFederationOptions) {
+  const args = [
+    getRuntimeRemoteCachePrefix(options) + id,
+    getRuntimeRemoteId(id, options.remotes, options),
+    options.shareStrategy === 'loaded-first'
+      ? getRemoteRegistration(id, options.remotes, options)
+      : undefined,
+  ];
+  return `import(${JSON.stringify(getHostAutoInitPath(options))}).then((mod) => mod.importRemote(${args
+    .map((arg) => JSON.stringify(arg))
+    .join()}))`;
+}
+
 export function generateRemotes(
   id: string,
   command: MfCommand,
