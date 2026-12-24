@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { parseSync } from 'vite';
+import { describe, expect, it, vi } from 'vitest';
 import {
   findModuleImportDescriptors,
   findModuleImportSources,
@@ -7,6 +8,9 @@ import {
   rewriteEntryScripts,
   sanitizeDevEntryPath,
 } from '../htmlEntryUtils';
+import { parseModuleRecord } from '../moduleRecord';
+
+vi.mock('../moduleRecord', { spy: true });
 
 const INIT_SRC = '/__mf__virtual/hostAutoInit.js';
 
@@ -283,6 +287,113 @@ describe('getScannableModuleSource', () => {
 });
 
 describe('rewriteEntryScripts', () => {
+  it.each([
+    ['classic script with data-type', '<script data-type="module" src="/ignored.js"></script>'],
+    ['HTML comment', '<!-- <script type="module" src="/ignored.js"></script> -->'],
+    ['template content', '<template><script type=module src=/ignored.js></script></template>'],
+    ['noscript content', '<noscript><script type=module src=/ignored.js></script></noscript>'],
+    ['inline script text', '<script>x = "<script type=module src=/ignored.js>"</script>'],
+    ['escaped script text', '<script><!--<script></script><script type=module src=/ignored.js>'],
+    ['textarea content', '<textarea><script type=module src=/ignored.js></script></textarea>'],
+    ['title content', '<title><script type=module src=/ignored.js></script></title>'],
+    ['plaintext content', '<plaintext><script type=module src=/ignored.js></script>'],
+    ['a nested template', '<template><template></template><script type=module src=/i.js>'],
+    ['an unterminated attribute', '<div title="x><script type=module src=/ignored.js></script>'],
+    ['a processing instruction', '<?php <script type=module src=/ignored.js></script> ?>'],
+    ['an SVG script', '<svg><script type=module src=/ignored.js></script></svg>'],
+  ])('does not treat %s as an entry script', (_name, html) => {
+    const proxy = vi.fn(() => '/proxy.js');
+    expect(rewriteEntryScripts(html, proxy)).toBe(html);
+    expect(proxy).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      '<script type="module" data-src="/lazy.js" src="/a.js" defer></script>',
+      '<script type="module" data-src="/lazy.js" src="/proxy.js" defer></script>',
+      '/a.js',
+    ],
+    [
+      '<script type=module src=/a.js?v=1></script>',
+      '<script type=module src="/proxy.js"></script>',
+      '/a.js?v=1',
+    ],
+    [
+      '<SCRIPT TYPE = "Module" SRC = "/a.js" data-label="A > B"></SCRIPT>',
+      '<SCRIPT TYPE = "Module" src="/proxy.js" data-label="A > B"></SCRIPT>',
+      '/a.js',
+    ],
+    [
+      '<script data-label="A > B vite-ignore here" type="module" src="/a.js"></script>',
+      '<script data-label="A > B vite-ignore here" type="module" src="/proxy.js"></script>',
+      '/a.js',
+    ],
+    [
+      '<script type=module src="/a.js?v=1&amp;lang=en"></script>',
+      '<script type=module src="/proxy.js"></script>',
+      '/a.js?v=1&lang=en',
+    ],
+  ])('rewrites only the parsed src attribute in %s', (html, expected, src) => {
+    const proxy = vi.fn(() => '/proxy.js');
+    expect(rewriteEntryScripts(html, proxy)).toBe(expected);
+    expect(proxy).toHaveBeenCalledExactlyOnceWith(src);
+  });
+
+  it.each([
+    '<!-->',
+    '<!--->',
+    '<!-- a --!>',
+    '<!doctype html><?xml version="1.0"?></ x>',
+    '<script><!--<script></script>--></script>',
+    '<template><p></template>',
+    '<textarea><!--</textarea>',
+    '</title><div title="a>b" data-a=\'<template>\'>',
+    '<svg><style/><title/><![CDATA[<template>]]></svg>',
+    '<svg><foreignObject>',
+    '<math><annotation-xml encoding="text/html">',
+    '<svg><style><p>',
+  ])('finds the entry after %s', (prefix) => {
+    const proxy = vi.fn(() => '/proxy.js');
+    expect(rewriteEntryScripts(prefix + '<script type=module src=/a.js></script>', proxy)).toBe(
+      prefix + '<script type=module src="/proxy.js"></script>'
+    );
+    expect(proxy).toHaveBeenCalledExactlyOnceWith('/a.js');
+  });
+
+  it('decodes character references in type and src', () => {
+    const proxy = vi.fn(() => '/proxy.js');
+    expect(
+      rewriteEntryScripts('<script type="&#109;odule" src="/a&#x2e;js?a&amp&lt=1"></script>', proxy)
+    ).toBe('<script type="&#109;odule" src="/proxy.js"></script>');
+    expect(proxy).toHaveBeenCalledExactlyOnceWith('/a.js?a&&lt=1');
+  });
+
+  it('still finds the entry after comment-like text in a real inline script', () => {
+    const inline = '<script>const marker = "<!--";</script>';
+    const html = inline + '<script type="module" src="/a.js"></script>';
+    const proxy = vi.fn(() => '/proxy.js');
+    expect(rewriteEntryScripts(html, proxy)).toBe(
+      inline + '<script type="module" src="/proxy.js"></script>'
+    );
+    expect(proxy).toHaveBeenCalledExactlyOnceWith('/a.js');
+  });
+
+  it('keeps the first duplicate attribute, as parsed by a browser', () => {
+    const html = '<script type=module src="/a.js" src="/ignored.js"></script>';
+    const proxy = vi.fn(() => '/proxy.js');
+    expect(rewriteEntryScripts(html, proxy)).toBe(
+      '<script type=module src="/proxy.js" src="/ignored.js"></script>'
+    );
+    expect(proxy).toHaveBeenCalledExactlyOnceWith('/a.js');
+  });
+
+  it('writes a valid quoted HTML attribute for the proxy URL', () => {
+    const html = '<script type=module src="/a.js"></script>';
+    expect(rewriteEntryScripts(html, () => '/proxy.js?v=1&language=en')).toBe(
+      '<script type=module src="/proxy.js?v=1&amp;language=en"></script>'
+    );
+  });
+
   it('rewrites a module script tag to a proxy src', () => {
     const html = '<html><body><script type="module" src="/src/main.js"></script></body></html>';
     const result = rewriteEntryScripts(html, (src) => `/proxy?entry=${encodeURIComponent(src)}`);
@@ -386,6 +497,34 @@ describe('sanitizeDevEntryPath', () => {
   it('converts backslashes to forward slashes', () => {
     expect(sanitizeDevEntryPath('/node_modules\\__mf__virtual\\init.js')).toBe(
       '/node_modules/__mf__virtual/init.js'
+    );
+  });
+});
+
+describe('module record and text scan', () => {
+  it.each([
+    `import a, { b, type C } from './mixed'; import * as d from './namespace';`,
+    `import type { A } from './type'; import { type B, type C } from './inline-types';`,
+    `import type {} from './augmentation';`,
+    `import { type } from './type-binding'; import type from './default-type';`,
+    `import './side-effect'; import {} from './empty'; import{x}from'./minified';`,
+    `export { a } from './a'; export * from './star'; export * as ns from './ns';`,
+    `export type { A } from './type'; export { type B } from './inline'; export const local = 1;`,
+    `import { a } from './imported'; export { a };`,
+    `const lazy = () => import(/* chunk */ './lazy'); import(variable); import(\`./template\`);`,
+    `const text = "import './string'"; const pattern = /import '\\.\\/regex'/; export { text };`,
+    `const legacy = require('./cjs'); import './mixed-with-cjs';`,
+    `const cast = <T>value; import { angle } from './type-assertion';`,
+  ])('agree on %s', (code) => {
+    const recorded = findModuleImportDescriptors(code);
+    vi.mocked(parseModuleRecord).mockReturnValueOnce(undefined);
+
+    expect(recorded).toEqual(findModuleImportDescriptors(code));
+  });
+
+  it.runIf(parseSync)('does not report type-level import() as a runtime import', () => {
+    expect(findModuleImportDescriptors(`type Widget = typeof import('remote/Widget');`)).toEqual(
+      []
     );
   });
 });

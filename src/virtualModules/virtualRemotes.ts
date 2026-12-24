@@ -70,6 +70,12 @@ export function getRemoteVirtualModule(
   return instanceCache.get(cacheKey)!;
 }
 
+export function getRemoteRequest(id: string): string | undefined {
+  const virtual = VirtualModule.findById(id);
+
+  return virtual && remoteModuleMetadata.get(virtual)?.remote;
+}
+
 export function refreshRemoteModuleForEnvironment(
   id: string,
   options: NormalizedModuleFederationOptions,

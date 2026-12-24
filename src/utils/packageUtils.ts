@@ -85,27 +85,38 @@ function resolveExportsEntry(
   exportsField: unknown,
   conditions = DEFAULT_EXPORT_CONDITIONS
 ): string | undefined {
-  return resolveExportsEntryWithConditions(exportsField, new Set(conditions));
+  return resolveExportsEntryWithConditions(exportsField, new Set(conditions)) ?? undefined;
 }
 
+/**
+ * Node's PACKAGE_TARGET_RESOLVE: a path, `null` when the package blocks the
+ * request, or `undefined` when no branch applies. The difference matters inside
+ * a condition object: the first matching condition decides, so
+ * `{ "browser": null, "default": "./server.js" }` blocks browser consumers
+ * instead of falling through to `default`. Array fallbacks skip a `null` and try
+ * the next target.
+ */
 function resolveExportsEntryWithConditions(
   exportsField: unknown,
   conditions: ReadonlySet<string>
-): string | undefined {
+): string | null | undefined {
   if (typeof exportsField === 'string') return exportsField;
-  if (!exportsField || typeof exportsField !== 'object') return undefined;
+  if (exportsField === null) return null;
+  if (typeof exportsField !== 'object') return undefined;
 
   if (Array.isArray(exportsField)) {
+    if (exportsField.length === 0) return null;
+    let result: null | undefined;
     for (const target of exportsField) {
       const resolved = resolveExportsEntryWithConditions(target, conditions);
-      if (resolved) return resolved;
+      if (typeof resolved === 'string') return resolved;
+      if (resolved === null) result = null;
     }
-    return undefined;
+    return result;
   }
 
   const record = exportsField as Record<string, unknown>;
-  const rootExport = record['.'];
-  if (rootExport) return resolveExportsEntryWithConditions(rootExport, conditions);
+  if ('.' in record) return resolveExportsEntryWithConditions(record['.'], conditions);
 
   // Conditional exports are matched in package.json key order. Conditions
   // identify the active branches, but their own order does not affect which
@@ -113,7 +124,7 @@ function resolveExportsEntryWithConditions(
   for (const [condition, value] of Object.entries(record)) {
     if (condition !== 'default' && !conditions.has(condition)) continue;
     const target = resolveExportsEntryWithConditions(value, conditions);
-    if (target) return target;
+    if (target !== undefined) return target;
   }
 
   return undefined;
@@ -369,11 +380,7 @@ export function packageNameEncode(name: string) {
   if (typeof name !== 'string') {
     throw createModuleFederationError('A string package name is required');
   }
-  const encoded = name
-    .replace(/@/g, '_mf_0_')
-    .replace(/\//g, '_mf_1_')
-    .replace(/-/g, '_mf_2_')
-    .replace(/\./g, '_mf_3_');
+  const encoded = substitutePackageName(name);
   if (encoded.length <= MF_HASHED_NAME_THRESHOLD) return encoded;
 
   const prefix = encoded.slice(0, MF_HASHED_NAME_PREFIX_LENGTH);
@@ -381,6 +388,30 @@ export function packageNameEncode(name: string) {
   const hashedName = `${prefix}${hash}`;
   mfHashedNameMap.set(hashedName, name);
   return hashedName;
+}
+
+function substitutePackageName(name: string) {
+  return name
+    .replace(/@/g, '_mf_0_')
+    .replace(/\//g, '_mf_1_')
+    .replace(/-/g, '_mf_2_')
+    .replace(/\./g, '_mf_3_');
+}
+
+/**
+ * Whether a `packageNameEncode` result encodes `name` followed by `separator`.
+ * A hashed result, even one minted by another process, is matched by its readable
+ * prefix, which must reach past `name` so a longer sibling name cannot match.
+ */
+export function encodedNameStartsWith(encoded: string, name: string, separator: string) {
+  const encodedName = substitutePackageName(name);
+  const prefix = encodedName + substitutePackageName(separator);
+  if (encoded.startsWith(prefix)) return true;
+  return (
+    encoded.length === MF_HASHED_NAME_THRESHOLD &&
+    encodedName.length < MF_HASHED_NAME_PREFIX_LENGTH &&
+    encoded.startsWith(prefix.slice(0, MF_HASHED_NAME_PREFIX_LENGTH))
+  );
 }
 
 /**
@@ -1038,7 +1069,7 @@ const MODULE_EXTENSIONS = new Set([...DEFAULT_RESOLVE_EXTENSIONS, '.cjs', '.cts'
 
 export function isFile(candidate: string): boolean {
   try {
-    return statSync(candidate).isFile();
+    return statSync(candidate, { throwIfNoEntry: false })?.isFile() ?? false;
   } catch {
     return false;
   }

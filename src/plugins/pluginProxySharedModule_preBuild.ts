@@ -36,12 +36,14 @@ import {
   getPackageName,
   getPackageNameFromNodeModulePath,
   hasPackageDependency,
+  isFile,
   isPackageInstalled,
   resolveModulePath,
   setPackageDetectionCwd,
 } from '../utils/packageUtils';
 import {
   createSharedSourceResolver,
+  getSharedSourceFilter,
   isSharedEntryLookup,
   patchRolldownResolveOptionKeys,
   resolveInternally,
@@ -83,17 +85,27 @@ import {
   refreshTreeShakingModules,
   stripTreeShakingGraphQuery,
 } from '../virtualModules';
+import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
 
 export { findSharedKey, matchesSharedSource };
+
+const ABSOLUTE_PATH_RE = /^(?:[/\\]|[A-Za-z]:[/\\])/;
 
 function getPrebuildResolutionSource(pkgName: string, shareItem?: ShareItem): string {
   return getConcreteSharedImportSource(pkgName, shareItem) || pkgName;
 }
 
-function tryResolveFromProjectRoot(source: string): string | undefined {
+function tryResolveFromProjectRoot(
+  source: string,
+  exportConditions?: string[]
+): string | undefined {
   if (path.isAbsolute(source) || source.startsWith('.') || source.startsWith('/')) return source;
-  const browserEntry = getInstalledPackageEntry(source, { cwd: getPackageDetectionCwd() });
-  if (browserEntry) return browserEntry;
+  const installedEntry = getInstalledPackageEntry(source, {
+    cwd: getPackageDetectionCwd(),
+    conditions: exportConditions,
+    resolveSubpathWithRequire: !exportConditions,
+  });
+  if (installedEntry) return installedEntry;
   try {
     return resolveModulePath(source, path.join(getPackageDetectionCwd(), 'package.json'));
   } catch {
@@ -203,13 +215,17 @@ export function getSharedPackageFromFile(
 /**
  * Whether an import of its own package from `importer` keeps an ordinary module edge. Internal
  * files and files of shared subpaths do; a file published only under an unshared subpath (e.g.
- * `vue/sub` when only `vue` is shared) imports the shared root like any consumer.
+ * `vue/sub` when only `vue` is shared) imports the shared root like any consumer. So does every
+ * file when `key` is `import: false`: the share has no local fallback to stay coherent with, and
+ * an ordinary edge would bundle a second instance next to the host's.
  */
 export function keepsOwnPackageEdge(
   importer: string | undefined,
+  key: string,
   shared: NormalizedShared,
   cwd = getPackageDetectionCwd()
 ): boolean {
+  if (shared[key].shareConfig.import === false) return false;
   const nodeModulePackage = importer && getPackageNameFromNodeModulePath(importer);
   if (!nodeModulePackage) return true;
   // Without `exports` every file is public at its own path, which never names a share key.
@@ -455,13 +471,7 @@ function resolveLocalRuntimeImport(importer: string, specifier: string): string 
     path.join(resolved, `index${extension}`),
   ]);
   // `./components` names a directory that exists, but only its index file can be scanned.
-  return candidates.find((candidate) => {
-    try {
-      return statSync(candidate).isFile();
-    } catch {
-      return false;
-    }
-  });
+  return candidates.find(isFile);
 }
 
 function collectReachableRuntimeImports(entry: string, dir: string, into: Set<string>): boolean {
@@ -589,8 +599,14 @@ export function proxySharedModule(options: {
   shared?: NormalizedShared;
   federationOptions: NormalizedModuleFederationOptions;
   getParsePromise?: () => Promise<unknown>;
+  onConsumeOnlyRequire?: (source: string) => void;
 }): Plugin[] {
-  const { shared = {}, federationOptions, getParsePromise = () => Promise.resolve() } = options;
+  const {
+    shared = {},
+    federationOptions,
+    getParsePromise = () => Promise.resolve(),
+    onConsumeOnlyRequire,
+  } = options;
   let _config: ResolvedConfig | undefined;
   // Vite 5 has no environment object; its instances share the resolved config.
   const getBuildImportAnalysis = (environment?: Environment) =>
@@ -616,6 +632,9 @@ export function proxySharedModule(options: {
   // dev resolve below doesn't scan every share for each absolute import.
   const concreteShareSources = new Map<string, string>();
   let concreteShareSourcesSize = -1;
+  const hasTreeShakingShares = Object.values(shared).some(
+    (share) => !!share.shareConfig.treeShaking
+  );
   const hasAnalyzableShares = Object.values(shared).some((share) =>
     shouldAnalyzeSharedExports(share)
   );
@@ -630,10 +649,6 @@ export function proxySharedModule(options: {
       };
     };
   };
-  const getEnvironmentConfig = (context: unknown) =>
-    (context as RuntimeDependencyContext).environment?.config;
-  const getEnvironmentConditions = (context: unknown): string[] | undefined =>
-    getEnvironmentConfig(context)?.resolve?.conditions;
   const getRuntimeDependencyConditions = (
     context: unknown,
     resolveOptions: { ssr?: boolean }
@@ -676,7 +691,11 @@ export function proxySharedModule(options: {
     materializeLoadShare(shareSource, key);
   };
   const refreshTreeShakingForEnvironment = (context: unknown) =>
-    refreshTreeShakingModules(federationOptions, _command, getEnvironmentConditions(context));
+    refreshTreeShakingModules(
+      federationOptions,
+      _command,
+      getRuntimeDependencyConditions(context, {})
+    );
 
   const normalizeTreeShakingOutputPath = (value: string) => {
     const normalized = normalizePathForImport(value);
@@ -745,40 +764,50 @@ export function proxySharedModule(options: {
           if (module) graph.invalidateModule(module as never);
         }, federationOptions);
       },
-      resolveId(source) {
-        // Vite's bundled dev mode (Rolldown lazy compilation) re-resolves the
-        // already-resolved "\0" id from the lazy wrapper; match it as well so the
-        // module is bundled instead of being left as an unfetchable external.
-        const resolvedId = getResolvedLocalSharedImportMapId(federationOptions);
-        if (source === getLocalSharedImportMapPath(federationOptions) || source === resolvedId) {
-          return resolvedId;
-        }
+      resolveId: {
+        filter: { id: FEDERATION_ID_RE },
+        handler(source) {
+          // Vite's bundled dev mode (Rolldown lazy compilation) re-resolves the
+          // already-resolved "\0" id from the lazy wrapper; match it as well so the
+          // module is bundled instead of being left as an unfetchable external.
+          const resolvedId = getResolvedLocalSharedImportMapId(federationOptions);
+          if (source === getLocalSharedImportMapPath(federationOptions) || source === resolvedId) {
+            return resolvedId;
+          }
+        },
       },
-      load(id) {
-        if (id === getResolvedLocalSharedImportMapId(federationOptions)) {
-          return getParsePromise().then((completion) => {
-            const reason = (completion as { reason?: string } | undefined)?.reason;
-            if (reason === 'timeout' || reason === 'idle-timeout') {
-              sharesInForcedMap = new Set(getUsedShares(federationOptions));
-            }
-            // Export analysis is additive across the module graph. Materialize
-            // and emit optimized providers only when the shared map itself is
-            // finalized, immediately before Rollup discovers their imports.
-            refreshTreeShakingForEnvironment(this);
-            const providerPackages = new Set([
-              ...Object.keys(shared).filter(
-                (pkg) => !getSharedRequest(pkg, shared[pkg]).endsWith('/')
-              ),
-              ...getUsedShares(federationOptions),
-            ]);
-            for (const pkg of providerPackages) {
-              const sharedKey = findSharedKey(pkg, shared);
-              const shareItem = shared[pkg] || (sharedKey ? shared[sharedKey] : undefined);
-              if (shareItem) emitTreeShakingProvider(this, pkg, shareItem);
-            }
-            return generateLocalSharedImportMap(federationOptions);
-          });
-        }
+
+      load: {
+        filter: { id: FEDERATION_ID_RE },
+        handler(id) {
+          if (id === getResolvedLocalSharedImportMapId(federationOptions)) {
+            return getParsePromise().then((completion) => {
+              const reason = (completion as { reason?: string } | undefined)?.reason;
+              if (reason === 'timeout' || reason === 'idle-timeout') {
+                sharesInForcedMap = new Set(getUsedShares(federationOptions));
+              }
+              // Export analysis is additive across the module graph. Materialize
+              // and emit optimized providers only when the shared map itself is
+              // finalized, immediately before Rollup discovers their imports.
+              refreshTreeShakingForEnvironment(this);
+              const providerPackages = new Set([
+                ...Object.keys(shared).filter(
+                  (pkg) => !getSharedRequest(pkg, shared[pkg]).endsWith('/')
+                ),
+                ...getUsedShares(federationOptions),
+              ]);
+              for (const pkg of providerPackages) {
+                const sharedKey = findSharedKey(pkg, shared);
+                const shareItem = shared[pkg] || (sharedKey ? shared[sharedKey] : undefined);
+                if (shareItem) emitTreeShakingProvider(this, pkg, shareItem);
+              }
+              return generateLocalSharedImportMap(
+                federationOptions,
+                getRuntimeDependencyConditions(this, {})
+              );
+            });
+          }
+        },
       },
       buildEnd(error) {
         const written = sharesInForcedMap;
@@ -881,31 +910,33 @@ export function proxySharedModule(options: {
         // map is reset, otherwise only changed files contribute usedExports.
         return _command === 'build' && hasAnalyzableShares;
       },
-      async transform(code, id, transformOptions) {
-        if (_command !== 'build' || !hasAnalyzableShares) {
-          return;
-        }
-        await collectTreeShakingImports(
-          code,
-          id,
-          shared,
-          async (source, shares) => {
-            const request = await sharedSourceResolver.resolve(this, source, transformOptions);
-            return request ? findSharedKey(request, shares) : undefined;
-          },
-          (sharedKey, exports, request) =>
-            recordTreeShakingExports(sharedKey, exports, request, federationOptions),
-          (sharedKey, request) =>
-            markTreeShakingPackageUnsafe(sharedKey, request, federationOptions),
-          getBuildImportAnalysis(this.environment)
-        );
-        refreshTreeShakingForEnvironment(this);
+      transform: {
+        filter: hasAnalyzableShares ? undefined : { id: { exclude: /.*/ } },
+        async handler(code, id, transformOptions) {
+          if (_command !== 'build' || !hasAnalyzableShares) {
+            return;
+          }
+          await collectTreeShakingImports(
+            code,
+            id,
+            shared,
+            async (source, shares) => {
+              const request = await sharedSourceResolver.resolve(this, source, transformOptions);
+              return request ? findSharedKey(request, shares) : undefined;
+            },
+            (sharedKey, exports, request) =>
+              recordTreeShakingExports(sharedKey, exports, request, federationOptions),
+            (sharedKey, request) =>
+              markTreeShakingPackageUnsafe(sharedKey, request, federationOptions),
+            getBuildImportAnalysis(this.environment)
+          );
+        },
       },
     },
     {
       name: 'proxyPreBuildShared:tree-shaking-graph',
       enforce: 'pre',
-      apply: 'build',
+      apply: (_, { command }) => command === 'build' && hasTreeShakingShares,
       async resolveId(source, importer, resolveOptions) {
         if (isSharedEntryLookup(source, importer, resolveOptions)) return;
         const sourceToken = getTreeShakingGraphToken(source);
@@ -937,7 +968,10 @@ export function proxySharedModule(options: {
         }
 
         const projectResolvedSource = sourceToken
-          ? tryResolveFromProjectRoot(cleanSource) || cleanSource
+          ? tryResolveFromProjectRoot(
+              cleanSource,
+              getRuntimeDependencyConditions(this, resolveOptions)
+            ) || cleanSource
           : cleanSource;
         const resolved = await this.resolve(projectResolvedSource, cleanImporter, {
           ...resolveOptions,
@@ -967,6 +1001,7 @@ export function proxySharedModule(options: {
         // Run ahead of other pre plugins (e.g. vite-tsconfig-paths), as the resolve.alias this
         // replaced did, so a share they would resolve to its source is still proxied.
         order: 'pre',
+        filter: { id: getSharedSourceFilter(shared) },
         async handler(source, importer, resolveOptions) {
           if (
             isSharedEntryLookup(source, importer, resolveOptions) ||
@@ -997,7 +1032,7 @@ export function proxySharedModule(options: {
           // Compare package roots because `key` may be an explicit subpath or a
           // trailing-slash wildcard share key.
           const importerPackage = getSharedPackageFromFile(importer, shared);
-          if (importerPackage === getPackageName(key) && keepsOwnPackageEdge(importer, shared))
+          if (importerPackage === getPackageName(key) && keepsOwnPackageEdge(importer, key, shared))
             return;
           // A dependency of the shared package that imports it back (a package-level
           // cycle) keeps its ordinary edge too. Proxying it would place the loadShare
@@ -1093,6 +1128,12 @@ export function proxySharedModule(options: {
               if (observe !== observeSharedImport) observe(shareSource, aliasedImport);
             }
           }
+          if (
+            shared[key].shareConfig.import === false &&
+            resolveOptions.custom?.['node-resolve']?.isRequire
+          ) {
+            onConsumeOnlyRequire?.(shareSource);
+          }
           return this.resolve(loadSharePath, importer, { skipSelf: true });
         },
       },
@@ -1100,63 +1141,66 @@ export function proxySharedModule(options: {
     {
       name: 'proxyPreBuildShared:resolve-prebuild',
       enforce: 'pre',
-      async resolveId(source, importer) {
-        // Vite serves a file path as is. Resolving the share by name from the dependency
-        // that installs it gets the pre-bundled copy instead (#1524).
-        if (_command === 'serve' && path.isAbsolute(source)) {
-          // Vite ids use forward slashes; concrete sources are native paths on Windows.
-          const usedShares = getUsedShares(federationOptions);
-          if (concreteShareSourcesSize !== usedShares.size) {
-            concreteShareSourcesSize = usedShares.size;
-            concreteShareSources.clear();
-            for (const used of usedShares) {
-              const concrete = getConcreteSharedImportSource(used);
-              if (concrete) concreteShareSources.set(concrete.replaceAll('\\', '/'), used);
-            }
-          }
-          const share = concreteShareSources.get(source.replaceAll('\\', '/'));
-          if (!share) return;
-          const packageName = getPackageName(share);
-          const dependent = findPackageInDependents(packageName, getPackageDetectionCwd());
-          if (!dependent) return;
-          const dependentPackageJson = path.join(dependent.dependentDir, 'package.json');
-          return resolveInternally(this, share, dependentPackageJson);
-        }
-        if (!source.includes(PREBUILD_TAG)) return;
-        if (source.startsWith('.')) return;
-
-        const module = assertModuleFound(PREBUILD_TAG, source) as VirtualModule;
-        const pkgName = module.name;
-        const importSource = getPrebuildResolutionSource(
-          pkgName,
-          getPreBuildShareItem(pkgName, federationOptions)
-        );
-
-        if (_command === 'build') {
-          return this.resolve(importSource, importer, { skipSelf: true });
-        }
-
-        const direct = tryResolveFromProjectRoot(importSource);
-        const directSource = direct && !isNodeModulePath(direct) ? direct : undefined;
-        const resolved = await this.resolve(directSource || importSource, importer, {
-          skipSelf: true,
-        });
-        if (!resolved?.id) return;
-        const result = resolved.id;
-        if (!_config || result.includes(_config.cacheDir)) {
-          if (directSource) {
-            return (
-              (await this.resolve(directSource, importer, { skipSelf: true })) || {
-                id: directSource,
+      resolveId: {
+        filter: { id: [FEDERATION_ID_RE, ABSOLUTE_PATH_RE] },
+        async handler(source, importer) {
+          // Vite serves a file path as is. Resolving the share by name from the dependency
+          // that installs it gets the pre-bundled copy instead (#1524).
+          if (_command === 'serve' && path.isAbsolute(source)) {
+            // Vite ids use forward slashes; concrete sources are native paths on Windows.
+            const usedShares = getUsedShares(federationOptions);
+            if (concreteShareSourcesSize !== usedShares.size) {
+              concreteShareSourcesSize = usedShares.size;
+              concreteShareSources.clear();
+              for (const used of usedShares) {
+                const concrete = getConcreteSharedImportSource(used);
+                if (concrete) concreteShareSources.set(concrete.replaceAll('\\', '/'), used);
               }
-            );
+            }
+            const share = concreteShareSources.get(source.replaceAll('\\', '/'));
+            if (!share) return;
+            const packageName = getPackageName(share);
+            const dependent = findPackageInDependents(packageName, getPackageDetectionCwd());
+            if (!dependent) return;
+            const dependentPackageJson = path.join(dependent.dependentDir, 'package.json');
+            return resolveInternally(this, share, dependentPackageJson);
           }
-          return resolved;
-        }
-        // save pre-bunding module id
-        savePrebuild.set(pkgName, Promise.resolve(result));
-        // Fix localSharedImportMap import id
-        return await this.resolve(await savePrebuild.get(pkgName), importer, { skipSelf: true });
+          if (!source.includes(PREBUILD_TAG)) return;
+          if (source.startsWith('.')) return;
+
+          const module = assertModuleFound(PREBUILD_TAG, source) as VirtualModule;
+          const pkgName = module.name;
+          const importSource = getPrebuildResolutionSource(
+            pkgName,
+            getPreBuildShareItem(pkgName, federationOptions)
+          );
+
+          if (_command === 'build') {
+            return this.resolve(importSource, importer, { skipSelf: true });
+          }
+
+          const direct = tryResolveFromProjectRoot(importSource);
+          const directSource = direct && !isNodeModulePath(direct) ? direct : undefined;
+          const resolved = await this.resolve(directSource || importSource, importer, {
+            skipSelf: true,
+          });
+          if (!resolved?.id) return;
+          const result = resolved.id;
+          if (!_config || result.includes(_config.cacheDir)) {
+            if (directSource) {
+              return (
+                (await this.resolve(directSource, importer, { skipSelf: true })) || {
+                  id: directSource,
+                }
+              );
+            }
+            return resolved;
+          }
+          // save pre-bunding module id
+          savePrebuild.set(pkgName, Promise.resolve(result));
+          // Fix localSharedImportMap import id
+          return await this.resolve(await savePrebuild.get(pkgName), importer, { skipSelf: true });
+        },
       },
     },
   ];

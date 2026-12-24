@@ -69,6 +69,7 @@ describe('normalizeModuleFederationOption', () => {
         provideExternalRuntime: false,
         ssrMode: undefined,
         hostProvidesAllShared: false,
+        rolldownNativeScan: false,
       },
     });
   });
@@ -197,6 +198,7 @@ describe('normalizeModuleFederationOption', () => {
       externalRuntime: true,
       provideExternalRuntime: true,
       hostProvidesAllShared: false,
+      rolldownNativeScan: false,
     });
   });
 
@@ -205,6 +207,7 @@ describe('normalizeModuleFederationOption', () => {
       externalRuntime: false,
       provideExternalRuntime: false,
       hostProvidesAllShared: false,
+      rolldownNativeScan: false,
     });
   });
 
@@ -214,6 +217,15 @@ describe('normalizeModuleFederationOption', () => {
         ...minimalOptions,
         experiments: { hostProvidesAllShared: true },
       }).experiments.hostProvidesAllShared
+    ).toBe(true);
+  });
+
+  it('normalizes experiments.rolldownNativeScan as an explicit opt-in', () => {
+    expect(
+      normalizeModuleFederationOptions({
+        ...minimalOptions,
+        experiments: { rolldownNativeScan: true },
+      }).experiments.rolldownNativeScan
     ).toBe(true);
   });
 
@@ -435,6 +447,49 @@ describe('normalizeModuleFederationOption', () => {
           entryGlobalName: 'Button',
           shareScope: 'default',
         },
+      });
+    });
+
+    it('should keep a URL or path remote string whole when it contains "@"', () => {
+      const remotes = normalizeModuleFederationOptions({
+        ...minimalOptions,
+        remotes: {
+          cdn: 'https://unpkg.com/my-remote@1.2.0/dist/mf-manifest.json',
+          local: '../packages/@acme/remote/dist/mf-manifest.json',
+        },
+      }).remotes;
+      expect(remotes.cdn).toMatchObject({
+        entry: 'https://unpkg.com/my-remote@1.2.0/dist/mf-manifest.json',
+        entryGlobalName: 'https://unpkg.com/my-remote@1.2.0/dist/mf-manifest.json',
+      });
+      expect(remotes.local).toMatchObject({
+        entry: '../packages/@acme/remote/dist/mf-manifest.json',
+        entryGlobalName: '../packages/@acme/remote/dist/mf-manifest.json',
+      });
+    });
+
+    it.each([
+      '/abs/@acme/remote/mf-manifest.json',
+      './node_modules/@acme/remote/mf-manifest.json',
+      '//cdn.example.com/app@1.2.0/remoteEntry.js',
+      'packages/@acme/remote/mf-manifest.json',
+      'cdn.example.com/app@1.2.0/remoteEntry.js',
+      '..\\packages\\@acme\\remote\\mf-manifest.json',
+    ])('should not split %s at "@"', (remote) => {
+      expect(
+        normalizeModuleFederationOptions({ ...minimalOptions, remotes: { remote } }).remotes.remote
+      ).toMatchObject({ entry: remote, entryGlobalName: remote });
+    });
+
+    it('should split a name containing ":" from its entry', () => {
+      expect(
+        normalizeModuleFederationOptions({
+          ...minimalOptions,
+          remotes: { remote: 'ns:app@https://example.com/app@1.2.0/remoteEntry.js' },
+        }).remotes.remote
+      ).toMatchObject({
+        entry: 'https://example.com/app@1.2.0/remoteEntry.js',
+        entryGlobalName: 'ns:app',
       });
     });
 
@@ -931,7 +986,7 @@ describe('normalizeModuleFederationOption', () => {
 
         // Real ranges — including leading spaces / compound OR — stay unchanged.
         // Do not use isRequiredVersion(); it only checks a prefix regex.
-        for (const range of ['^19.0.0', ' >= 8.0.0', '* || ^8.0.0']) {
+        for (const range of ['^19.0.0', ' >= 8.0.0', '* || ^8.0.0', '^19.2.0-rc.0+build.5']) {
           const shared = normalizeModuleFederationOptions({
             ...minimalOptions,
             shared: {
@@ -1028,7 +1083,21 @@ describe('normalizeModuleFederationOption', () => {
       });
 
       it('ignores non-semver dependency ranges from package.json', () => {
-        for (const range of ['latest', 'next', 'facebook/react', 'github:facebook/react']) {
+        for (const range of [
+          'latest',
+          'next',
+          'facebook/react',
+          'github:facebook/react',
+          '19.2.0+',
+          '19.2.0-',
+          '19.2.0-+build',
+          '19.2.0-rc..0+build.5',
+          '19.2.0-rc.0+build..5',
+          '19.2.0-rc.0+build_test',
+          '19.2.0-rc.0+.',
+          '19.2.0-rc.0+build.',
+          '+build',
+        ]) {
           writeFixture({ react: range });
           const shared = normalizeModuleFederationOptions({
             ...minimalOptions,
@@ -1039,7 +1108,17 @@ describe('normalizeModuleFederationOption', () => {
       });
 
       it('keeps semver dependency ranges from package.json', () => {
-        for (const range of ['~19.2.0', '>=19.0.0 <20', '19.x', '1.2.3 - 2.3.4', 'v19.2.7']) {
+        for (const range of [
+          '~19.2.0',
+          '>=19.0.0 <20',
+          '19.x',
+          '1.2.3 - 2.3.4',
+          'v19.2.7',
+          '^19.2.0-rc.0',
+          '^19.2.0+build.5',
+          '^19.2.0-rc.0+build.5',
+          '>=19.2.0-rc-1.0+build-5.007 <20',
+        ]) {
           writeFixture({ react: range });
           const shared = normalizeModuleFederationOptions({
             ...minimalOptions,
@@ -1047,6 +1126,23 @@ describe('normalizeModuleFederationOption', () => {
           }).shared;
           expect.soft(shared.react.shareConfig.requiredVersion, range).toBe(range);
         }
+      });
+
+      it('reads a version string as the shared requiredVersion', () => {
+        writeFixture({ react: '19.2.7' });
+        const shared = normalizeModuleFederationOptions({
+          ...minimalOptions,
+          shared: { react: '^19.0.0' },
+        }).shared;
+        expect(shared.react).toMatchObject({
+          name: 'react',
+          version: '19.2.7',
+          shareConfig: { requiredVersion: '^19.0.0' },
+        });
+
+        resolveSharedVersions(shared, fixtureRoot);
+        expect(shared.react.version).toBe('19.2.7');
+        expect(shared.react.shareConfig.requiredVersion).toBe('^19.0.0');
       });
 
       it('ignores a dist-tag requiredVersion and falls back to installed version', () => {
@@ -1222,6 +1318,9 @@ describe('normalizeModuleFederationOption', () => {
       for (const [requiredVersion, expected] of [
         ['^19.1.1', '19.1.1'],
         ['>=1.2.3-beta.1', '1.2.3-beta.1'],
+        ['>=1.2.3-rc.0+build.5 <2', '1.2.3-rc.0+build.5'],
+        ['^1.2.3+build.007', '1.2.3+build.007'],
+        ['^1.2.3-rc.0+build..5', '1.2.3'],
         ['workspace:^', undefined],
         [`${'9'.repeat(100_000)}x1.2.3`, '1.2.3'],
       ] as const) {

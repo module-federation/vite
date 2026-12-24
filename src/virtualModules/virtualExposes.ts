@@ -24,9 +24,8 @@ export function generateExposes(
   const manualCssExposes = Object.keys(options.exposes).filter(
     (key) => options.exposes[key].cssInjection === 'manual'
   );
+  const needsCssInjection = options.bundleAllCSS || manualCssExposes.length > 0;
   return `
-    const cssAssetMap = ${JSON.stringify(options.bundleAllCSS || manualCssExposes.length ? EXPOSES_CSS_MAP_PLACEHOLDER : {})};
-    const injectedCssHrefs = new Set();
     const exposeLoadPromises = new Map();
 
     // Shared and remote readiness is handled by explicit Promise barriers below
@@ -45,6 +44,12 @@ export function generateExposes(
       }
       return load;
     }
+
+${
+  needsCssInjection
+    ? `
+    const cssAssetMap = ${JSON.stringify(EXPOSES_CSS_MAP_PLACEHOLDER)};
+    const injectedCssHrefs = new Set();
 
     async function injectCssAssets(exposeKey) {
       if (typeof document === "undefined") {
@@ -101,7 +106,9 @@ ${options.bundleAllCSS ? '' : '      return;\n'}`
           });
         })
       );
-    }
+    }`
+    : ''
+}
 
     export default {
     ${Object.keys(options.exposes)
@@ -121,7 +128,7 @@ ${options.bundleAllCSS ? '' : '      return;\n'}`
           .join(',');
         return `
         ${JSON.stringify(key)}: async () => {
-          await injectCssAssets(${JSON.stringify(key)})
+          ${needsCssInjection ? `await injectCssAssets(${JSON.stringify(key)})` : ''}
           await Promise.all([${remoteDependencyPreloads}])
           const importModule = await loadExposedModule(
             ${JSON.stringify(key)},

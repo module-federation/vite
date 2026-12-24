@@ -71,8 +71,16 @@ export function addUsedShares(pkg: string, options: NormalizedModuleFederationOp
 export function addConfiguredShare(pkg: string, options: NormalizedModuleFederationOptions) {
   getUsedShares(options).add(pkg);
 }
-const LOCAL_SHARED_IMPORT_MAP_ID = 'virtual:mf-localSharedImportMap';
+export const LOCAL_SHARED_IMPORT_MAP_ID = 'virtual:mf-localSharedImportMap';
 export const LAZY_CONSUME_ONLY_SHARES_PLACEHOLDER = '__MF_LAZY_CONSUME_ONLY_SHARES__';
+
+export function getSharePreloadsPlaceholder(options: NormalizedModuleFederationOptions) {
+  return `__MF_SHARE_PRELOADS__${getVirtualModuleScopeKey(options)}`;
+}
+
+export function getExposePreloadsPlaceholder(options: NormalizedModuleFederationOptions) {
+  return `__MF_EXPOSE_PRELOADS__${getVirtualModuleScopeKey(options)}`;
+}
 
 const localOwnerIds = new WeakMap<NormalizedModuleFederationOptions, number>();
 let nextLocalOwnerId = 1;
@@ -125,18 +133,19 @@ function shouldUseDirectReactImport() {
   return isVinext || isAstro;
 }
 
-function getLocalSharedPackagePath(
+export function getLocalSharedPackagePath(
   pkg: string,
   shareItem: ShareItem,
-  options: NormalizedModuleFederationOptions
+  options: NormalizedModuleFederationOptions,
+  exportConditions?: string[]
 ) {
   const useDirectReactImport = shouldUseDirectReactImport();
   if (useDirectReactImport && pkg === 'react') return 'react';
 
   return (
-    getConcreteSharedImportSource(pkg, shareItem) ||
-    getLocalProviderImportPath(pkg) ||
-    getSharedImportSource(pkg, shareItem, options)
+    getConcreteSharedImportSource(pkg, shareItem, exportConditions) ||
+    getLocalProviderImportPath(pkg, exportConditions) ||
+    getSharedImportSource(pkg, shareItem, options, exportConditions)
   );
 }
 
@@ -156,7 +165,10 @@ function getDirectSharedCacheSeedImportPath(pkg: string, shareItem: ShareItem) {
   );
 }
 
-export function generateLocalSharedImportMap(options?: NormalizedModuleFederationOptions) {
+export function generateLocalSharedImportMap(
+  options?: NormalizedModuleFederationOptions,
+  exportConditions?: string[]
+) {
   const resolvedOptions = options ?? getNormalizeModuleFederationOptions();
   const useDirectReactImport = shouldUseDirectReactImport();
   const orderedShares = getOrderedUsedShares(resolvedOptions);
@@ -171,7 +183,7 @@ export function generateLocalSharedImportMap(options?: NormalizedModuleFederatio
         return '';
       }
       return `import * as __mfEagerShare_${index} from ${toSafeJsLiteral(
-        getLocalSharedPackagePath(pkg, shareItem, resolvedOptions)
+        getLocalSharedPackagePath(pkg, shareItem, resolvedOptions, exportConditions)
       )};`;
     })
     .filter(Boolean)
@@ -261,7 +273,7 @@ export function generateLocalSharedImportMap(options?: NormalizedModuleFederatio
             shareItem?.shareConfig.eager
               ? `let pkg = __mfEagerShare_${index};
             return pkg;`
-              : `let pkg = await import(${toSafeJsLiteral(getLocalSharedPackagePath(pkg, shareItem, resolvedOptions))});
+              : `let pkg = await import(${toSafeJsLiteral(getLocalSharedPackagePath(pkg, shareItem, resolvedOptions, exportConditions))});
             return pkg;`
           }
         }
@@ -1083,7 +1095,32 @@ function generateRuntimeSharedCacheSeedCode(
       pending.catch(() => __mfModuleCache.providerInit.delete(key));
       return pending;
     };
+    const __mfSharePreloads = ${JSON.stringify(command === 'build' ? getSharePreloadsPlaceholder(options) : {})};
+    const __mfPreloadLocalProviders = (seedKeys) => {
+      const preloaded = (__mfModuleCache.preloads ||= new Set());
+
+      for (const pkg of seedKeys) {
+        const files = __mfSharePreloads[pkg];
+        if (!files) continue;
+
+        const share = usedShared[pkg];
+        const descriptor = __mfGetSharedCacheDescriptor(pkg, share.shareConfig?.singleton, share.version, share.scope);
+        const singletonDescriptor = __mfGetSharedCacheDescriptor(pkg, true, share.version, share.scope);
+
+        if (
+          preloaded.has(descriptor.canonical) ||
+          __mfModuleCache.providerInit.has(descriptor.canonical) ||
+          __mfReadSharedCache(__mfModuleCache.share, descriptor) !== undefined ||
+          __mfReadSharedCache(__mfModuleCache.share, singletonDescriptor) !== undefined ||
+          (typeof __mfGetExternalSharedProvider === "function" && __mfGetExternalSharedProvider(pkg, share))
+        ) continue;
+
+        preloaded.add(descriptor.canonical);
+        __mfPreloadModules(files);
+      }
+    };
     var __mfSeedLocalShared = async (seedKeys) => {
+      __mfPreloadLocalProviders(seedKeys);
       const requested = new Set(seedKeys);
       // A dependent of a share left to the late bridge would evaluate against an empty
       // wrapper (#1541); leave it to its wrapper's own fallback load instead.
@@ -1611,6 +1648,7 @@ export function generateRemoteEntry(
     .map((item) => item[1])
     .join('\n')}
   import __mfExposesMap from "${virtualExposesId}"
+  const __mfModuleUrl = import.meta.url;
   ${
     command === 'build'
       ? getRuntimeInitResolveBootstrapCode(false, getRuntimeInitStatusImportId(options)) +
@@ -1629,6 +1667,27 @@ export function generateRemoteEntry(
     throw err;
   };
   ${getRuntimeModuleCacheBootstrapCode(exportConditions)}
+
+  const __mfExposePreloads = ${JSON.stringify(command === 'build' ? getExposePreloadsPlaceholder(options) : {})};
+
+  const __mfPreloadModules = (files) => {
+    if (typeof document === "undefined") return;
+
+    const preloaded = (__mfModuleCache.preloads ||= new Set());
+
+    for (const file of files) {
+      const href = new URL(file, __mfModuleUrl).href;
+      if (preloaded.has(href)) continue;
+      preloaded.add(href);
+
+      const link = document.createElement("link");
+      link.rel = "modulepreload";
+      link.crossOrigin = "";
+      link.href = href;
+      document.head.appendChild(link);
+    }
+  };
+
   const initTokens = {}
   const shareScopeNames = Array.isArray(${toSafeJsLiteral(options.shareScope)}) ? ${toSafeJsLiteral(options.shareScope)} : [${toSafeJsLiteral(options.shareScope)}]
   const shareScopeName = ${toSafeJsLiteral(
@@ -1870,11 +1929,38 @@ export function generateRemoteEntry(
     let __mfRuntimeShareLoadId = 0;
     const __mfRuntimeShareSelections = new Map();
     const __mfRuntimeShareLifecycles = new Map();
+    ${
+      options.shareStrategy === 'loaded-first'
+        ? `// Resolve configured remotes only when the runtime actually requests one.
+    // Keep explicit registrations and the normal runtime registration lifecycle intact.
+    const __mfResolveConfiguredRemote = (origin, matches) => {
+      if (origin.options.remotes.some(matches)) return;
+      const remote = usedRemotes.find(matches);
+      if (remote) origin.registerRemotes([{ ...remote }]);
+    };
+    const __mfApplicationRemotePlugin = {
+      name: 'vite-loaded-first-application-remote-plugin',
+      beforeRequest(args) {
+        const { id, origin } = args;
+        const matches = (name) => name && (id === name || id.startsWith(name + '/'));
+        __mfResolveConfiguredRemote(origin, remote => matches(remote.name) || matches(remote.alias));
+        return args;
+      },
+      beforePreloadRemote({ origin, preloadOps }) {
+        for (const { nameOrAlias } of preloadOps) {
+          __mfResolveConfiguredRemote(origin, remote =>
+            remote.name === nameOrAlias || remote.alias === nameOrAlias
+          );
+        }
+      },
+    };`
+        : ''
+    }
     const initRes = runtimeInit({
       name: mfName,
       remotes: ${options.shareStrategy === 'loaded-first' ? '[]' : 'usedRemotes'},
       shared: usedShared,
-      plugins: [__mfSharePinLifecyclePlugin(), __mfRealNameSnapshotPlugin(), ${hasTreeShakingShared ? '__mfTreeShakingSnapshotPlugin(),' : ''} ...__browserPlugins, ...__ssrPlugins],
+      plugins: [__mfSharePinLifecyclePlugin(), __mfRealNameSnapshotPlugin(), ${hasTreeShakingShared ? '__mfTreeShakingSnapshotPlugin(),' : ''} ${options.shareStrategy === 'loaded-first' ? '__mfApplicationRemotePlugin,' : ''} ...__browserPlugins, ...__ssrPlugins],
       ${options.shareStrategy ? `shareStrategy: '${options.shareStrategy}'` : ''}
     });
     ${
@@ -2664,6 +2750,8 @@ export function generateRemoteEntry(
   }
 
   async function getExposes(moduleName) {
+    __mfPreloadModules(__mfExposePreloads[moduleName] ?? []);
+
     // init() failures surface from init() itself; get() only waits for it to settle.
     if (__mfInitsInFlight) await __mfInitsSettled
     const exposesMap = await getExposesMap()
@@ -2676,6 +2764,11 @@ export function generateRemoteEntry(
     // Wrappers evaluated by the expose import may queue share loads only now (#1535).
     if (__mfModuleCache.pendingShareLoads) {
       await Promise.all(__mfModuleCache.pendingShareLoads)
+    }
+    const { missingShares } = ${command === 'build' ? '__mfResolveState' : 'globalThis[globalKey]'};
+    for (const pkg of missingShares ?? []) {
+      missingShares.delete(pkg);
+      console.warn(\`[Module Federation] Shared module "\${pkg}" has "import: false", but no provider was available. Add it to the host's shared config.\`);
     }
     return () => res
   }

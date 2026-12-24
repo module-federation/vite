@@ -14,7 +14,11 @@ import { createRequire } from 'module';
 import * as path from 'node:path';
 import { pathToFileURL } from 'url';
 import { createCodePositionMap } from '../utils/codePositionMap';
-import { isValidJsIdentifier, JS_IDENTIFIER_PATTERN } from '../utils/serializeRuntimeOptions';
+import {
+  isValidJsIdentifier,
+  JS_IDENTIFIER_CONTINUE,
+  JS_IDENTIFIER_PATTERN,
+} from '../utils/serializeRuntimeOptions';
 import { mfWarn } from '../utils/logger';
 import {
   getNormalizeModuleFederationOptions,
@@ -27,6 +31,7 @@ import {
   type ShareItem,
 } from '../utils/normalizeModuleFederationOptions';
 import {
+  encodedNameStartsWith,
   findPackageFrom,
   getDependencyNames,
   getInstalledPackageEntry,
@@ -156,7 +161,27 @@ function getSharedExportSource(source: string) {
   return {
     source: parts.length ? parts.join('') + source.slice(offset) : source,
     codePositions,
+    topLevel: getTopLevelPositions(source, codePositions),
   };
+}
+
+/**
+ * 1 where the code is outside every `{…}`, the only place an ES module export
+ * can be: `export` inside a TypeScript `namespace` or `declare module` block is
+ * not a module export. When the braces do not balance (a lexing miss), every
+ * position counts as top level, as if this check did not exist.
+ */
+function getTopLevelPositions(source: string, codePositions: Uint8Array): Uint8Array {
+  const topLevel = new Uint8Array(source.length);
+  let depth = 0;
+  for (let index = 0; index < source.length; index++) {
+    if (codePositions[index]) {
+      if (source[index] === '{') depth++;
+      else if (source[index] === '}' && --depth < 0) return topLevel.fill(1);
+    }
+    if (depth === 0) topLevel[index] = 1;
+  }
+  return depth === 0 ? topLevel : topLevel.fill(1);
 }
 
 function hasCodeMatch(source: string, regex: RegExp, codePositions: Uint8Array): boolean {
@@ -180,13 +205,44 @@ function isMemberName(source: string, index: number, codePositions: Uint8Array):
   return source[previousCodeIndex] === '.';
 }
 
-/** TypeScript `export = value`; an assignment to a member named `export` (`e.export = 'export'`) is not one. */
-function hasExportAssignment(source: string, codePositions: Uint8Array): boolean {
-  const regex = /\bexport\s*=/g;
+/** Ends in a character that continues a name, so a keyword right after it is part of that name. */
+const ENDS_IN_NAME_PART = new RegExp(`(?:#|${JS_IDENTIFIER_CONTINUE})$`, 'u');
+
+/**
+ * True when the keyword a scanner regex matched at `index` is real top-level
+ * syntax: code outside every block, not the tail of a longer name (`reexport`,
+ * `$export`, `μexport`, `#export`, the same rule as `exportKeywordRegex`), and
+ * not a member name (`obj.export`). Semicolon-less code can put a declaration
+ * right after either one (`x = obj.export⏎const a = 1`), which would otherwise
+ * read as an export.
+ */
+function isKeywordAt(
+  source: string,
+  index: number,
+  codePositions: Uint8Array,
+  topLevel: Uint8Array
+): boolean {
+  return (
+    !!codePositions[index] &&
+    !!topLevel[index] &&
+    // Two code units, so a name part outside the BMP is read as one code point.
+    !ENDS_IN_NAME_PART.test(source.slice(Math.max(0, index - 2), index)) &&
+    !isMemberName(source, index, codePositions)
+  );
+}
+
+/** Unsupported export syntax only matters at module scope. */
+function hasUnsupportedTopLevelExport(
+  source: string,
+  codePositions: Uint8Array,
+  topLevel: Uint8Array
+): boolean {
+  // Import-equals aliases, export assignments, decorators, and string namespace names
+  // are not handled by the named-export extractor.
+  const regex = /export(?:\s+import\s+|\s*=|\s+@|\s*\*\s*as\s*['"])/g;
   let match: RegExpExecArray | null;
   while ((match = regex.exec(source)) !== null) {
-    if (codePositions[match.index] && !isMemberName(source, match.index, codePositions))
-      return true;
+    if (isKeywordAt(source, match.index, codePositions, topLevel)) return true;
   }
   return false;
 }
@@ -303,7 +359,9 @@ function getMutableExportsFromFile(
   visited.add(entryPath);
 
   try {
-    const { source, codePositions } = getSharedExportSource(readFileSync(entryPath, 'utf-8'));
+    const { source, codePositions, topLevel } = getSharedExportSource(
+      readFileSync(entryPath, 'utf-8')
+    );
     const mutableBindings = new Set<string>();
     const mutableExports = new Set<string>();
     let match: RegExpExecArray | null;
@@ -311,24 +369,15 @@ function getMutableExportsFromFile(
       `\\b(?:export\\s+)?(?:let|var)\\s+(${JS_IDENTIFIER_PATTERN})`,
       'gu'
     );
-    let declarationScanIndex = 0;
-    let braceDepth = 0;
     while ((match = declarationRegex.exec(source)) !== null) {
-      if (!codePositions[match.index]) continue;
-      for (let index = declarationScanIndex; index < match.index; index++) {
-        if (!codePositions[index]) continue;
-        if (source[index] === '{') braceDepth++;
-        else if (source[index] === '}') braceDepth--;
-      }
-      declarationScanIndex = match.index;
-      if (braceDepth !== 0) continue;
+      if (!isKeywordAt(source, match.index, codePositions, topLevel)) continue;
       mutableBindings.add(match[1]);
       if (match[0].trimStart().startsWith('export')) mutableExports.add(match[1]);
     }
 
     const listRegex = /export\s*\{([^}]+)\}(?:\s*from\s*['"]([^'"]+)['"])?/g;
     while ((match = listRegex.exec(source)) !== null) {
-      if (!codePositions[match.index]) continue;
+      if (!isKeywordAt(source, match.index, codePositions, topLevel)) continue;
       const reExportPath = match[2]
         ? resolveReExportModule(entryPath, match[2], exportConditions)
         : undefined;
@@ -352,7 +401,7 @@ function getMutableExportsFromFile(
 
     const starExportRegex = /export\s*\*\s*from\s*['"]([^'"]+)['"]/g;
     while ((match = starExportRegex.exec(source)) !== null) {
-      if (!codePositions[match.index]) continue;
+      if (!isKeywordAt(source, match.index, codePositions, topLevel)) continue;
       const resolved = resolveReExportModule(entryPath, match[1], exportConditions);
       for (const name of getMutableExportsFromFile(resolved, exportConditions, visited)) {
         mutableExports.add(name);
@@ -493,23 +542,44 @@ function resolveReExportModule(
 function getAdditionalTopLevelDeclaratorNames(
   source: string,
   start: number,
-  codePositions: Uint8Array
+  codePositions: Uint8Array,
+  canInferStatementBoundary: boolean
 ): string[] | undefined {
   const names: string[] = [];
   let depth = 0;
+  // Whether the last token ended an operand, after which a line break ends the
+  // statement unless the next line continues the expression (ASI).
+  let afterOperand = false;
 
   for (let index = start; index < source.length; index++) {
     const char = source[index];
-    // Strings, templates (with their interpolations), regex literals and
-    // comments are masked by the shared code map, so commas, braces and
-    // `export` inside them never reach the declarator scan.
-    if (!codePositions[index]) continue;
+    // Strings, templates (with their interpolations) and regex literals are
+    // masked by the shared code map, and comments are blanked, so commas,
+    // braces and `export` inside them never reach the declarator scan.
+    if (!codePositions[index]) {
+      if (!/\s/.test(char)) afterOperand = true;
+      continue;
+    }
+    if (char === '\n' || char === '\r' || char === '\u2028' || char === '\u2029') {
+      // Semicolon-less code: `export let a = 1⏎x = 2, y = 3` declares only `a`.
+      if (
+        canInferStatementBoundary &&
+        depth === 0 &&
+        afterOperand &&
+        endsStatementAtLineBreak(source, index, codePositions)
+      ) {
+        return names;
+      }
+      continue;
+    }
+    if (/\s/.test(char)) continue;
     if (char === '<' && source[index + 1] === '/') {
       const jsxClosingTag = source
         .slice(index)
         .match(/^<\/\s*(?:[$_\p{ID_Start}][$_\u200C\u200D\p{ID_Continue}.:-]*\s*)?>/u);
       if (jsxClosingTag) {
         index += jsxClosingTag[0].length - 1;
+        afterOperand = true;
         continue;
       }
     }
@@ -517,6 +587,8 @@ function getAdditionalTopLevelDeclaratorNames(
       const tokenStart = index;
       while (/[$_\u200C\u200D\p{ID_Continue}]/u.test(source[index + 1] || '')) index++;
       const token = source.slice(tokenStart, index + 1);
+      afterOperand =
+        !OPERATOR_KEYWORDS.has(token) || isMemberName(source, tokenStart, codePositions);
       if (depth === 0 && token === 'export') {
         let previous = tokenStart - 1;
         while (/\s/.test(source[previous] || '')) previous--;
@@ -533,21 +605,25 @@ function getAdditionalTopLevelDeclaratorNames(
     }
     if (/\d/.test(char)) {
       while (/[\w.]/.test(source[index + 1] || '')) index++;
+      afterOperand = true;
       continue;
     }
     if (char === '<') {
       const typeArgumentEnd = findLikelyTypeArgumentEnd(source, index, codePositions);
       if (typeArgumentEnd !== undefined) {
         index = typeArgumentEnd;
+        afterOperand = true;
         continue;
       }
     }
     if (char === '(' || char === '[' || char === '{') {
       depth++;
+      afterOperand = false;
       continue;
     }
     if (char === ')' || char === ']' || char === '}') {
       depth = Math.max(0, depth - 1);
+      afterOperand = true;
       continue;
     }
     if (depth === 0 && char === ',') {
@@ -559,13 +635,75 @@ function getAdditionalTopLevelDeclaratorNames(
       if (!binding || !isValidEsmExportName(binding[1])) return undefined;
       names.push(binding[1]);
       index = bindingStart + binding[1].length - 1;
+      afterOperand = true;
       continue;
     }
     if (depth === 0 && char === ';') return names;
+    // Consume a whole increment/decrement token; a third sign is a binary operator.
+    if ((char === '+' || char === '-') && source[index + 1] === char) {
+      index++;
+      continue;
+    }
+    afterOperand = false;
   }
 
   return names;
 }
+
+// These keywords require more tokens, even across a line break.
+const OPERATOR_KEYWORDS = new Set([
+  'as',
+  'await',
+  'class',
+  'delete',
+  'extends',
+  'function',
+  'implements',
+  'in',
+  'instanceof',
+  'keyof',
+  'new',
+  'readonly',
+  'satisfies',
+  'typeof',
+  'unique',
+  'void',
+  'yield',
+]);
+
+/**
+ * Whether automatic semicolon insertion certainly ends the statement at the line
+ * break at `index`, after an operand: the next line starts with a word that
+ * cannot continue an expression (`x = 2`, `foo()`), a number, or a prefix `++`
+ * or `--`. Anything else (`.x`, `(…)`, `[…]`, an operator, a template or other
+ * literal) may continue it, and the scan goes on as it would without this check:
+ * ending too early would drop a real export.
+ */
+function endsStatementAtLineBreak(
+  source: string,
+  index: number,
+  codePositions: Uint8Array
+): boolean {
+  let next = index + 1;
+  while (next < source.length && /\s/.test(source[next])) next++;
+  const char = source[next];
+  if (char === undefined || !codePositions[next]) return false;
+  if ((char === '+' || char === '-') && source[next + 1] === char) return true;
+  if (/\d/.test(char)) return true;
+  const word = source.slice(next).match(new RegExp(`^${JS_IDENTIFIER_PATTERN}`, 'u'))?.[0];
+  return word !== undefined && !CONTINUING_WORDS.has(word);
+}
+
+// Words that can continue an expression or class header across a line break.
+const CONTINUING_WORDS = new Set([
+  'as',
+  'extends',
+  'implements',
+  'in',
+  'instanceof',
+  'is',
+  'satisfies',
+]);
 
 function hasUnsupportedBindingPattern(source: string, start: number): boolean {
   const opening = source[start];
@@ -602,9 +740,12 @@ function getNamedExportsViaRegex(
   exportConditions = DEFAULT_SHARED_EXPORT_CONDITIONS
 ): string[] {
   const names = new Set<string>();
+  // The token scan does not distinguish JSX text from JavaScript tokens.
+  // In a source that may contain JSX, preserve the pre-existing boundaries.
+  const canInferStatementBoundary = !source.includes('</') && !source.includes('/>');
   const inspected = getSharedExportSource(source);
   source = inspected.source;
-  const codePositions = inspected.codePositions;
+  const { codePositions, topLevel } = inspected;
   const recognizedExportStarts = new Set<number>();
   visited = visited || new Set();
   if (filePath) visited.add(filePath);
@@ -617,7 +758,7 @@ function getNamedExportsViaRegex(
   );
   let match: RegExpExecArray | null;
   while ((match = declRegex.exec(source)) !== null) {
-    if (!codePositions[match.index]) continue;
+    if (!isKeywordAt(source, match.index, codePositions, topLevel)) continue;
     recognizedExportStarts.add(match.index);
     const name = match[1];
     if (isValidEsmExportName(name)) names.add(name);
@@ -628,11 +769,12 @@ function getNamedExportsViaRegex(
   // declarator can be represented by the live proxy.
   const exportedVariableDeclarationRegex = /export\s+(?:const|let|var)\s+/g;
   while ((match = exportedVariableDeclarationRegex.exec(source)) !== null) {
-    if (!codePositions[match.index]) continue;
+    if (!isKeywordAt(source, match.index, codePositions, topLevel)) continue;
     const additionalNames = getAdditionalTopLevelDeclaratorNames(
       source,
       exportedVariableDeclarationRegex.lastIndex,
-      codePositions
+      codePositions,
+      canInferStatementBoundary
     );
     if (additionalNames === undefined) {
       scanState.complete = false;
@@ -643,13 +785,7 @@ function getNamedExportsViaRegex(
       scanState.complete = false;
     }
   }
-  if (
-    hasCodeMatch(source, /export\s+import\s+/g, codePositions) ||
-    hasExportAssignment(source, codePositions)
-  ) {
-    scanState.complete = false;
-  }
-  if (hasCodeMatch(source, /export\s+@/g, codePositions)) {
+  if (hasUnsupportedTopLevelExport(source, codePositions, topLevel)) {
     scanState.complete = false;
   }
 
@@ -661,7 +797,7 @@ function getNamedExportsViaRegex(
   const destructureRegex = /export\s+(?:const|let|var)\s+(\{[^}]*\}|\[[^\]]*\])\s*=/g;
   const bindingNameRegex = new RegExp(`^(${JS_IDENTIFIER_PATTERN})`, 'u');
   while ((match = destructureRegex.exec(source)) !== null) {
-    if (!codePositions[match.index]) continue;
+    if (!isKeywordAt(source, match.index, codePositions, topLevel)) continue;
     recognizedExportStarts.add(match.index);
     const inner = match[1].slice(1, -1);
     for (const part of inner.split(',')) {
@@ -684,7 +820,7 @@ function getNamedExportsViaRegex(
   );
   const exportSpecifierRegex = new RegExp(`(?:\\S+\\s+as\\s+)?(${JS_IDENTIFIER_PATTERN})$`, 'u');
   while ((match = listRegex.exec(source)) !== null) {
-    if (!codePositions[match.index]) continue;
+    if (!isKeywordAt(source, match.index, codePositions, topLevel)) continue;
     recognizedExportStarts.add(match.index);
     const specifiers = match[1].split(',');
     for (const specifier of specifiers) {
@@ -717,19 +853,16 @@ function getNamedExportsViaRegex(
     'gu'
   );
   while ((match = namespaceReExportRegex.exec(source)) !== null) {
-    if (!codePositions[match.index]) continue;
+    if (!isKeywordAt(source, match.index, codePositions, topLevel)) continue;
     recognizedExportStarts.add(match.index);
     if (isValidEsmExportName(match[1])) names.add(match[1]);
-  }
-  if (hasCodeMatch(source, /export\s*\*\s*as\s*['"]/g, codePositions)) {
-    scanState.complete = false;
   }
 
   // Handle `export * from './module'` re-exports
   if (filePath) {
     const starExportRegex = /export\s*\*\s*from\s*['"]([^'"]+)['"]/g;
     while ((match = starExportRegex.exec(source)) !== null) {
-      if (!codePositions[match.index]) continue;
+      if (!isKeywordAt(source, match.index, codePositions, topLevel)) continue;
       recognizedExportStarts.add(match.index);
       const specifier = match[1];
       const resolvedPath = resolveReExportModule(filePath, specifier, exportConditions);
@@ -775,20 +908,33 @@ function getNamedExportsViaRegex(
   // otherwise complete scan can still use the default-only live proxy.
   const noNamedExportRegex = /export(?:\s+default\b|\s*\{\s*\}|\s+(?:type|interface|declare)\b)/g;
   while ((match = noNamedExportRegex.exec(source)) !== null) {
-    if (!codePositions[match.index]) continue;
+    if (!isKeywordAt(source, match.index, codePositions, topLevel)) continue;
     recognizedExportStarts.add(match.index);
   }
 
   // Regex extraction must fail closed. Valid syntax can still escape these
   // patterns, and silently treating an unmatched declaration as
   // default-only would mix a cache-backed default with local named exports.
-  const exportKeywordRegex = /\bexport\b/g;
+  // Parcel names bindings `$<hash>$export$<hash>`, which `\b` alone would match.
+  const exportKeywordRegex = new RegExp(
+    `(?<!#|${JS_IDENTIFIER_CONTINUE})export(?!${JS_IDENTIFIER_CONTINUE})`,
+    'gu'
+  );
   while ((match = exportKeywordRegex.exec(source)) !== null) {
-    if (!codePositions[match.index]) continue;
-    if (recognizedExportStarts.has(match.index)) continue;
-
+    if (recognizedExportStarts.has(match.index)) {
+      // The lexer can expose text at the start of a regex after a block or
+      // just inside a JSX tag. Neither slash nor > can precede a declaration
+      // on the same line. Let the wrapper re-export the actual module instead.
+      let prev = match.index - 1;
+      while (prev >= 0 && /[^\S\r\n\u2028\u2029]/.test(source[prev])) prev--;
+      if (source[prev] === '/' || source[prev] === '>') {
+        scanState.complete = false;
+        break;
+      }
+      continue;
+    }
     // A member named `export` is not an export declaration.
-    if (isMemberName(source, match.index, codePositions)) continue;
+    if (!isKeywordAt(source, match.index, codePositions, topLevel)) continue;
 
     let nextCodeIndex = match.index + match[0].length;
     while (
@@ -929,16 +1075,21 @@ export function getSharedNamedExports(
   return getPackageNamedExports(pkg, exportConditions, resolveExtensions);
 }
 
-export function getLocalProviderImportPath(pkg: string): string | undefined {
+export function getLocalProviderImportPath(
+  pkg: string,
+  exportConditions = workspaceEntryConditions
+): string | undefined {
   try {
     const resolved = resolveWorkspaceEsmEntry(
       pkg,
-      resolveModulePath(pkg, path.join(getPackageDetectionCwd(), 'package.json'))
+      resolveModulePath(pkg, path.join(getPackageDetectionCwd(), 'package.json')),
+      undefined,
+      exportConditions
     );
     return isWorkspaceFilePath(resolved) ? resolved : undefined;
   } catch {
     const resolved = getInstalledPackageEntry(pkg, {
-      conditions: workspaceEntryConditions,
+      conditions: exportConditions,
       resolveSubpathWithRequire: false,
     });
     return isWorkspaceFilePath(resolved) ? resolved : undefined;
@@ -982,12 +1133,13 @@ function isWorkspaceFilePath(resolved: string | undefined): resolved is string {
 function resolveWorkspaceEsmEntry(
   pkg: string,
   resolved: string,
-  cwd = getPackageDetectionCwd()
+  cwd = getPackageDetectionCwd(),
+  exportConditions = workspaceEntryConditions
 ): string {
   if (!isWorkspaceFilePath(resolved)) return resolved;
   const esmEntry = getInstalledPackageEntry(pkg, {
     cwd,
-    conditions: workspaceEntryConditions,
+    conditions: exportConditions,
     resolveSubpathWithRequire: false,
   });
   if (esmEntry && isWorkspaceFilePath(esmEntry)) return esmEntry;
@@ -1208,12 +1360,17 @@ function computeSharedSingletonConsumedByPeer(
   });
 }
 
-function tryResolveImportFromPackageRoot(pkg: string, root: string): string | undefined {
+function tryResolveImportFromPackageRoot(
+  pkg: string,
+  root: string,
+  exportConditions: string[]
+): string | undefined {
   try {
     return resolveWorkspaceEsmEntry(
       pkg,
       resolveModulePath(pkg, path.join(root, 'package.json')),
-      root
+      root,
+      exportConditions
     );
   } catch {
     return undefined;
@@ -1234,40 +1391,45 @@ export function resetConcreteSharedImportSourceCache() {
 
 export function getConcreteSharedImportSource(
   pkg: string,
-  shareItem?: ShareItem
+  shareItem?: ShareItem,
+  exportConditions = workspaceEntryConditions
 ): string | undefined {
   const configuredImport = shareItem?.shareConfig.import;
   if (typeof configuredImport === 'string') return configuredImport;
 
   const projectRoot = getPackageDetectionCwd();
-  const cacheKey = JSON.stringify([projectRoot, pkg]);
+  const cacheKey = JSON.stringify([projectRoot, pkg, exportConditions]);
   if (concreteSharedImportSourceCache.has(cacheKey)) {
     return concreteSharedImportSourceCache.get(cacheKey);
   }
-  const resolved = resolveConcreteSharedImportSource(pkg, projectRoot);
+  const resolved = resolveConcreteSharedImportSource(pkg, projectRoot, exportConditions);
   concreteSharedImportSourceCache.set(cacheKey, resolved);
   return resolved;
 }
 
-function resolveConcreteSharedImportSource(pkg: string, projectRoot: string): string | undefined {
-  if (tryResolveImportFromPackageRoot(pkg, projectRoot)) {
+function resolveConcreteSharedImportSource(
+  pkg: string,
+  projectRoot: string,
+  exportConditions: string[]
+): string | undefined {
+  if (tryResolveImportFromPackageRoot(pkg, projectRoot, exportConditions)) {
     return undefined;
   }
 
   let currentDir = path.dirname(projectRoot);
   while (currentDir !== path.dirname(currentDir)) {
-    const resolved = tryResolveImportFromPackageRoot(pkg, currentDir);
+    const resolved = tryResolveImportFromPackageRoot(pkg, currentDir, exportConditions);
     if (resolved) return resolved;
     currentDir = path.dirname(currentDir);
   }
 
   return (
-    tryResolveImportFromPackageRoot(pkg, currentDir) ??
+    tryResolveImportFromPackageRoot(pkg, currentDir, exportConditions) ??
     // pnpm keeps a transitive dependency inside its parent's `node_modules`,
     // out of reach of every `require.resolve` above. The installed lookup
     // reaches it through the dependents that link it.
     getInstalledPackageEntry(pkg, {
-      conditions: workspaceEntryConditions,
+      conditions: exportConditions,
       resolveSubpathWithRequire: false,
     })
   );
@@ -1429,7 +1591,8 @@ export function hasTreeShakingSharedProvider(
 export function writeTreeShakingSharedProvider(
   pkg: string,
   shareItem: ShareItem | undefined,
-  options: NormalizedModuleFederationOptions
+  options: NormalizedModuleFederationOptions,
+  exportConditions?: string[]
 ): void {
   const { materializedTreeShakingProviders, treeShakingProviderCacheMap } =
     getSharedVirtualModuleState(options);
@@ -1468,7 +1631,7 @@ export function writeTreeShakingSharedProvider(
   // optimized entry, hoists them into one shared chunk, and the "optimized"
   // entry downloads the complete dependency graph.
   const optimizedImportSource = addTreeShakingGraphQuery(
-    getConcreteSharedImportSource(pkg, shareItem) || pkg,
+    getConcreteSharedImportSource(pkg, shareItem, exportConditions) || pkg,
     pkg
   );
   const namedExports = usedExports.filter((name) => name !== 'default');
@@ -1528,7 +1691,7 @@ export function writePreBuildLibPath(
   }
   preBuildShareItemMap[pkg] = shareItem;
   const importSource = getConcreteSharedImportSource(pkg, shareItem) || pkg;
-  writeTreeShakingSharedProvider(pkg, shareItem, options);
+  writeTreeShakingSharedProvider(pkg, shareItem, options, exportConditions);
   if (pkg === 'react/compiler-runtime') {
     const reactShareItem =
       shareItem ??
@@ -1661,9 +1824,13 @@ export function getPreBuildShareItem(
 export function getSharedImportSource(
   pkg: string,
   shareItem: ShareItem | undefined,
-  options: NormalizedModuleFederationOptions
+  options: NormalizedModuleFederationOptions,
+  exportConditions?: string[]
 ): string {
-  return getConcreteSharedImportSource(pkg, shareItem) || getPreBuildLibImportId(pkg, options);
+  return (
+    getConcreteSharedImportSource(pkg, shareItem, exportConditions) ||
+    getPreBuildLibImportId(pkg, options)
+  );
 }
 
 // *** __loadShare__
@@ -1741,18 +1908,35 @@ export function findCurrentLoadShareForStaleOwnerId(
   findSharedKey: (source: string, shared: NormalizedShared) => string | undefined,
   options: NormalizedModuleFederationOptions
 ): VirtualModule | undefined {
+  const pkg = getOwnedCachedLoadSharePkg(id, options);
+  if (!pkg) return;
+  if (!findSharedKey(pkg, shared)) return;
+  return getSharedVirtualModuleState(options).loadShareCacheMap[pkg];
+}
+
+/**
+ * The package of a loadShare id minted by this federation instance, in any config
+ * generation. Owner keys are scoped per instance; other instances handle their own ids.
+ */
+export function getOwnedCachedLoadSharePkg(
+  id: string,
+  options: NormalizedModuleFederationOptions
+): string | undefined {
   const pkg = getCachedLoadSharePkg(id);
   if (!pkg) return;
   const normalized = normalizeVirtualModuleId(id);
-  if (!normalized.startsWith('virtual:mf:')) return;
-  const encodedKey = normalized.slice('virtual:mf:'.length);
-  const ownerStart = encodedKey.indexOf(MF_OWNER_INFIX);
-  if (ownerStart === -1) return;
-  // Owner keys are scoped per federation instance; only reclaim ids this
-  // instance minted. Other instances' resolveId hooks handle their own.
-  if (encodedKey.slice(0, ownerStart) !== packageNameEncode(options.internalName)) return;
-  if (!findSharedKey(pkg, shared)) return;
-  return getSharedVirtualModuleState(options).loadShareCacheMap[pkg];
+  const encodedOwnerKey = normalized.slice(
+    'virtual:mf:'.length,
+    normalized.indexOf(LOAD_SHARE_TAG)
+  );
+  // A long owner key is hashed down to a prefix that can cut off the owner infix, or even
+  // the name; then only this generation's exact key is recognized.
+  if (
+    !encodedNameStartsWith(encodedOwnerKey, options.internalName, MF_OWNER_INFIX) &&
+    encodedOwnerKey !== packageNameEncode(getFederationScopeKey(options))
+  )
+    return;
+  return pkg;
 }
 
 function getSharedCacheReadExpression(cacheDescriptor: string, treeShakingConsumer?: string) {
@@ -1999,6 +2183,7 @@ function generateDeferredHostProvidedExports(
     ? ''
     : `__mfSubscribeSharedCache(__mfModuleCache.share, ${cacheDescriptor}, (mod) => {
         exportModule = mod;
+        __mfPromiseState.missingShares?.delete(${escapeGeneratedStringLiteral(pkg)});
         __mfApplyHostProvidedExports(mod);
       });
       `;
@@ -2020,6 +2205,8 @@ function generateDeferredHostProvidedExports(
         }
       }).then(() => {
         if (exportModule === undefined) {
+          // get() can miss this rejection, since a settled load leaves pendingShareLoads. Keep the name for it.
+          (__mfPromiseState.missingShares ||= new Set()).add(${escapeGeneratedStringLiteral(pkg)});
           throw new Error("[Module Federation] Shared module ${pkg} was imported before federation bootstrap finished.");
         }
         __mfApplyHostProvidedExports(exportModule);
@@ -2256,10 +2443,14 @@ export function writeLoadShareModule(
   }
 
   // Normal path: package is installed locally, create full loadShare with prebuild fallback.
-  const concreteSharedImportSource = getConcreteSharedImportSource(pkg, shareItem);
+  const concreteSharedImportSource = getConcreteSharedImportSource(
+    pkg,
+    shareItem,
+    exportConditions
+  );
   const sharedImportSource = concreteSharedImportSource || getPreBuildLibImportId(pkg, options);
   const devImportSource = concreteSharedImportSource || pkg;
-  const localProviderPath = getLocalProviderImportPath(pkg);
+  const localProviderPath = getLocalProviderImportPath(pkg, exportConditions);
   const coherentLocalSource = concreteSharedImportSource || localProviderPath || devImportSource;
   const isWorkspacePackage =
     isWorkspacePackageEntry(pkg, localProviderPath) ||
@@ -2301,17 +2492,23 @@ export function writeLoadShareModule(
     // solid-js/web re-exports solid-js at evaluation time and would snapshot its unbound exports.
     pkg !== 'solid-js' &&
     !isSharedSingletonConsumedByPeer(pkg, options, true);
+  // A dev remote that also has remotes must not evaluate its unused local
+  // react-dom/client either: it fails React's version check against the
+  // host's react (#1646).
+  const servesRemoteSingletonFallback =
+    command !== 'build' &&
+    isSingleton &&
+    (isRemoteOnlyContainer(options) ||
+      (pkg === REACT_DOM_CLIENT_SHARE && isRemoteContainer(options)));
   const usesDeferredSingletonFallback =
     hasCompleteExportCoverage &&
     shareItem.shareConfig.eager !== true &&
     (isWorkspacePackage ||
       negotiatesSingletonWithRemotes ||
-      (command !== 'build' && isRemoteOnlyContainer(options) && isSingleton) ||
+      servesRemoteSingletonFallback ||
       (command === 'build' &&
         isRemoteContainer(options) &&
         !isSharedSingletonConsumedByPeer(pkg, options, true)));
-  const servesRemoteSingletonFallback =
-    command !== 'build' && isRemoteOnlyContainer(options) && isSingleton;
   const isConsumedByPeerSingleton = isSharedSingletonConsumedByPeer(pkg, options);
   const usesEntryInjectedRemoteFallback =
     hasCompleteExportCoverage &&

@@ -8,7 +8,13 @@ import { SHARE_MODULE_PREFIX } from '../src/utils/hostProvidesAllShared';
 import { createBrowser, serveDirectory, type StaticServer } from './helpers/browser';
 import { findAsset, getHtmlAsset } from './helpers/matchers';
 
-const SHARED = { 'shared-base': {}, 'esm-dep': {}, 'esm-default-dep': {}, 'cjs-dep': {} };
+const SHARED = {
+  'shared-base': {},
+  'esm-dep': {},
+  'esm-default-dep': {},
+  'esm-reexport-dep': {},
+  'cjs-dep': {},
+};
 const EXPERIMENTS = { hostProvidesAllShared: true };
 
 async function writeFiles(root: string, files: Record<string, string>) {
@@ -76,6 +82,12 @@ import('importMapRemote/Widget').then(({ Widget, sharedInstance }) => {
     ),
     ...dependency('esm-dep', `export const named = 'named';`),
     ...dependency('esm-default-dep', `export default 'esm-default';\nexport const other = 1;`),
+    // A bare default re-export, as in lodash-es (#1659).
+    ...dependency(
+      'esm-reexport-dep',
+      `export { default } from './impl.js';\nexport const other = 1;`
+    ),
+    'node_modules/esm-reexport-dep/impl.js': `export default 'esm-reexport';`,
     ...dependency('cjs-dep', `module.exports = { cjs: 'cjs-value', other: 2 };`, 'commonjs'),
   });
 
@@ -247,6 +259,7 @@ describe('experiments.hostProvidesAllShared', () => {
         chunks(output).find((chunk) => chunk.facadeModuleId === `${SHARE_MODULE_PREFIX}${key}`);
       expect(shareChunk('esm-dep')?.exports).toEqual(['named']);
       expect(shareChunk('esm-default-dep')?.exports.sort()).toEqual(['default', 'other']);
+      expect(shareChunk('esm-reexport-dep')?.exports.sort()).toEqual(['default', 'other']);
       expect(shareChunk('cjs-dep')?.exports.sort()).toEqual(['cjs', 'default', 'other']);
     });
 
@@ -302,8 +315,10 @@ describe('experiments.hostProvidesAllShared', () => {
       expect(esm?.code).toMatch(/export \* from ["']\/node_modules\/\.vite\/deps\/esm-dep\.js/);
       expect(esm?.code).not.toContain('default');
 
-      const esmDefault = await server.transformRequest(`${SHARE_MODULE_PREFIX}esm-default-dep`);
-      expect(esmDefault?.code).toMatch(/export \{ default \} from/);
+      for (const key of ['esm-default-dep', 'esm-reexport-dep']) {
+        const esmDefault = await server.transformRequest(`${SHARE_MODULE_PREFIX}${key}`);
+        expect(esmDefault?.code).toMatch(/export \{ default \} from/);
+      }
 
       const cjs = await server.transformRequest(`${SHARE_MODULE_PREFIX}cjs-dep`);
       expect(cjs?.code).toContain('export const { cjs, other } = __mf_cjs');

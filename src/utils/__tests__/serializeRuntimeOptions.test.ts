@@ -81,6 +81,27 @@ describe('generateRuntimePluginOption - safe JS literal', () => {
     );
   });
 
+  it.each([
+    ['serializeRuntimeOptions', serializeRuntimeOptions],
+    ['toSafeJsLiteral', toSafeJsLiteral],
+  ] as const)('preserves own __proto__ properties with %s', (_name, serialize) => {
+    const input = JSON.parse('{"__proto__":{"flag":true},"items":[{"x":1,"__proto__":null}]}');
+    const result = new Function(`return (${serialize(input)});`)();
+    expect(Object.getPrototypeOf(result)).toBe(Object.prototype);
+    expect(Object.hasOwn(result, '__proto__')).toBe(true);
+    expect(result.__proto__).toEqual({ flag: true });
+    expect(result.flag).toBeUndefined();
+    expect(Object.getPrototypeOf(result.items[0])).toBe(Object.prototype);
+    expect(Object.hasOwn(result.items[0], '__proto__')).toBe(true);
+    expect(result.items[0].__proto__).toBeNull();
+  });
+
+  it('leaves text resembling a __proto__ property unchanged', () => {
+    const input = { text: '{"__proto__":"value"}' };
+    expect(toSafeJsLiteral(input)).toBe(JSON.stringify(input));
+    expect(new Function(`return (${serializeRuntimeOptions(input)});`)()).toEqual(input);
+  });
+
   it('serializes repeated references without treating them as circular', () => {
     const shared = { nested: { value: 1 } };
 
@@ -126,6 +147,48 @@ describe('generateRuntimePluginOption - safe JS literal', () => {
     expect(evaluated.default()).toBe(1);
   });
 
+  it.each(['async', 'class', 'function', "'on-error'", '"quoted"', 'get ', 'set ', '42'])(
+    'preserves a method written as %s()',
+    (name) => {
+      // Preserve the original spelling, including whitespace, through transpilation.
+      const holder = new Function(`return ({ ${name}() { return 7 } });`)();
+      const code = serializeRuntimeOptions({ method: Object.values(holder)[0] });
+      expect(new Function(`return (${code});`)().method()).toBe(7);
+    }
+  );
+
+  it('retains async and generator behavior for quoted method names', async () => {
+    const options = {
+      async 'on-error'() {
+        return 1;
+      },
+      *'next-item'() {
+        yield 2;
+      },
+      async *'next-async'() {
+        yield 3;
+      },
+    };
+    const result = new Function(`return (${serializeRuntimeOptions(options)});`)();
+    await expect(result['on-error']()).resolves.toBe(1);
+    expect(result['next-item']().next().value).toBe(2);
+    expect((await result['next-async']().next()).value).toBe(3);
+  });
+
+  it('still skips getter and setter functions', () => {
+    const descriptor = Object.getOwnPropertyDescriptor(
+      {
+        get value() {
+          return 1;
+        },
+        set value(_value: number) {},
+      },
+      'value'
+    )!;
+    const code = serializeRuntimeOptions({ read: descriptor.get, write: descriptor.set });
+    expect(code).toBe('{"read": undefined, "write": undefined}');
+  });
+
   it('skips computed method names instead of emitting invalid JavaScript', () => {
     const hook = 'onError';
     const options = {
@@ -139,45 +202,22 @@ describe('generateRuntimePluginOption - safe JS literal', () => {
   });
 });
 
-describe('serializeRuntimeOptions edge values', () => {
-  const evaluate = (code: string) => new Function(`return (${code});`)();
+describe('serializeRuntimeOptions - edge values', () => {
+  const rebuild = (value: unknown) =>
+    new Function(`return (${serializeRuntimeOptions({ value })});`)().value;
+
+  it('serializes an invalid Date instead of throwing', () => {
+    const date = rebuild(new Date(Number.NaN));
+    expect(date).toBeInstanceOf(Date);
+    expect(date.getTime()).toBeNaN();
+  });
 
   it('keeps -0', () => {
-    expect(Object.is(evaluate(serializeRuntimeOptions({ zero: -0 })).zero, -0)).toBe(true);
+    expect(rebuild(-0)).toBe(-0);
   });
 
   it('keeps a symbol without a description distinct from Symbol("")', () => {
-    const { bare, empty } = evaluate(
-      serializeRuntimeOptions({ bare: Symbol(), empty: Symbol('') })
-    );
-    expect(bare.description).toBeUndefined();
-    expect(empty.description).toBe('');
+    expect(rebuild(Symbol()).description).toBeUndefined();
+    expect(rebuild(Symbol('')).description).toBe('');
   });
-
-  it('serializes an invalid Date instead of throwing', () => {
-    const { date } = evaluate(serializeRuntimeOptions({ date: new Date(Number.NaN) }));
-    expect(date).toBeInstanceOf(Date);
-    expect(Number.isNaN(date.getTime())).toBe(true);
-  });
-
-  it.each([
-    ['serializeRuntimeOptions', (value: unknown) => serializeRuntimeOptions({ value })],
-    ['toSafeJsLiteral', (value: unknown) => `{ value: ${toSafeJsLiteral(value)} }`],
-  ])('keeps a JSON-parsed __proto__ key as data with %s', (_name, serialize) => {
-    const value = JSON.parse('{"__proto__": {"polluted": true}, "a": 1}');
-    const rebuilt = evaluate(serialize(value)).value;
-    expect(Object.getPrototypeOf(rebuilt)).toBe(Object.prototype);
-    expect(Object.hasOwn(rebuilt, '__proto__')).toBe(true);
-    expect(rebuilt.polluted).toBeUndefined();
-    expect(rebuilt.a).toBe(1);
-  });
-
-  it.each(['async', 'class', 'function', "'a-b'", '"quoted"', 'get ', 'set '])(
-    'rebuilds a method written as %s()',
-    (name) => {
-      const holder = evaluate(`{ ${name}() { return 7 } }`);
-      const method = Object.values(holder)[0];
-      expect(evaluate(serializeRuntimeOptions({ method })).method()).toBe(7);
-    }
-  );
 });

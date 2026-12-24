@@ -11,7 +11,13 @@ import { describe, expect, it, vi } from 'vitest';
 import { getDefaultMockOptions } from '../../utils/__tests__/helpers';
 import { callHook } from '../../utils/__tests__/viteHookHelpers';
 import { normalizeModuleFederationOptions } from '../../utils/normalizeModuleFederationOptions';
-import { addUsedShares, generateHostAutoInitCode, getHostAutoInitPath } from '../../virtualModules';
+import {
+  addUsedShares,
+  generateHostAutoInitCode,
+  getHostAutoInitPath,
+  getRemoteVirtualModule,
+} from '../../virtualModules';
+import type { ParseCompletion } from '../pluginModuleParseEnd';
 import pluginProxyRemoteEntry from '../pluginProxyRemoteEntry';
 
 describe('pluginProxyRemoteEntry', () => {
@@ -235,6 +241,113 @@ describe('pluginProxyRemoteEntry', () => {
     expect(exposeResolveCalls).toBe(2);
   });
 
+  it.each([
+    ['version-first', true],
+    ['loaded-first', false],
+  ] as const)(
+    'reads nested remote dependencies from the build graph under %s',
+    async (shareStrategy, followsDynamicImports) => {
+      const options = getDefaultMockOptions({
+        shareStrategy,
+        exposes: { './widget': { import: '/src/widget.js' } as any },
+        remotes: {
+          remoteA: {
+            name: 'remoteA',
+            entry: 'http://localhost:3001/remoteEntry.js',
+            type: 'module',
+          },
+        },
+      });
+      const remoteId = (request: string) =>
+        getRemoteVirtualModule(request, 'build', false, 'unified', options).getResolvedId();
+
+      const graph: Record<string, { importedIds: string[]; dynamicallyImportedIds: string[] }> = {
+        '/src/widget.js': {
+          importedIds: ['/src/store.js', '/node_modules/dep/index.js'],
+          dynamicallyImportedIds: ['/src/page.js', remoteId('remoteA/lazy')],
+        },
+        '/src/store.js': {
+          importedIds: ['/src/widget.js', remoteId('remoteA/helpers')],
+          dynamicallyImportedIds: [],
+        },
+        '/src/page.js': { importedIds: [remoteId('remoteA/page')], dynamicallyImportedIds: [] },
+        '/node_modules/dep/index.js': {
+          importedIds: [remoteId('remoteA/dep')],
+          dynamicallyImportedIds: [],
+        },
+      };
+
+      const resolvedSources: string[] = [];
+      const context = {
+        resolve: async (source: string) => {
+          resolvedSources.push(source);
+          return { id: source };
+        },
+        getModuleInfo: (id: string) => graph[id] ?? null,
+      } as any;
+
+      const plugin = pluginProxyRemoteEntry({
+        options,
+        remoteEntryId: 'virtual:mf-remote-entry',
+        virtualExposesId: 'virtual:mf-exposes',
+        getParsePromise: async () => ({ complete: true, reason: 'graph-complete' }),
+      });
+
+      callHook(
+        plugin.config,
+        {} as ConfigPluginContext,
+        {},
+        { command: 'build', mode: 'production' }
+      );
+      const generated = await callHook(plugin.load, context, 'virtual:mf-exposes');
+
+      expect(generated).toContain('__loadRemote__remoteA_mf_1_helpers__mf_owner__');
+      expect(generated).not.toContain('__loadRemote__remoteA_mf_1_lazy');
+      expect(generated).not.toContain('__loadRemote__remoteA_mf_1_dep');
+      expect(String(generated).includes('__loadRemote__remoteA_mf_1_page')).toBe(
+        followsDynamicImports
+      );
+      expect(resolvedSources).toEqual(['/src/widget.js']);
+    }
+  );
+
+  it.each<[string, ParseCompletion]>([
+    ['the build graph is incomplete', { complete: false, reason: 'idle-timeout' }],
+    ['the build graph does not contain them', { complete: true, reason: 'graph-complete' }],
+  ])('scans expose sources when %s', async (_condition, completion) => {
+    const expose = resolve('integration/fixtures/nested-remote-transitive/mixed-imports.js');
+    const plugin = pluginProxyRemoteEntry({
+      options: getDefaultMockOptions({
+        exposes: { './widget': { import: expose } as any },
+        remotes: {
+          remoteA: {
+            name: 'remoteA',
+            entry: 'http://localhost:3001/remoteEntry.js',
+            type: 'module',
+          },
+        },
+      }),
+      remoteEntryId: 'virtual:mf-remote-entry',
+      virtualExposesId: 'virtual:mf-exposes',
+      getParsePromise: async () => completion,
+    });
+
+    const context = {
+      resolve: async (source: string) => (source === expose ? { id: expose } : undefined),
+      getModuleInfo: () => null,
+    } as any;
+
+    callHook(
+      plugin.config,
+      {} as ConfigPluginContext,
+      {},
+      { command: 'build', mode: 'production' }
+    );
+    const generated = await callHook(plugin.load, context, 'virtual:mf-exposes');
+
+    expect(generated).toContain('__loadRemote__remoteA_mf_1_shared_mf_1_helpers');
+  });
+
   it('preflights static remote imports but leaves dynamic remote imports lazy', async () => {
     const expose = resolve('integration/fixtures/nested-remote-transitive/mixed-imports.js');
     const plugin = pluginProxyRemoteEntry({
@@ -389,6 +502,68 @@ describe('pluginProxyRemoteEntry', () => {
       expect(resolvedSources).toStrictEqual([]);
     }
   );
+
+  describe('collecting remote dependencies while the dev server starts', () => {
+    const expose = resolve('integration/fixtures/nested-remote-transitive/type-only-import.ts');
+
+    const createServePlugin = () => {
+      const plugin = pluginProxyRemoteEntry({
+        options: getDefaultMockOptions({
+          exposes: { './document': { import: expose } as any },
+          remotes: {
+            remoteA: {
+              name: 'remoteA',
+              entry: 'http://localhost:3001/remoteEntry.js',
+              type: 'module',
+            },
+          },
+        }),
+        remoteEntryId: 'virtual:mf-remote-entry',
+        virtualExposesId: 'virtual:mf-exposes',
+      });
+      callHook(
+        plugin.config,
+        {} as ConfigPluginContext,
+        {},
+        { command: 'serve', mode: 'development' }
+      );
+      return plugin;
+    };
+
+    it('lets the server start and makes the exposes module wait', async () => {
+      const plugin = createServePlugin();
+      let releaseResolve = () => {};
+      const resolveReleased = new Promise<void>((release) => {
+        releaseResolve = release;
+      });
+      const context = {
+        resolve: async (source: string) => {
+          await resolveReleased;
+          return source === expose ? { id: expose } : undefined;
+        },
+      } as any;
+
+      await callHook(plugin.buildStart, context, {} as any);
+      const generated = callHook(plugin.load, context, 'virtual:mf-exposes');
+      releaseResolve();
+
+      expect(await generated).toContain('__loadRemote__remoteA_mf_1_shared_mf_1_helpers');
+    });
+
+    it('retries in the exposes module after a failure', async () => {
+      const plugin = createServePlugin();
+      const resolveExpose = vi
+        .fn(async (source: string) => (source === expose ? { id: expose } : undefined))
+        .mockRejectedValueOnce(new Error('server closed'));
+      const context = { resolve: resolveExpose } as any;
+
+      await callHook(plugin.buildStart, context, {} as any);
+      await new Promise((settled) => setTimeout(settled));
+      const generated = await callHook(plugin.load, context, 'virtual:mf-exposes');
+
+      expect(generated).toContain('__loadRemote__remoteA_mf_1_shared_mf_1_helpers');
+    });
+  });
 
   it('skips imports the resolver throws on while collecting remote dependencies', async () => {
     const expose = resolve(

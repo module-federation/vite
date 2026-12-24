@@ -429,6 +429,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: 'virtual:mf-host-init',
       inject: 'html',
+      federationOptions: { shared: { react: {} } } as any,
     });
     const handlers: Function[] = [];
     const graph: Record<string, { file: string | null; type: string; deps: string[] }> = {
@@ -507,6 +508,41 @@ describe('pluginAddEntry', () => {
       '/src/App.tsx',
     ]);
     expect(end.mock.calls[0][0]).toContain('import("/src/main.tsx")');
+  });
+
+  it('serves the html proxy without transforming the entry when nothing is shared', async () => {
+    const [servePlugin] = addEntry({
+      entryName: 'hostInit',
+      entryPath: 'virtual:mf-host-init',
+      inject: 'html',
+      federationOptions: { shared: {} } as any,
+    });
+    const use = vi.fn();
+    const transformRequest = vi.fn();
+    runConfig(
+      servePlugin,
+      {} as ConfigPluginContext,
+      {},
+      { command: 'serve', mode: 'development' }
+    );
+    runConfigResolved(servePlugin, { root: '/repo', base: '/' } as unknown as ResolvedConfig);
+    runConfigureServer(servePlugin, {
+      middlewares: { use },
+      transformRequest,
+    } as unknown as ViteDevServer);
+
+    const end = vi.fn();
+    use.mock.calls[0][0](
+      {
+        url: `${toViteEncodedId('virtual:mf-html-entry-proxy')}?init=%2F%40id%2Fvirtual%3Amf-host-init&entry=%2Fsrc%2Fmain.tsx`,
+      },
+      { setHeader: vi.fn(), end },
+      vi.fn()
+    );
+    await vi.waitFor(() => expect(end).toHaveBeenCalled());
+
+    expect(end.mock.calls[0][0]).toContain('import("/src/main.tsx")');
+    expect(transformRequest).not.toHaveBeenCalled();
   });
 
   it('injects host init into html-script entry during serve when inject is entry', async () => {
@@ -1897,7 +1933,23 @@ describe('pluginAddEntry', () => {
     expect(result?.code).toContain('await initHost();');
   });
 
-  it('rewrites dev html entry scripts to external proxy modules instead of inline scripts', async () => {
+  const entryHtmlCases = [
+    {
+      name: 'rewrites dev HTML entry scripts to external proxy modules',
+      beforeEntry: '',
+      attrs: 'type="module"',
+      src: '"/src/main.tsx"',
+    },
+    {
+      name: 'rewrites the active entry after comments and inline script text',
+      beforeEntry:
+        '<!-- <script type=module src=/old.js></script> --><script>const marker = "<!--";</script>',
+      attrs: 'type = module data-src="/lazy.js"',
+      src: '/src/main.tsx',
+    },
+  ];
+
+  it.each(entryHtmlCases)('$name', async ({ beforeEntry, attrs, src }) => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-html-'));
     fs.writeFileSync(path.join(tempDir, 'index.html'), '<html></html>');
 
@@ -1934,7 +1986,7 @@ describe('pluginAddEntry', () => {
 
     const result = await runTransformIndexHtml(
       servePlugin,
-      '<html><head><script type="module" src="/@vite/client"></script></head><body><script type="module" src="/src/main.tsx"></script></body></html>',
+      `<html><head><script type="module" src="/@vite/client"></script></head><body>${beforeEntry}<script ${attrs} src=${src}></script></body></html>`,
       {
         filename: path.join(tempDir, 'index.html'),
         path: '/index.html',
@@ -1947,7 +1999,10 @@ describe('pluginAddEntry', () => {
     if (typeof result !== 'string') throw new Error('transformIndexHtml should return html string');
 
     expect(result).toContain('src="/@vite/client"');
-    expect(result).toContain(`src="${toViteEncodedId('virtual:mf-html-entry-proxy?')}`);
+    if (beforeEntry) expect(result).toContain(beforeEntry);
+    expect(result).toContain(
+      `<script ${attrs} src="${toViteEncodedId('virtual:mf-html-entry-proxy?')}`
+    );
     expect(result).not.toContain('await import(');
     expect(result).not.toContain('<script type="module">');
   });
@@ -2851,6 +2906,11 @@ describe('pluginAddEntry', () => {
         name: 'hostInit',
         fileName: 'assets/chunk-hostInit.D8.js',
       },
+      'assets/chunk-pendingShares.Xy.js': {
+        type: 'chunk',
+        name: 'pendingShares',
+        fileName: 'assets/chunk-pendingShares.Xy.js',
+      },
       'assets/chunk-remoteEntry.u3.js': {
         type: 'chunk',
         name: 'remoteEntry',
@@ -2933,6 +2993,9 @@ describe('pluginAddEntry', () => {
     );
     expect(html).toContain(
       '<link rel="modulepreload" crossorigin href="/app/assets/chunk-remoteEntry.u3.js">'
+    );
+    expect(html).toContain(
+      '<link rel="modulepreload" crossorigin href="/app/assets/chunk-pendingShares.Xy.js">'
     );
     expect(html).toContain(
       '<link rel="modulepreload" crossorigin href="/app/assets/chunk-_virtual_mf-localSharedImportMap___app.Bl.js">'
@@ -3316,6 +3379,73 @@ describe('pluginAddEntry', () => {
     // from this entry and must not be warmed.
     expect(code).not.toContain('assets/_virtual_mf-localSharedImportMap___other.Zz.js');
   });
+
+  it.each([
+    ['es', {}, true],
+    ['es', { modulePreload: false }, false],
+    ['es', { rollupOptions: { output: { hoistTransitiveImports: false } } }, false],
+    ['es', { ssr: true }, false],
+    ['system', {}, false],
+  ] as const)(
+    'hoists only static remote dependencies for %s with build options %j',
+    (format, build, enabled) => {
+      const fileName = 'mf/remoteEntry.js';
+      const plugin = addEntry({
+        entryName: 'remoteEntry',
+        entryPath: '/virtual/remoteEntry.js',
+        fileName,
+      })[1];
+      const chunk = (fileName: string, imports: string[] = []) => ({
+        type: 'chunk',
+        name: fileName,
+        fileName,
+        imports,
+        code: '',
+        dynamicImports: [] as string[],
+      });
+      const entry = chunk(fileName, ['assets/direct.js']);
+      entry.code = 'import "../assets/direct.js";';
+      entry.dynamicImports = ['mf/localSharedImportMap.js'];
+      const bundle = {
+        [fileName]: entry,
+        'assets/direct.js': chunk('assets/direct.js', [
+          'assets/core.js',
+          'mf/helper.js',
+          'external',
+          'removed-css.js',
+        ]),
+        'assets/core.js': chunk('assets/core.js', ['mf/helper.js', fileName]),
+        'mf/helper.js': chunk('mf/helper.js'),
+        'mf/localSharedImportMap.js': chunk('mf/localSharedImportMap.js'),
+      };
+
+      runConfigResolved(plugin, {
+        root: '/repo/remote',
+        base: '/',
+        command: 'build',
+        build: { rollupOptions: {}, ...build },
+      } as unknown as ResolvedConfig);
+      runBuildStart(
+        plugin,
+        { emitFile: () => 'ref' } as unknown as Rollup.PluginContext,
+        {} as Rollup.NormalizedInputOptions
+      );
+      runGenerateBundle(
+        plugin,
+        { getFileName: () => fileName } as unknown as Rollup.PluginContext,
+        { format } as Rollup.NormalizedOutputOptions,
+        bundle as unknown as Rollup.OutputBundle
+      );
+      expect(entry.code.match(/^import .*$/gm)).toEqual([
+        'import "../assets/direct.js";',
+        ...(enabled ? ['import "../assets/core.js";', 'import "./helper.js";'] : []),
+      ]);
+      expect(entry.imports).toEqual([
+        'assets/direct.js',
+        ...(enabled ? ['assets/core.js', 'mf/helper.js'] : []),
+      ]);
+    }
+  );
 
   it('skips remote entry warmup for non-esm output formats', () => {
     const plugins = addEntry({

@@ -124,7 +124,13 @@ function normalizeRemoteItem(
   if (typeof remote === 'string') {
     // Scoped packages start with '@', so the name/entry separator is the
     // first '@' after the optional scope prefix, not the last '@' overall.
-    const separatorIndex = remote.startsWith('@') ? remote.indexOf('@', 1) : remote.indexOf('@');
+    let separatorIndex = remote.startsWith('@') ? remote.indexOf('@', 1) : remote.indexOf('@');
+    // An unscoped name has no path separator, so a '/' or '\\' before the '@'
+    // means a URL or path with no `name@` prefix
+    // (`https://unpkg.com/app@1.2.0/mf-manifest.json`, `packages/@acme/remote/…`).
+    if (!remote.startsWith('@') && /[\\/]/.test(remote.slice(0, Math.max(separatorIndex, 0)))) {
+      separatorIndex = -1;
+    }
     let entryGlobalName: string;
     let entry: string;
     if (separatorIndex > 0) {
@@ -209,13 +215,6 @@ function inferVersionFromRequiredVersion(
 
   const isDigit = (char: string | undefined): boolean =>
     char !== undefined && char >= '0' && char <= '9';
-  const isSuffixChar = (char: string | undefined): boolean =>
-    char !== undefined &&
-    ((char >= '0' && char <= '9') ||
-      (char >= 'A' && char <= 'Z') ||
-      (char >= 'a' && char <= 'z') ||
-      char === '.' ||
-      char === '-');
 
   let index = 0;
   while (index < requiredVersion.length) {
@@ -237,12 +236,11 @@ function inferVersionFromRequiredVersion(
     if (!isDigit(requiredVersion[index])) continue;
     while (isDigit(requiredVersion[index])) index += 1;
 
-    if (
-      (requiredVersion[index] === '-' || requiredVersion[index] === '+') &&
-      isSuffixChar(requiredVersion[index + 1])
-    ) {
-      index += 1;
-      while (isSuffixChar(requiredVersion[index])) index += 1;
+    if (requiredVersion[index] === '-' || requiredVersion[index] === '+') {
+      let end = index;
+      while (end < requiredVersion.length && !/[\s|]/.test(requiredVersion[end])) end++;
+      const candidate = requiredVersion.slice(start, end);
+      if (SEMVER_COMPARATOR_RE.test(candidate)) return candidate;
     }
     return requiredVersion.slice(start, index);
   }
@@ -261,7 +259,7 @@ function isProtocolRequiredVersion(requiredVersion: string): boolean {
 // a hyphen range. Dist-tags ("latest") and GitHub shorthands ("user/repo") are
 // valid package.json ranges but not semver ranges for runtime satisfy().
 const SEMVER_COMPARATOR_RE =
-  /^(?:[<>=~^]*v?(?:\d+|[xX*])(?:\.(?:\d+|[xX*]))*(?:[-+][\w.-]+)?|[<>=~^]+|[xX*]|-)$/;
+  /^(?:[<>=~^]*v?(?:\d+|[xX*])(?:\.(?:\d+|[xX*]))*(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?|[<>=~^]+|[xX*]|-)$/;
 
 function isSemverRange(range: string): boolean {
   return range.split('||').every((alternative) => {
@@ -446,11 +444,19 @@ function normalizeShareItem(
     );
   }
 
-  const config = typeof shareItem === 'object' ? shareItem : {};
+  // `pkg: '^1.2.0'` is the webpack/rspack shorthand for `pkg: { requiredVersion: '^1.2.0' }`.
+  const isVersionShorthand =
+    typeof shareItem === 'string' && shareItem !== key && isUsableRequiredVersion(shareItem);
+  const config =
+    typeof shareItem === 'object'
+      ? shareItem
+      : isVersionShorthand
+        ? { requiredVersion: shareItem }
+        : {};
   const { version, requiredVersion } = resolveSharedVersion(key, config, getPackageDetectionCwd());
   if (typeof shareItem === 'string') {
     const result: ShareItem = {
-      name: shareItem,
+      name: isVersionShorthand ? key : shareItem,
       version,
       scope: defaultShareScope,
       from: '',
@@ -647,6 +653,7 @@ function normalizeExperiments(
     provideExternalRuntime: experiments?.provideExternalRuntime === true,
     ssrMode: experiments?.ssrMode === 'ISLAND' ? 'ISLAND' : undefined,
     hostProvidesAllShared: experiments?.hostProvidesAllShared === true,
+    rolldownNativeScan: experiments?.rolldownNativeScan === true,
   };
 }
 
@@ -868,6 +875,13 @@ export interface PluginExperimentsOptions {
    * @see https://github.com/module-federation/vite/issues/1381
    */
   hostProvidesAllShared?: boolean;
+  /**
+   * In dev, find the shared and remote imports of the app's entries and `exposes`
+   * with Rolldown's native scan instead of reading and parsing every source file
+   * in JavaScript. Requires Vite 8: older versions warn and use the JavaScript
+   * scan, which is also the fallback if the native scan fails.
+   */
+  rolldownNativeScan?: boolean;
 }
 
 export type SsrEntryLoaderStrategy = 'temp-file' | 'vm';
@@ -916,6 +930,7 @@ export interface NormalizedExperimentsOptions {
   provideExternalRuntime: boolean;
   ssrMode: 'ISLAND' | undefined;
   hostProvidesAllShared: boolean;
+  rolldownNativeScan: boolean;
 }
 
 export interface NormalizedModuleFederationOptions extends Omit<

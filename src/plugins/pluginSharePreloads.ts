@@ -1,0 +1,153 @@
+import * as path from 'node:path';
+import { isCSSRequest, type Plugin, type ResolvedConfig, type Rollup } from 'vite';
+import { CodeRewriter } from '../utils/codeRewriter';
+import { collectStaticChunks } from '../utils/cssModuleHelpers';
+import {
+  getNormalizeShareItem,
+  type NormalizedModuleFederationOptions,
+} from '../utils/normalizeModuleFederationOptions';
+import { isServerBuildContext } from '../utils/remoteConsumerTarget';
+import { LOAD_SHARE_TAG, PREBUILD_TAG } from '../virtualModules/shareTags';
+import { getVirtualExposesId } from '../virtualModules/virtualExposes';
+import {
+  getExposePreloadsPlaceholder,
+  getLocalSharedPackagePath,
+  getSharePreloadsPlaceholder,
+  getUsedShares,
+} from '../virtualModules/virtualRemoteEntry';
+
+const isRemovedCssChunk = ({ moduleIds, modules }: Rollup.RenderedChunk) =>
+  moduleIds.some(isCSSRequest) &&
+  Object.values(modules).every(({ renderedLength }) => renderedLength === 0);
+
+type RenderedChunks = Record<string, Rollup.RenderedChunk>;
+
+const isDeferredFallbackImport = (importer: string, imported: string) =>
+  importer.includes(LOAD_SHARE_TAG) && imported.includes(PREBUILD_TAG);
+
+function getFinalStaticImports(chunks: RenderedChunks) {
+  return Object.fromEntries(
+    Object.entries(chunks)
+      .filter(([, chunk]) => !isRemovedCssChunk(chunk))
+      .map(([fileName, { type, imports, dynamicImports, modules }]) => [
+        fileName,
+        {
+          type,
+          fileName,
+          modules,
+          dynamicImports,
+          imports: imports.filter((imported) => !isDeferredFallbackImport(fileName, imported)),
+        },
+      ])
+  );
+}
+
+function createPreloadCollector(renderedChunks: RenderedChunks, entry: Rollup.RenderedChunk) {
+  const chunks = getFinalStaticImports(renderedChunks);
+  const loaded = new Set(collectStaticChunks(chunks, [entry.fileName]));
+  const directory = path.posix.dirname(entry.fileName);
+
+  return (roots: string[]) =>
+    collectStaticChunks(chunks, roots)
+      .filter((chunk) => !loaded.has(chunk))
+      .map((chunk) => path.posix.relative(directory, chunk.fileName));
+}
+
+async function collectSharePreloads(
+  context: Rollup.PluginContext,
+  options: NormalizedModuleFederationOptions,
+  chunks: RenderedChunks,
+  entry: Rollup.RenderedChunk
+) {
+  const collectPreloads = createPreloadCollector(chunks, entry);
+  const sharePreloads: Record<string, string[]> = {};
+
+  for (const pkg of getUsedShares(options)) {
+    const shareItem = getNormalizeShareItem(pkg, options);
+    if (!shareItem || shareItem.shareConfig.import === false || shareItem.shareConfig.treeShaking)
+      continue;
+
+    const resolved = await context.resolve(getLocalSharedPackagePath(pkg, shareItem, options));
+    const provider =
+      resolved && Object.values(chunks).find((chunk) => chunk.moduleIds.includes(resolved.id));
+    if (!provider) continue;
+
+    sharePreloads[pkg] = collectPreloads([provider.fileName]);
+  }
+
+  return sharePreloads;
+}
+
+async function collectExposePreloads(
+  context: Rollup.PluginContext,
+  options: NormalizedModuleFederationOptions,
+  chunks: RenderedChunks,
+  entry: Rollup.RenderedChunk
+) {
+  const collectPreloads = createPreloadCollector(chunks, entry);
+  const exposePreloads: Record<string, string[]> = {};
+
+  for (const [exposeKey, expose] of Object.entries(options.exposes)) {
+    const resolved = await context.resolve(expose.import, getVirtualExposesId(options));
+    if (!resolved) continue;
+
+    const targets = entry.dynamicImports.filter((fileName) => {
+      const chunk = chunks[fileName];
+
+      return chunk?.facadeModuleId === resolved.id || chunk?.moduleIds.includes(resolved.id);
+    });
+
+    exposePreloads[exposeKey] = collectPreloads(targets);
+  }
+
+  return exposePreloads;
+}
+
+const quotedPattern = (placeholder: string) => new RegExp(`(["'\`])${placeholder}\\1`);
+
+export default function pluginSharePreloads(options: NormalizedModuleFederationOptions): Plugin {
+  const tables = [
+    { pattern: quotedPattern(getSharePreloadsPlaceholder(options)), collect: collectSharePreloads },
+    {
+      pattern: quotedPattern(getExposePreloadsPlaceholder(options)),
+      collect: collectExposePreloads,
+    },
+  ];
+
+  let viteConfig: ResolvedConfig;
+
+  return {
+    name: 'module-federation-share-preloads',
+    apply: 'build',
+
+    configResolved(config) {
+      viteConfig = config;
+    },
+
+    async renderChunk(code, chunk, { format, sourcemap }, { chunks }) {
+      const matches = tables.flatMap(({ pattern, collect }) => {
+        const match = pattern.exec(code);
+
+        return match ? [{ match, collect }] : [];
+      });
+
+      if (!matches.length) return null;
+
+      const { modulePreload } = (this.environment?.config ?? viteConfig).build;
+      const preloadable =
+        format === 'es' && modulePreload !== false && !isServerBuildContext(this, viteConfig);
+
+      const rewriter = new CodeRewriter(code);
+
+      for (const { match, collect } of matches) {
+        const preloads = preloadable ? await collect(this, options, chunks, chunk) : {};
+        rewriter.overwrite(match.index, match.index + match[0].length, JSON.stringify(preloads));
+      }
+
+      return {
+        code: rewriter.toString(),
+        map: sourcemap ? rewriter.generateMap(chunk.fileName) : null,
+      };
+    },
+  };
+}

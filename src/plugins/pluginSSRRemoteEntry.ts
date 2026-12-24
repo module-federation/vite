@@ -23,6 +23,7 @@ import { findSharedKey } from '../utils/sharedKeyMatcher';
 import { createModuleFederationError, mfWarn } from '../utils/logger';
 import { getPluginEnvironmentName, isDedicatedSsrEnvironment } from '../utils/remoteConsumerTarget';
 import { decodeViteId } from '../utils/VirtualModule';
+import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
 import { getHostAutoInitPath } from '../virtualModules/virtualRemoteEntry';
 import { generateExposesSSR, getVirtualExposesSSRId } from '../virtualModules/virtualExposesSSR';
 import {
@@ -707,13 +708,16 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
         if (id === exposesDevPath) return virtualExposesSSRId;
       },
 
-      load(id) {
-        if (id === remoteEntrySSRId || id.startsWith(remoteEntrySSRId)) {
-          return getSsrRemoteEntrySource();
-        }
-        if (id === virtualExposesSSRId || id.startsWith(virtualExposesSSRId)) {
-          return generateExposesSSR(options, reactIslandExposes);
-        }
+      load: {
+        filter: { id: FEDERATION_ID_RE },
+        handler(id) {
+          if (id === remoteEntrySSRId || id.startsWith(remoteEntrySSRId)) {
+            return getSsrRemoteEntrySource();
+          }
+          if (id === virtualExposesSSRId || id.startsWith(virtualExposesSSRId)) {
+            return generateExposesSSR(options, reactIslandExposes);
+          }
+        },
       },
 
       buildStart() {

@@ -155,6 +155,18 @@ vi.mock('../../utils/packageUtils', async (importOriginal) => ({
     if (pkg === 'mock-package-nested-template-literal') {
       return '/repo/apps/remote/node_modules/mock-package-nested-template-literal/index.js';
     }
+    if (pkg === 'mock-package-export-unicode-prefix') {
+      return '/repo/apps/remote/node_modules/mock-package-export-unicode-prefix/index.js';
+    }
+    if (pkg === 'mock-package-export-unicode-suffix') {
+      return '/repo/apps/remote/node_modules/mock-package-export-unicode-suffix/index.js';
+    }
+    if (pkg === 'mock-package-export-private-field') {
+      return '/repo/apps/remote/node_modules/mock-package-export-private-field/index.js';
+    }
+    if (pkg === 'mock-package-export-in-identifiers') {
+      return '/repo/apps/remote/node_modules/mock-package-export-in-identifiers/index.js';
+    }
     if (pkg === 'mock-package-export-method-call') {
       return '/repo/apps/remote/node_modules/mock-package-export-method-call/index.js';
     }
@@ -500,16 +512,25 @@ vi.mock('fs', () => ({
       filePath.endsWith('/repo/packages/barrel-with-cjs-star.js') ||
       filePath.endsWith('/repo/packages/hidden.cjs') ||
       filePath.endsWith('/repo/packages/generic-initializer.ts') ||
+      filePath.endsWith('/repo/packages/multiline-headers.ts') ||
+      filePath.endsWith('/repo/packages/semicolonless-statements.js') ||
       filePath.endsWith('/repo/packages/generic-and-multi.ts') ||
       filePath.endsWith('/repo/packages/relational-multi-declarator.ts') ||
+      filePath.endsWith('/repo/packages/type-argument-followers.ts') ||
       filePath.endsWith('/repo/packages/multi-declarator.js') ||
       filePath.endsWith('/repo/packages/postfix-multi-declarator.js') ||
+      filePath.endsWith('/repo/packages/default-regex.js') ||
       filePath.endsWith('/repo/packages/semicolonless-jsx.jsx') ||
+      filePath.endsWith('/repo/packages/jsx-apostrophe.jsx') ||
       filePath.endsWith('/repo/packages/string-export-list.js') ||
       filePath.endsWith('/repo/packages/trailing-comma-export-list.js') ||
       filePath.endsWith('/repo/packages/default-reexport-list.js') ||
       filePath.endsWith('/repo/packages/string-namespace-export.js') ||
       filePath.endsWith('/repo/packages/nested-destructuring.js') ||
+      filePath.endsWith('/repo/packages/nested-ts-exports.ts') ||
+      filePath.endsWith('/repo/packages/nested-ts-export-alias.ts') ||
+      filePath.endsWith('/repo/packages/nested-ts-export-enum.ts') ||
+      filePath.endsWith('/repo/packages/export-as-name.js') ||
       filePath.endsWith('/repo/packages/defaulted-destructuring.js') ||
       filePath.endsWith('/repo/packages/typed-destructuring.ts') ||
       filePath.endsWith('/repo/packages/decorated-export.ts') ||
@@ -638,6 +659,15 @@ export function pick<
     if (filePath.endsWith('/repo/packages/generic-and-multi.ts')) {
       return 'export const first = factory<Result, Options>(), second = 2;';
     }
+    if (filePath.endsWith('/repo/packages/type-argument-followers.ts')) {
+      return `export const Store = class Store<K, V> {}, first = 1;
+export const Derived = class Derived<K, V> extends Store<K, V> {}, second = 2;
+export const pick = flag ? <T, U>(value: T) => value : null, third = 3;
+export const compared = left < right, fourth = value > { size: 1 }.size;
+export const enabled = flag && <Map<Key, Value>>source;
+export const fallback = source || <Map<Key, Value>>defaults;
+export const selected = source ?? <Map<Key, Value>>defaults, last = 5;`;
+    }
     if (filePath.endsWith('/repo/packages/relational-multi-declarator.ts')) {
       return 'export const first = left < right, second = value > (fallback);';
     }
@@ -646,8 +676,56 @@ export function pick<
   /\\{;/,
   second = 2;`;
     }
+    if (filePath.endsWith('/repo/packages/nested-ts-exports.ts')) {
+      return `declare module 'virtual:config' {
+  export const hidden: number
+}
+
+export namespace Shapes {
+  export const inner = 1
+}
+
+export const value = 1`;
+    }
+    if (filePath.endsWith('/repo/packages/nested-ts-export-alias.ts')) {
+      return [
+        'export namespace Shapes {',
+        '  namespace Internal { export const width = 1; }',
+        '  export import Alias = Internal;',
+        '}',
+        'export const value = 2;',
+      ].join('\n');
+    }
+    if (filePath.endsWith('/repo/packages/nested-ts-export-enum.ts')) {
+      return 'enum Actions { export = 1 }; export const value = Actions.export;';
+    }
+    if (filePath.endsWith('/repo/packages/export-as-name.js')) {
+      return `export const config = { export: true }
+config.export
+function helper() {}
+export const reexport = true
+const flag = reexport
+class Local {}
+const $export = 1
+const μexport = 2
+$export
+function viaDollar() {}
+μexport
+function viaUnicode() {}`;
+    }
+    if (filePath.endsWith('/repo/packages/default-regex.js')) {
+      return `export default /export const phantom = 1/
+export const value = 1`;
+    }
     if (filePath.endsWith('/repo/packages/postfix-multi-declarator.js')) {
       return 'export let first = count++ / total, second = /x/;';
+    }
+    if (filePath.endsWith('/repo/packages/jsx-apostrophe.jsx')) {
+      return `export function Banner() {
+  return <p>Don't miss it</p>
+}
+
+export const value = 1`;
     }
     if (filePath.endsWith('/repo/packages/semicolonless-jsx.jsx')) {
       return `export const a = 1, b = 2
@@ -660,8 +738,44 @@ export const Badge = () => (
 )
 
 export const Inline = <span>
-  ok
+  first line
+  second line
 </span>, later = 3`;
+    }
+    if (filePath.endsWith('/repo/packages/multiline-headers.ts')) {
+      return `class Base {}
+interface Store {}
+export const Repo = class Repo
+    extends Base
+    implements Store {},
+  repoName = 'repo';
+export const Child = class
+  Child extends
+  Base implements
+  Store {}, childName = 'child';
+export const fn = function
+  named() {}, fnName = 'named';
+export const sym: unique
+  symbol = Symbol(), symName = 'sym';
+export const list: readonly
+  string[] = [], listName = 'list';
+export const isStore = (x: unknown): x
+  is Store => true, guardName = 'guard';`;
+    }
+    if (filePath.endsWith('/repo/packages/semicolonless-statements.js')) {
+      return `let x, y
+export const a = 1
+x = 2, y = 3
+export const b = a
+++x, y
+export const total = a
+  + b, other = 2
+export const counter = x+++
+  y, tail = 0
+export const kind = obj.class
+x = 2, y = 3
+export const method = obj?.function
+x = 2, y = 3`;
     }
     if (filePath.endsWith('/repo/packages/string-export-list.js')) {
       return 'const foo = 1; export { foo as "a-b", foo as valid };';
@@ -736,6 +850,23 @@ export const buttonBase = 1;`;
         "const text = `${`'`}`;",
         'export const answer = text.length;',
         'export const guarded = `${(() => { if (true) /"/.test("x"); })()}`, afterGuard = 2;',
+      ].join('\n');
+    }
+    if (filePath.endsWith('node_modules/mock-package-export-unicode-prefix/index.js')) {
+      return 'const μexport = 1; export const a = μexport;';
+    }
+    if (filePath.endsWith('node_modules/mock-package-export-unicode-suffix/index.js')) {
+      return 'const exportÉ = 1; export const a = exportÉ;';
+    }
+    if (filePath.endsWith('node_modules/mock-package-export-private-field/index.js')) {
+      return 'class A { #export = 1; get v() { return this.#export } } export const a = new A().v;';
+    }
+    if (filePath.endsWith('node_modules/mock-package-export-in-identifiers/index.js')) {
+      return [
+        'const $export = globalThis;',
+        'class $1dfb119a$export$cc77c4ff {}',
+        '$export.formatters = [$1dfb119a$export$cc77c4ff];',
+        'export {$1dfb119a$export$cc77c4ff as NumberFormatter};',
       ].join('\n');
     }
     if (filePath.endsWith('node_modules/mock-package-export-method-call/index.js')) {
@@ -2387,6 +2518,41 @@ describe('writeLoadShareModule', () => {
     );
   });
 
+  it('does not read type parameters of class expressions and conditional generics as exports', () => {
+    const pkg = 'mock-package-with-reserved';
+    const mockShareItem: ShareItem = {
+      name: pkg,
+      from: '',
+      version: '1.0.0',
+      shareConfig: {
+        import: '/repo/packages/type-argument-followers.ts',
+        singleton: true,
+        strictVersion: false,
+        requiredVersion: '^1.0.0',
+      },
+      scope: 'default',
+    };
+
+    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+
+    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+
+    expectLiveSingletonProxy(generatedCode, pkg, [
+      'Store',
+      'Derived',
+      'pick',
+      'compared',
+      'enabled',
+      'fallback',
+      'selected',
+      'first',
+      'second',
+      'third',
+      'fourth',
+      'last',
+    ]);
+  });
+
   it('enumerates simple multi-declarator exports', () => {
     const pkg = 'mock-package-with-reserved';
     const mockShareItem: ShareItem = {
@@ -2438,6 +2604,128 @@ describe('writeLoadShareModule', () => {
     );
   });
 
+  it('ignores export syntax in a default-exported regular expression', () => {
+    const pkg = 'mock-package-with-reserved';
+    const mockShareItem: ShareItem = {
+      name: pkg,
+      from: '',
+      version: '1.0.0',
+      shareConfig: {
+        import: '/repo/packages/default-regex.js',
+        singleton: true,
+        strictVersion: false,
+        requiredVersion: '^1.0.0',
+      },
+      scope: 'default',
+    };
+
+    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+
+    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+
+    expectLiveSingletonProxy(generatedCode, pkg, ['value']);
+  });
+
+  it('ignores exports inside TypeScript namespace and declare module blocks', () => {
+    const pkg = 'mock-package-with-reserved';
+    const mockShareItem: ShareItem = {
+      name: pkg,
+      from: '',
+      version: '1.0.0',
+      shareConfig: {
+        import: '/repo/packages/nested-ts-exports.ts',
+        singleton: true,
+        strictVersion: false,
+        requiredVersion: '^1.0.0',
+      },
+      scope: 'default',
+    };
+
+    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+
+    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+
+    expectLiveSingletonProxy(generatedCode, pkg, ['Shapes', 'value']);
+  });
+
+  it.each([
+    ['nested-ts-export-alias.ts', ['Shapes', 'value']],
+    ['nested-ts-export-enum.ts', ['value']],
+  ] as const)(
+    'keeps the proxy live when only nested code uses export syntax (%s)',
+    (file, names) => {
+      const pkg = 'mock-package-with-reserved';
+      const mockShareItem: ShareItem = {
+        name: pkg,
+        from: '',
+        version: '1.0.0',
+        shareConfig: {
+          import: '/repo/packages/' + file,
+          singleton: true,
+          strictVersion: false,
+          requiredVersion: '^1.0.0',
+        },
+        scope: 'default',
+      };
+
+      writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+
+      const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+      expectLiveSingletonProxy(generatedCode, pkg, [...names]);
+    }
+  );
+
+  it('does not read a member or identifier ending in export as an export', () => {
+    const pkg = 'mock-package-with-reserved';
+    const mockShareItem: ShareItem = {
+      name: pkg,
+      from: '',
+      version: '1.0.0',
+      shareConfig: {
+        import: '/repo/packages/export-as-name.js',
+        singleton: true,
+        strictVersion: false,
+        requiredVersion: '^1.0.0',
+      },
+      scope: 'default',
+    };
+
+    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+
+    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+
+    expectLiveSingletonProxy(generatedCode, pkg, ['config', 'reexport']);
+  });
+
+  it.each([
+    ['function f() {} /export const x = 1/.test(s);', undefined],
+    ['export const A = <p>export let hidden = 1</p>;', undefined],
+    ['export const A = <p> export {hidden}</p>;', undefined],
+    ['@dec export class A {}', ['A', 'visible']],
+    ['const pattern = /ok/', ['visible']],
+    ['export const A = <p />', ['A', 'visible']],
+  ])('checks the context of a shared export in %s', (source, expected) => {
+    const file = '/repo/packages/export-as-name.js';
+    const item: ShareItem = {
+      name: 'mock-package-with-reserved',
+      from: '',
+      version: '1.0.0',
+      shareConfig: { import: file, singleton: true, requiredVersion: '^1.0.0' },
+      scope: 'default',
+    };
+    invalidateSharedExportInspectionCache(file);
+    try {
+      vi.mocked(readFileSync).mockReturnValueOnce(`${source}\nexport const visible = 1;`);
+      expect(getSharedNamedExports(item.name, item)).toEqual(expected);
+      if (!expected) {
+        writePreBuildLibPath(item.name, item, getNormalizeModuleFederationOptions());
+        expect(writeSyncSpy.mock.calls.at(-1)?.[0]).toContain('export * from');
+      }
+    } finally {
+      invalidateSharedExportInspectionCache(file);
+    }
+  });
+
   it('keeps semicolonless JSX exports live', () => {
     const pkg = 'mock-package-with-reserved';
     const mockShareItem: ShareItem = {
@@ -2465,6 +2753,28 @@ describe('writeLoadShareModule', () => {
       'b',
       'later',
     ]);
+  });
+
+  it('keeps the exports after an apostrophe in JSX text', () => {
+    const pkg = 'mock-package-with-reserved';
+    const mockShareItem: ShareItem = {
+      name: pkg,
+      from: '',
+      version: '1.0.0',
+      shareConfig: {
+        import: '/repo/packages/jsx-apostrophe.jsx',
+        singleton: true,
+        strictVersion: false,
+        requiredVersion: '^1.0.0',
+      },
+      scope: 'default',
+    };
+
+    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+
+    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+
+    expectLiveSingletonProxy(generatedCode, pkg, ['Banner', 'value']);
   });
 
   it('does not treat string-named export lists as complete', () => {
@@ -2852,6 +3162,72 @@ describe('writeLoadShareModule', () => {
     );
     expect(generatedCode).not.toContain('providerModulePromise');
     expect(generatedCode).not.toContain('await ');
+  });
+
+  it('keeps later exports after multiline class and function headers', () => {
+    const pkg = 'mock-package-with-reserved';
+    const mockShareItem: ShareItem = {
+      name: pkg,
+      from: '',
+      version: '1.0.0',
+      shareConfig: {
+        import: '/repo/packages/multiline-headers.ts',
+        singleton: true,
+        strictVersion: false,
+        requiredVersion: '^1.0.0',
+      },
+      scope: 'default',
+    };
+
+    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+
+    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+
+    expectLiveSingletonProxy(generatedCode, pkg, [
+      'Repo',
+      'Child',
+      'fn',
+      'sym',
+      'list',
+      'isStore',
+      'repoName',
+      'childName',
+      'fnName',
+      'symName',
+      'listName',
+      'guardName',
+    ]);
+  });
+
+  it('ends a semicolonless export declaration where the next statement starts', () => {
+    const pkg = 'mock-package-with-reserved';
+    const mockShareItem: ShareItem = {
+      name: pkg,
+      from: '',
+      version: '1.0.0',
+      shareConfig: {
+        import: '/repo/packages/semicolonless-statements.js',
+        singleton: true,
+        strictVersion: false,
+        requiredVersion: '^1.0.0',
+      },
+      scope: 'default',
+    };
+
+    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+
+    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+
+    expectLiveSingletonProxy(generatedCode, pkg, [
+      'a',
+      'b',
+      'total',
+      'counter',
+      'kind',
+      'method',
+      'other',
+      'tail',
+    ]);
   });
 
   it('generates React 17 JSX runtime exports from the legacy subpath entry', () => {
@@ -3349,6 +3725,19 @@ describe('writeLoadShareModule', () => {
   it('detects named exports when `export` appears as a method name', () => {
     expect(getSharedNamedExports('mock-package-export-method-call')).toEqual(['toJwk']);
   });
+
+  it('detects named exports when `export` is part of an identifier', () => {
+    expect(getSharedNamedExports('mock-package-export-in-identifiers')).toEqual([
+      'NumberFormatter',
+    ]);
+  });
+
+  it.each(['unicode-prefix', 'unicode-suffix', 'private-field'])(
+    'detects named exports when `export` touches a non-ASCII or private name (%s)',
+    (name) => {
+      expect(getSharedNamedExports(`mock-package-export-${name}`)).toEqual(['a']);
+    }
+  );
 
   it('detects named exports when a member named `export` is assigned', () => {
     expect(getSharedNamedExports('mock-package-export-member-assignment')).toEqual([
@@ -4782,6 +5171,31 @@ describe('writeLoadShareModule', () => {
     expect(deferred).toContain('import("/resolved/react-dom/client").then((mod) => {');
 
     writeLoadShareModule('react-dom/client', shareItem, 'build', hostOptions('html'));
+    expect(writeSyncSpy.mock.calls.at(-1)?.[0]).toContain('import * as __mfLocalShare');
+  });
+
+  it('defers react-dom/client fallbacks in dev remotes that have their own remotes', () => {
+    // Regression (#1646): the static local renderer was evaluated against the
+    // host's react and failed React's version check.
+    const shareItem: ShareItem = {
+      name: 'react-dom/client',
+      from: '',
+      version: '19.2.0',
+      shareConfig: { singleton: true, strictVersion: false, requiredVersion: '^19.0.0' },
+      scope: 'default',
+    };
+    const options = (exposes?: Record<string, string>) =>
+      normalizeModuleFederationOptions({
+        name: 'app1',
+        exposes,
+        remotes: { remote: 'remote@http://localhost:5001/remoteEntry.js' },
+        shared: { 'react-dom/client': { singleton: true } },
+      });
+
+    writeLoadShareModule('react-dom/client', shareItem, 'serve', options({ './A': './src/A' }));
+    expect(writeSyncSpy.mock.calls.at(-1)?.[0]).not.toContain('import * as __mfLocalShare');
+
+    writeLoadShareModule('react-dom/client', shareItem, 'serve', options());
     expect(writeSyncSpy.mock.calls.at(-1)?.[0]).toContain('import * as __mfLocalShare');
   });
 

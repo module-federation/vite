@@ -33,10 +33,12 @@ import {
   getNormalizeModuleFederationOptions,
   getNormalizeShareItem,
   hasRemotes,
+  hasShared,
   isRemoteContainer,
   isRemoteOnlyContainer,
 } from '../utils/normalizeModuleFederationOptions';
 import { hasPackageDependency } from '../utils/packageUtils';
+import { escapeRegExp } from '../utils/regexEscape';
 import {
   decodeViteId,
   toViteEncodedId,
@@ -96,6 +98,8 @@ const isPreloadableVirtualMfChunk = (name: string) =>
 const HOST_INIT_PRELOAD_CHUNKS: ReadonlyArray<(name: string) => boolean> = [
   (name) => name === 'hostInit',
   (name) => name === 'remoteEntry',
+  // The bootstrap imports it after host init, before the app entry.
+  (name) => name === 'pendingShares',
   isPreloadableVirtualMfChunk,
 ];
 
@@ -220,6 +224,29 @@ function injectHostInitPreloads(
   // next to the entry script rather than before the whole document.
   const script = html.search(/<script\b[^>]*\btype=["']module["']/i);
   return script === -1 ? `${tags}${html}` : html.slice(0, script) + tags + html.slice(script);
+}
+
+// Rolldown can leave the browser to discover each level of the remote entry's
+// static imports a round trip later. Append those imports after the original
+// ones to preserve evaluation order. Dynamic imports stay lazy.
+function hoistRemoteEntryImports(bundle: Rollup.OutputBundle, fileName: string) {
+  const chunks = getChunksByFileName(bundle);
+  const entry = chunks.get(fileName);
+  if (!entry?.imports?.length) return;
+
+  const direct = new Set([fileName, ...entry.imports]);
+  const extra = collectPreloadChunkFiles(chunks, [entry], isRemoteWarmupExcluded).filter(
+    (file) => !direct.has(file)
+  );
+  if (!extra.length) return;
+
+  const directory = path.posix.dirname(fileName);
+  for (const file of extra) {
+    const relative = path.posix.relative(directory, file);
+    const specifier = relative.startsWith('../') ? relative : './' + relative;
+    entry.code += '\nimport ' + JSON.stringify(specifier) + ';';
+  }
+  entry.imports = [...entry.imports, ...extra];
 }
 
 // Init chunks are discovered one dynamic import at a time. The build knows
@@ -545,7 +572,8 @@ const __mfCurrentScript = document.currentScript;
   // transformed (#1317). Walk the entry graph and await each source transform.
   async function warmupDevEntryGraph(entryUrl: string) {
     const server = devServer;
-    if (!server) return;
+    if (!server || !hasShared(getFederationOptions())) return;
+
     const seen = new Set<string>();
     // Optimized deps must not be transformed here: on Vite 5 their load waits
     // for the optimizer, which waits for this very request to finish crawling.
@@ -1275,6 +1303,11 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           // config's file. The configured filename identifies this instance.
           const remoteEntryFile = findRemoteEntryFile(fileName, bundle);
           if (remoteEntryFile) {
+            // Rolldown omits hoistTransitiveImports from normalized output options.
+            const output = buildOptions?.rollupOptions?.output;
+            if (![output].flat().some((config) => config?.hoistTransitiveImports === false)) {
+              hoistRemoteEntryImports(bundle, remoteEntryFile);
+            }
             appendInitWarmup(
               bundle,
               remoteEntryFile,
@@ -1347,9 +1380,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
                 bundle,
                 bootstrap.fileName,
                 (chunk) =>
-                  chunk === app ||
-                  chunk.name === 'pendingShares' ||
-                  HOST_INIT_PRELOAD_CHUNKS.some((match) => match(chunk.name)),
+                  chunk === app || HOST_INIT_PRELOAD_CHUNKS.some((match) => match(chunk.name)),
                 undefined,
                 app.fileName
               );
@@ -1522,8 +1553,11 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         };
         setTimeout(retry, 0);
       },
-      load(id) {
-        return virtualEntryCode.get(id);
+      load: {
+        filter: { id: new RegExp(escapeRegExp(ENTRY_BOOTSTRAP_PARAM)) },
+        handler(id) {
+          return virtualEntryCode.get(id);
+        },
       },
       transform(code, id, transformOptions) {
         if (skipSvelteKitSsrBuild(this)) return;

@@ -10,9 +10,8 @@ const UNSAFE_JS_CHAR_MAP: Record<string, string> = {
   '\u2029': '\\u2029',
 };
 const UNSAFE_JS_CHAR_PATTERN = /[<\u2028\u2029]/g;
-// As a JSON key, `"__proto__"` is an own property; in a JS object literal it sets
-// the prototype instead. Only the computed form defines the property. A raw `"`
-// cannot occur inside a JSON string, so this only ever matches a key.
+// JSON.stringify escapes quotes inside strings. A raw quoted key after
+// an opening brace or comma can only be an object property.
 const PROTO_KEY_PATTERN = /([{,])"__proto__":/g;
 
 export function toSafeJsLiteral(value: unknown): string {
@@ -27,12 +26,18 @@ export function toSafeJsLiteral(value: unknown): string {
 }
 
 const JS_IDENTIFIER_START = '[$_\\p{ID_Start}]';
-const JS_IDENTIFIER_CONTINUE = '[$_\\u200C\\u200D\\p{ID_Continue}]';
+export const JS_IDENTIFIER_CONTINUE = '[$_\\u200C\\u200D\\p{ID_Continue}]';
 export const JS_IDENTIFIER_PATTERN = `${JS_IDENTIFIER_START}${JS_IDENTIFIER_CONTINUE}*`;
 const JS_IDENTIFIER_REGEX = new RegExp(`^${JS_IDENTIFIER_PATTERN}$`, 'u');
 
 export function isValidJsIdentifier(name: string): boolean {
   return JS_IDENTIFIER_REGEX.test(name);
+}
+
+// In an object literal a computed key keeps __proto__ as an own data property.
+function propertyKeyToCode(key: string): string {
+  const literal = toSafeJsLiteral(key);
+  return key === '__proto__' ? `[${literal}]` : literal;
 }
 
 /**
@@ -138,20 +143,10 @@ export function serializeRuntimeOptions(options: Record<string, unknown>): strin
   return `{${topLevelProps.join(', ')}}`;
 }
 
-/**
- * `"__proto__": value` in an object literal sets the prototype instead of
- * defining an own property (a JSON-parsed option can carry one); only the
- * computed form `["__proto__"]: value` defines the property.
- */
-function propertyKeyToCode(key: string): string {
-  const literal = toSafeJsLiteral(key);
-  return key === '__proto__' ? `[${literal}]` : literal;
-}
-
 const NATIVE_FUNCTION_SOURCE = /\{\s*\[native code\]\s*\}\s*$/;
 
 // A method name is an identifier, a string literal or a number (`'a-b'() {}`).
-const METHOD_NAME = String.raw`(?:[$_\p{ID_Start}][$\u200C\u200D\p{ID_Continue}]*|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\d[\w.]*)`;
+const METHOD_NAME = String.raw`(?:${JS_IDENTIFIER_PATTERN}|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\d[\w.]*)`;
 const METHOD_SHORTHAND_PATTERNS: Array<[RegExp, string]> = [
   [new RegExp(String.raw`^async\s*\*\s*${METHOD_NAME}\s*(\([\s\S]*)$`, 'u'), 'async function* '],
   [new RegExp(String.raw`^\*\s*${METHOD_NAME}\s*(\([\s\S]*)$`, 'u'), 'function* '],
@@ -176,12 +171,7 @@ function functionToExpression(fn: Function): string {
     return 'undefined';
   }
 
-  if (
-    NATIVE_FUNCTION_SOURCE.test(source) ||
-    /^(async\s+)?(?:get|set)\s+(?:[$_\p{ID_Start}["'\d]|#)/u.test(source)
-  ) {
-    return 'undefined';
-  }
+  if (NATIVE_FUNCTION_SOURCE.test(source)) return 'undefined';
 
   // FunctionExpression, AsyncFunction, Generator, ClassExpression, or ArrowFunction.
   // Methods named `async`, `class` or `function` start the same way, so a source
