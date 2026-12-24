@@ -426,7 +426,7 @@ function normalizeShareItem(
         : {};
   const { version, requiredVersion } = resolveSharedVersion(key, config, getPackageDetectionCwd());
   if (typeof shareItem === 'string') {
-    const result: ShareItem = {
+    const result = {
       name: isVersionShorthand ? key : shareItem,
       version,
       scope: defaultShareScope,
@@ -437,7 +437,7 @@ function normalizeShareItem(
         eager: false,
         requiredVersion,
       },
-    };
+    } satisfies ShareItem;
     sharedVersionConfigs.set(result, { ...config });
     return result;
   }
@@ -1034,7 +1034,7 @@ export function normalizeModuleFederationOptions(
   // Match webpack: items without their own shareScope inherit the plugin-level
   // one. Multi-scope arrays keep the 'default' fallback the runtime unions.
   const defaultShareScope = typeof options.shareScope === 'string' ? options.shareScope : 'default';
-  const normalized: NormalizedModuleFederationOptions = {
+  const normalized = {
     exposes: normalizeExposes(options.exposes),
     filename: options.filename || 'remoteEntry-[hash]',
     ssrFilename: options.ssrFilename || undefined,
@@ -1078,7 +1078,7 @@ export function normalizeModuleFederationOptions(
     disableShared: options.disableShared,
     disableSnapshot: options.disableSnapshot,
     experiments: normalizeExperiments(options.experiments),
-  };
+  } satisfies NormalizedModuleFederationOptions;
   if (normalized.experiments.ssrMode === 'ISLAND' && Object.hasOwn(normalized.shared, 'react')) {
     mfWarn(
       'Island expose generation is disabled because experiments.ssrMode is "ISLAND" and React is configured as shared. ' +

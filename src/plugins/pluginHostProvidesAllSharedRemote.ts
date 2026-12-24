@@ -96,7 +96,7 @@ export function pluginHostProvidesAllSharedRemote(
           },
         });
       }
-      const manifest: HostProvidesAllSharedManifest = {
+      const manifest = {
         id: name,
         name,
         metaData: {
@@ -111,7 +111,7 @@ export function pluginHostProvidesAllSharedRemote(
         shared: [],
         remotes: [],
         exposes,
-      };
+      } satisfies HostProvidesAllSharedManifest;
       this.emitFile({
         type: 'asset',
         fileName:

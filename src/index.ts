@@ -284,7 +284,7 @@ function getFederationReachability(
   let hasNonFederationRoot = false;
   const fallbackRoots = new Set<string>();
   const visited = new Set<string>();
-  const stack: string[] = [id];
+  const stack = [id] satisfies string[];
 
   while (stack.length > 0) {
     const cur = stack.pop()!;
@@ -335,11 +335,11 @@ function getFederationReachability(
     }
   }
 
-  const result: FederationChunkReachability = {
+  const result = {
     hasBootstrap,
     fallbackRoots: [...fallbackRoots].sort(),
     hasNonFederationRoot,
-  };
+  } satisfies FederationChunkReachability;
   cache.set(id, result);
   return result;
 }

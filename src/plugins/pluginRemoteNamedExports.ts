@@ -113,11 +113,11 @@ function walkAST(root: unknown, visitor: WalkVisitor): void {
     seen.add(node);
 
     let skipped = false;
-    const context: WalkContext = {
+    const context = {
       skip() {
         skipped = true;
       },
-    };
+    } satisfies WalkContext;
 
     visitor.enter.call(context, node);
     if (skipped) return;

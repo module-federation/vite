@@ -83,7 +83,7 @@ const BUNDLED_REACT_REFRESH_MODULE = [
   `export default { injectIntoGlobalHook };`,
 ].join('\n');
 
-export const reactAdapter: HmrAdapter = {
+export const reactAdapter = {
   name: 'react',
   pluginNames: [
     'vite:react-refresh', // @vitejs/plugin-react
@@ -140,4 +140,4 @@ export const reactAdapter: HmrAdapter = {
       if (id === `\0${LOCAL_REACT_REFRESH_ID}`) return resolveReactRefreshRuntime(root);
     },
   },
-};
+} satisfies HmrAdapter;

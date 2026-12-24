@@ -791,11 +791,11 @@ function setSsrEntryCache(
   versionHint?: string
 ): SsrEntryCacheRecord {
   const cacheKey = makeUrlCacheKey(remoteEntryUrl, fetchTimeoutMs, fetchMaxBytes);
-  const record: SsrEntryCacheRecord = {
+  const record = {
     promise: resolveSSREntryImpl(remoteEntryUrl, fetchTimeoutMs, fetchMaxBytes, versionHint),
     resolvedAt: Date.now(),
     versionHint,
-  };
+  } satisfies SsrEntryCacheRecord;
   ssrEntryCache.set(cacheKey, record);
   void record.promise.then(
     (entry) => {
@@ -1519,12 +1519,12 @@ async function fetchEsmToTempFile(url: string, graph: TempFileGraph): Promise<st
     return tmpFile;
   })();
 
-  const record: TempFileRecord = {
+  const record = {
     cacheKey,
     filePathPromise: tmpFilePromise,
     promise,
     owners: owner ? new Set([owner]) : new Set(),
-  };
+  } satisfies TempFileRecord;
   tempFileRecords.set(cacheKey, record);
   tempFileCache.set(cacheKey, promise);
   pending.add(promise);
@@ -1862,7 +1862,7 @@ async function rebaseResolvedShared(
 
 // Default export so the module can be referenced as a runtimePlugin path string.
 export default function ssrEntryLoaderPlugin(options: SsrEntryLoaderOptions = {}) {
-  const resolved: ResolvedLoaderOptions = {
+  const resolved = {
     resolvedShared: options.resolvedShared ?? {},
     strategy: options.strategy ?? 'temp-file',
     shareScopeName: options.shareScopeName ?? 'default',
@@ -1870,7 +1870,7 @@ export default function ssrEntryLoaderPlugin(options: SsrEntryLoaderOptions = {}
     fetchTimeoutMs: options.fetchTimeoutMs ?? DEFAULT_SSR_FETCH_TIMEOUT_MS,
     fetchMaxBytes: options.fetchMaxBytes ?? DEFAULT_SSR_FETCH_MAX_BYTES,
     cacheContext: {},
-  };
+  } satisfies ResolvedLoaderOptions;
   let rebased: Promise<void> | undefined;
   return {
     name: 'mf-vite:ssr-entry-loader',

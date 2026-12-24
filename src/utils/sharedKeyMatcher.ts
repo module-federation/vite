@@ -84,9 +84,9 @@ type SharedKeyMatcher = {
   find(source: string): string | undefined;
 };
 
-const emptySharedKeyMatcher: SharedKeyMatcher = {
+const emptySharedKeyMatcher = {
   find: () => undefined,
-};
+} satisfies SharedKeyMatcher;
 
 const sharedKeyMatcherCache = new WeakMap<object, SharedKeyMatcher>();
 
@@ -159,7 +159,7 @@ function getSharedKeyMatcher(shared: SharedKeyLookup | undefined): SharedKeyMatc
     }
   }
 
-  const matcher: SharedKeyMatcher = {
+  const matcher = {
     find(source) {
       let result = exactKeys.get(source);
 
@@ -175,7 +175,7 @@ function getSharedKeyMatcher(shared: SharedKeyLookup | undefined): SharedKeyMatc
       if (!result) result = commonSubpathKeys.get(source);
       return result || pickLongestWildcardKey(wildcardKeys, source);
     },
-  };
+  } satisfies SharedKeyMatcher;
 
   sharedKeyMatcherCache.set(shared, matcher);
   return matcher;

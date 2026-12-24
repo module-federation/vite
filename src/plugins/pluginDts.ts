@@ -26,11 +26,11 @@ import { createModuleFederationError, mfError } from '../utils/logger';
 
 type DevOptions = Omit<PluginDevOptions, 'remoteHmr'>;
 
-const DEFAULT_DEV_OPTIONS: Required<DevOptions> = {
+const DEFAULT_DEV_OPTIONS = {
   disableLiveReload: true,
   disableHotTypesReload: false,
   disableDynamicRemoteTypeHints: false,
-};
+} satisfies Required<DevOptions>;
 
 const DYNAMIC_HINTS_PLUGIN = '@module-federation/dts-plugin/dynamic-remote-type-hints-plugin';
 
@@ -287,12 +287,12 @@ const normalizeDevDtsOptions = (
   dts: NormalizedModuleFederationOptions['dts'],
   context: string
 ): moduleFederationPlugin.PluginDtsOptions | false => {
-  const defaultGenerateTypes: moduleFederationPlugin.DtsRemoteOptions = {
+  const defaultGenerateTypes = {
     compileInChildProcess: true,
-  };
-  const defaultConsumeTypes: moduleFederationPlugin.DtsHostOptions = {
+  } satisfies moduleFederationPlugin.DtsRemoteOptions;
+  const defaultConsumeTypes = {
     consumeAPITypes: true,
-  };
+  } satisfies moduleFederationPlugin.DtsHostOptions;
 
   return normalizeOptions<moduleFederationPlugin.PluginDtsOptions>(
     isTSProject(dts, context),
@@ -334,7 +334,7 @@ export default function pluginDts(options: NormalizedModuleFederationOptions): P
   let normalizedDevOptions: DevOptions | false | undefined;
   let hasGeneratedBundle = false;
 
-  const devPlugin: Plugin = {
+  const devPlugin = {
     name: 'module-federation-dts-dev',
     apply: 'serve',
     config(config) {
@@ -496,9 +496,9 @@ export default function pluginDts(options: NormalizedModuleFederationOptions): P
         logDtsError(error, normalizedDtsOptions);
       });
     },
-  };
+  } satisfies Plugin;
 
-  const buildPlugin: Plugin = {
+  const buildPlugin = {
     name: 'module-federation-dts-build',
     apply: 'build',
     configResolved(config) {
@@ -573,7 +573,7 @@ export default function pluginDts(options: NormalizedModuleFederationOptions): P
         logDtsError(error, normalizedDtsOptions);
       }
     },
-  };
+  } satisfies Plugin;
 
   return [devPlugin, buildPlugin];
 }

@@ -88,7 +88,7 @@ export interface HmrAdapter {
   };
 }
 
-export const HMR_ADAPTERS: readonly HmrAdapter[] = [reactAdapter, vueAdapter];
+export const HMR_ADAPTERS = [reactAdapter, vueAdapter] as const satisfies readonly HmrAdapter[];
 
 export function resolveAdapters(plugins: readonly VitePluginLike[]): HmrAdapter[] {
   const pluginNames = new Set(plugins.map((p) => p.name));
@@ -146,7 +146,7 @@ function collectHostTags(
   options: NormalizedModuleFederationOptions,
   adapters: readonly HmrAdapter[]
 ) {
-  const ctx: AdapterContext = { server, options };
+  const ctx = { server, options } satisfies AdapterContext;
 
   const tags: HtmlTagDescriptor[] = [];
   for (const adapter of adapters) {

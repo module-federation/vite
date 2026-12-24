@@ -97,13 +97,13 @@ const isPreloadableVirtualMfChunk = (name: string) =>
   !name.includes(LOAD_SHARE_TAG) &&
   !name.includes(LOAD_REMOTE_TAG);
 
-const HOST_INIT_PRELOAD_CHUNKS: ReadonlyArray<(name: string) => boolean> = [
+const HOST_INIT_PRELOAD_CHUNKS = [
   (name) => name === 'hostInit',
   (name) => name === 'remoteEntry',
   // The bootstrap imports it after host init, before the app entry.
   (name) => name === 'pendingShares',
   isPreloadableVirtualMfChunk,
-];
+] as const satisfies ReadonlyArray<(name: string) => boolean>;
 
 // The app entry is the HTML entry chunk, not any chunk named 'index': Rollup
 // also names a lazy chunk 'index' when its facade module is an `index.tsx`
@@ -125,10 +125,10 @@ const isHostInitPreloadSeed = (chunk: Rollup.OutputChunk) =>
 // provides the share, e.g. singletons).
 const isRemoteWarmupExcluded = (name: string) =>
   name.includes(PREBUILD_TAG) || name.includes(LOAD_SHARE_TAG);
-const REMOTE_ENTRY_WARMUP_CHUNKS: ReadonlyArray<(name: string) => boolean> = [
+const REMOTE_ENTRY_WARMUP_CHUNKS = [
   (name) => name === 'hostInit',
   (name) => isPreloadableVirtualMfChunk(name) && !isRemoteWarmupExcluded(name),
-];
+] as const satisfies ReadonlyArray<(name: string) => boolean>;
 
 function getChunksByFileName(bundle: Rollup.OutputBundle) {
   return new Map(
