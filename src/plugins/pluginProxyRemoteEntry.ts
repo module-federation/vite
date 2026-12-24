@@ -7,7 +7,6 @@ import {
   resolveHashPlaceholderFileName,
 } from '../utils/buildPaths';
 import {
-  addCssAssetsToAllExports,
   collectCssAssets,
   collectStaticChunks,
   createEmptyAssetMap,
@@ -343,10 +342,6 @@ export default function ({
           { root, stripKnownJsExtensions: true }
         );
 
-        if (options.bundleAllCSS) {
-          addCssAssetsToAllExports(filesMap, allCssAssets);
-        }
-
         const exposeChunks = (cssInjection: 'head' | 'manual') =>
           exposeEntries
             .filter(([, expose]) => (expose.cssInjection ?? 'head') === cssInjection)
@@ -392,6 +387,10 @@ export default function ({
               return acc;
             },
             {}
+          );
+          // Once for all exposes: per expose, the map grows with their number squared.
+          cssAssetMap['*'] = [...allCssAssets].map((cssAsset) =>
+            ensureRelativeImportPath(file.fileName, cssAsset)
           );
 
           for (const placeholderPattern of placeholderPatterns) {

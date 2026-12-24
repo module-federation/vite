@@ -56,8 +56,8 @@ ${
         return;
       }
 
-      // Replaced at build time with expose -> css asset paths.
-      const cssAssets = cssAssetMap[exposeKey] || [];
+      // Replaced at build time with expose -> css asset paths, "*" for every expose.
+      const cssAssets = [...new Set([exposeKey, "*"].flatMap((key) => cssAssetMap[key] || []))];
 ${
   manualCssExposes.length
     ? `
