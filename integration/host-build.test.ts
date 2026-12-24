@@ -241,6 +241,69 @@ describe('host build', () => {
     expect(bootstrapCode).not.toMatch(/^await /m);
   });
 
+  it('preloads the static remote imports of the built page, not of its source text', async () => {
+    const fixture = 'loaded-first-lazy-remote-host';
+    const remote = (name: string) => ({
+      name,
+      entry: `http://localhost:3001/${name}.js`,
+      type: 'module' as const,
+    });
+    const output = await buildFixture({
+      fixture,
+      mfOptions: {
+        ...LOADED_FIRST_STATIC_MF_OPTIONS,
+        remotes: {
+          remote1: remote('remote1'),
+          remote2: remote('remote2'),
+          typesOnly: remote('typesOnly'),
+        },
+      },
+      viteConfig: {
+        build: { rollupOptions: { input: resolve(FIXTURES, fixture, 'glob.html') } },
+      },
+    });
+    const bootstrapAsset = output.output.find(
+      (item) => item.type === 'asset' && item.fileName.includes('mf-entry-bootstrap')
+    );
+    const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
+
+    expect(bootstrapCode).toContain('"remote1/Module"');
+    expect(bootstrapCode).toContain('"remote2/Module"');
+    expect(bootstrapCode).not.toContain('typesOnly');
+  });
+
+  it('preloads the static remote imports of a JavaScript input built next to a page', async () => {
+    const fixture = 'loaded-first-lazy-remote-host';
+    const output = await buildFixture({
+      fixture,
+      mfOptions: {
+        ...LOADED_FIRST_STATIC_MF_OPTIONS,
+        remotes: {
+          ...LOADED_FIRST_STATIC_MF_OPTIONS.remotes,
+          remote2: {
+            name: 'remote2',
+            entry: 'http://localhost:3002/remoteEntry.js',
+            type: 'module',
+          },
+        },
+      },
+      viteConfig: {
+        build: {
+          rollupOptions: {
+            input: ['index.html', 'lazy.js'].map((file) => resolve(FIXTURES, fixture, file)),
+          },
+        },
+      },
+    });
+    const bootstrapAsset = output.output.find(
+      (item) => item.type === 'asset' && item.fileName.includes('mf-entry-bootstrap')
+    );
+    const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
+
+    expect(bootstrapCode).toContain('"remote1/Module"');
+    expect(bootstrapCode).toContain('"remote2/Module"');
+  });
+
   it('prefetches module remote entries before host init for version-first', async () => {
     const output = await buildFixture({
       fixture: 'loaded-first-static-host',
