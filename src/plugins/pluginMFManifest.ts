@@ -462,15 +462,11 @@ const Manifest = (providedOptions?: NormalizedModuleFederationOptions): Plugin[]
           );
 
           // Process exposed modules
+          const exposePaths = exposesModules.map((expose) => path.resolve(root, expose));
           processModuleAssets(
             bundle,
             filesMap,
-            (modulePath) => {
-              return exposesModules.find((exposeModule) => {
-                const exposePath = path.resolve(root, exposeModule);
-                return modulePath === exposePath;
-              });
-            },
+            (modulePath) => exposesModules[exposePaths.indexOf(modulePath)],
             { root, stripKnownJsExtensions: true }
           );
           expandExposeAssets(filesMap, exposesModules, bundle, foundRemoteEntryFile, mfOptions);
