@@ -18,6 +18,7 @@ import { mapCodeToCodeWithSourcemap } from '../utils/mapCodeToCodeWithSourcemap'
 import {
   hasRemotes,
   type NormalizedModuleFederationOptions,
+  type CssInjection,
 } from '../utils/normalizeModuleFederationOptions';
 import { isRemoteSpecifier } from '../utils/hostProvidesAllShared';
 import { getReactIslandExposes } from '../utils/reactIsland';
@@ -356,7 +357,7 @@ export default function ({
           addCssAssetsToAllExports(filesMap, allCssAssets);
         }
 
-        const exposeChunks = (cssInjection: 'head' | 'manual') =>
+        const exposeChunks = (cssInjection: CssInjection) =>
           exposeEntries
             .filter(([, expose]) => (expose.cssInjection ?? 'head') === cssInjection)
             .flatMap(([, expose]) => filesMap[expose.import]?.js.sync ?? []);

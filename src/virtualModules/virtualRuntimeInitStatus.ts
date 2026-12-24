@@ -1,5 +1,8 @@
 import VirtualModule from '../utils/VirtualModule';
-import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
+import type {
+  NormalizedModuleFederationOptions,
+  NormalizedRemote,
+} from '../utils/normalizeModuleFederationOptions';
 import { SERVER_ENV_GUARD } from '../utils/ssrCapabilities';
 import { isReactServerConditions } from '../utils/sharedExportConditions';
 import { toSafeJsLiteral } from '../utils/serializeRuntimeOptions';
@@ -46,14 +49,10 @@ export function getRuntimeRemoteAlias(alias: string, options?: NormalizedModuleF
   return `${getFederationScopeKey(options)}__${alias}`;
 }
 
-export interface SsrRuntimeRemote {
-  name: string;
-  entry: string;
-  type: string;
-  alias?: string;
-  entryGlobalName?: string;
-  shareScope?: string | string[];
-}
+type SsrRuntimeRemote = Pick<
+  NormalizedRemote,
+  'name' | 'entry' | 'type' | 'entryGlobalName' | 'shareScope'
+> & { alias?: string };
 
 export function getSsrRuntimeRemotes(
   remotes: NormalizedModuleFederationOptions['remotes'],
@@ -64,7 +63,7 @@ export function getSsrRuntimeRemotes(
     entryGlobalName: item.entryGlobalName,
     name: getRuntimeRemoteAlias(alias, options),
     entry: item.entry,
-    type: item.type ?? 'module',
+    type: item.type,
     shareScope: item.shareScope ?? 'default',
   }));
 }

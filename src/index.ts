@@ -14,6 +14,7 @@ import type {
   Rollup,
   UserConfig,
   ViteDevServer,
+  SSRTarget,
 } from 'vite';
 import { version as viteVersion } from 'vite';
 import addEntry, { getBuildInput } from './plugins/pluginAddEntry';
@@ -180,7 +181,7 @@ import {
   writeLoadShareModule,
   writePreBuildLibPath,
 } from './virtualModules/virtualShared_preBuild';
-import type { CodeBundle, CodeChunk, HookContext } from './utils/viteTypes';
+import type { CodeBundle, CodeChunk, HookContext, ModuleInfo } from './utils/viteTypes';
 import type { MfCommand } from './utils/ssrCapabilities';
 import type { EntryAlias } from './utils/entryScan';
 import type { DefineConfig } from './utils/runtimeCapabilityOptimization';
@@ -218,15 +219,8 @@ type CodeSplittingGroup = {
   priority?: number;
 };
 
-type ChunkModuleInfo = {
-  isEntry?: boolean;
-  importers?: readonly string[];
-  dynamicImporters?: readonly string[];
-  implicitlyLoadedAfterOneOf?: readonly string[];
-};
-
 type ChunkingModuleGraph = {
-  getModuleInfo?: (id: string) => ChunkModuleInfo | null;
+  getModuleInfo?: (id: string) => ModuleInfo | null;
 };
 
 type FederationChunkReachability = {
@@ -238,7 +232,7 @@ type FederationChunkReachability = {
 function safeGetChunkModuleInfo(
   graph: ChunkingModuleGraph | undefined,
   id: string
-): ChunkModuleInfo | null {
+): ModuleInfo | null {
   if (typeof graph?.getModuleInfo !== 'function') return null;
   try {
     return graph.getModuleInfo(id);
@@ -1432,7 +1426,7 @@ export default __mfShared.default ?? __mfShared;`,
 }
 
 type RuntimeDefineContext = {
-  target: 'web' | 'node';
+  target: NonNullable<ModuleFederationOptions['target']>;
   isAstro: boolean;
   defaultDisableSnapshot?: boolean;
 };
@@ -1586,7 +1580,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
   let isProduction = false;
   let rootResolveConditions: string[] | undefined;
   let ssrResolveConditions: string[] | undefined;
-  let ssrTarget: 'node' | 'webworker' = 'node';
+  let ssrTarget: SSRTarget = 'node';
   // ENV_TARGET written by config() when the user did not set one. Vite merges the
   // root define into every environment before configEnvironment runs, so server
   // environments inherit it and must not mistake it for a user value (#1401).

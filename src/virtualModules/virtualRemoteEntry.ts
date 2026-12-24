@@ -48,6 +48,7 @@ import {
   hasTreeShakingSharedProvider,
 } from './virtualShared_preBuild';
 import type { MfCommand } from '../utils/ssrCapabilities';
+import type { ShareStrategy } from '@module-federation/runtime/types';
 
 const usedSharesByOptions = new WeakMap<NormalizedModuleFederationOptions, Set<string>>();
 const materializedSharesByOptions = new WeakMap<NormalizedModuleFederationOptions, Set<string>>();
@@ -1049,7 +1050,7 @@ function generateKeepProvidersOverStubsCode(runtimeVar: string) {
 }
 
 function generateRuntimeSharedCacheSeedCode(
-  shareStrategy: string,
+  shareStrategy: ShareStrategy,
   options: NormalizedModuleFederationOptions,
   command = 'build'
 ) {

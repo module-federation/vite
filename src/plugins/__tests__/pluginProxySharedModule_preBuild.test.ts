@@ -6,6 +6,7 @@ import type {
   ResolvedConfig,
   UserConfig,
 } from 'vite';
+import type { ParseCompletion } from '../pluginModuleParseEnd';
 import { resolveConfig } from 'vite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { callHook } from '../../utils/__tests__/viteHookHelpers';
@@ -731,7 +732,7 @@ describe('pluginProxySharedModule_preBuild', () => {
 
   it('fails the build when a share is first used after a parse timeout forced the map out (#1610)', async () => {
     const options = normalizeModuleFederationOptions({ name: 'host', shared: { 'rxjs/': {} } });
-    const load = async (completion: unknown) => {
+    const load = async (completion: ParseCompletion | undefined) => {
       const plugin = getLocalSharedImportMapPlugin(
         proxySharedModule({
           shared: options.shared,

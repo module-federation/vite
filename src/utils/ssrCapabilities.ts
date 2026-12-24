@@ -1,4 +1,4 @@
-import type { ConfigEnv } from 'vite';
+import type { BuildOptions, ConfigEnv, ResolvedConfig } from 'vite';
 
 export type MfCommand = ConfigEnv['command'];
 
@@ -12,7 +12,7 @@ export const SERVER_ENV_GUARD = 'import.meta.env.SSR';
 export const SSR_ENTRY_LOADER_SPECIFIER = '@module-federation/vite/ssrEntryLoader' as const;
 export const SSR_ONLY_RUNTIME_PLUGINS = new Set<string>([SSR_ENTRY_LOADER_SPECIFIER]);
 
-export interface SsrCapabilities {
+interface SsrCapabilities {
   /** Emit server-side MF runtime bootstrap (ssrEntryLoader import) in dev remote wrappers. */
   enableSsrInitBootstrap: boolean;
   /** Auto-inject `@module-federation/vite/ssrEntryLoader` into `runtimePlugins`. */
@@ -21,11 +21,11 @@ export interface SsrCapabilities {
 
 /** The environment fields that mark a server graph, on Vite 5–8 shapes. */
 export type SsrEnvironmentConfig = {
-  consumer?: string;
-  build?: { ssr?: boolean | string };
+  consumer?: ResolvedConfig['environments'][string]['consumer'];
+  build?: Pick<BuildOptions, 'ssr'>;
 };
 
-export type SsrConfig = SsrEnvironmentConfig & {
+type SsrConfig = SsrEnvironmentConfig & {
   environments?: Record<string, SsrEnvironmentConfig>;
 };
 

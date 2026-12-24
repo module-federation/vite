@@ -33,7 +33,7 @@ import {
   getSsrHostInitId,
   getSsrRemoteEntryFileName,
 } from '../virtualModules/virtualRemoteEntrySSR';
-import type { HookContext, OutputFile, RunnerInvokeResult } from '../utils/viteTypes';
+import type { CodeBundle, HookContext, OutputFile, RunnerInvokeResult } from '../utils/viteTypes';
 
 // `rolldownOptions` is Vite 8's name for `rollupOptions`; both may be present.
 type BuildInputOptions = NonNullable<EnvironmentOptions['build']> & {
@@ -322,9 +322,7 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
     return cachedSsrRemoteEntrySource;
   };
 
-  const findNuxtExposesChunk = (
-    bundle: Record<string, { type: string; fileName: string; code?: string }>
-  ) => {
+  const findNuxtExposesChunk = (bundle: CodeBundle) => {
     const exposeKeys = Object.keys(options.exposes);
     if (exposeKeys.length === 0) return;
 
@@ -345,9 +343,7 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
   // under its client base.
   const isNuxtLike = () => isNuxtProject || isNuxtClientBase(getBasePath(viteConfig?.base));
 
-  const findEmittedExposesChunk = (
-    bundle: Record<string, { type: string; fileName: string; facadeModuleId?: string | null }>
-  ) =>
+  const findEmittedExposesChunk = (bundle: CodeBundle) =>
     Object.values(bundle).find(
       (file) => file.type === 'chunk' && file.facadeModuleId === virtualExposesSSRId
     )?.fileName;

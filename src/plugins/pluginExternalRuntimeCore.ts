@@ -32,7 +32,7 @@ export function isSsrRemoteRuntimeImporter(importer: string | undefined): boolea
  * syntheticNamedExports the way Rollup does, and `@module-federation/runtime`
  * statically imports many symbols from runtime-core.
  */
-export interface RuntimeCoreExportShape {
+interface RuntimeCoreExportShape {
   name: string;
   callable: boolean;
 }

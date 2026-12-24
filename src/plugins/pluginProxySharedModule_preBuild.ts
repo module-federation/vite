@@ -2,7 +2,15 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'f
 import type { Dirent } from 'fs';
 import { isBuiltin } from 'module';
 import * as path from 'node:path';
-import type { Environment, Plugin, ResolvedConfig, Rollup, UserConfig, ViteDevServer } from 'vite';
+import type {
+  Environment,
+  Plugin,
+  ResolvedConfig,
+  Rollup,
+  UserConfig,
+  ViteDevServer,
+  SSRTarget,
+} from 'vite';
 import { normalizePathForImport } from '../utils/buildPaths';
 import { findModuleImportDescriptors } from '../utils/htmlEntryUtils';
 import { mfWarn } from '../utils/logger';
@@ -88,6 +96,7 @@ import {
 import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
 import type { MfCommand } from '../utils/ssrCapabilities';
 import type { HookContext } from '../utils/viteTypes';
+import type { ParseCompletion } from './pluginModuleParseEnd';
 
 export { findSharedKey, matchesSharedSource };
 
@@ -597,13 +606,13 @@ const sharedImportObservers = new WeakMap<ResolvedConfig, Set<SharedImportObserv
 export function proxySharedModule(options: {
   shared?: NormalizedShared;
   federationOptions: NormalizedModuleFederationOptions;
-  getParsePromise?: () => Promise<unknown>;
+  getParsePromise?: () => Promise<ParseCompletion | undefined>;
   onConsumeOnlyRequire?: (source: string) => void;
 }): Plugin[] {
   const {
     shared = {},
     federationOptions,
-    getParsePromise = () => Promise.resolve(),
+    getParsePromise = () => Promise.resolve(undefined),
     onConsumeOnlyRequire,
   } = options;
   let _config: ResolvedConfig | undefined;
@@ -617,7 +626,7 @@ export function proxySharedModule(options: {
   let isProduction = false;
   let rootResolveConditions: string[] | undefined;
   let ssrResolveConditions: string[] | undefined;
-  let ssrTarget: 'node' | 'webworker' = 'node';
+  let ssrTarget: SSRTarget = 'node';
   const savePrebuild = new PromiseStore<string>();
   let devServer: ViteDevServer | undefined;
   // resolveId fires once per importing module. The loadShare virtual module,
@@ -770,7 +779,7 @@ export function proxySharedModule(options: {
         handler(id) {
           if (id === getResolvedLocalSharedImportMapId(federationOptions)) {
             return getParsePromise().then((completion) => {
-              const reason = (completion as { reason?: string } | undefined)?.reason;
+              const reason = completion?.reason;
               if (reason === 'timeout' || reason === 'idle-timeout') {
                 sharesInForcedMap = new Set(getUsedShares(federationOptions));
               }

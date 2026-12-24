@@ -1,7 +1,7 @@
 import {
   getNormalizeModuleFederationOptions,
   type NormalizedModuleFederationOptions,
-  type RemoteObjectConfig,
+  type NormalizedRemote,
 } from '../utils/normalizeModuleFederationOptions';
 import type { RemoteConsumer } from '../utils/remoteConsumerTarget';
 import { SERVER_ENV_GUARD } from '../utils/ssrCapabilities';
@@ -17,6 +17,7 @@ import {
   MODULE_CACHE_SHARE_SCOPE_KEY,
 } from './virtualRuntimeInitStatus';
 import type { MfCommand } from '../utils/ssrCapabilities';
+import type { ShareStrategy } from '@module-federation/runtime/types';
 
 const cacheRemoteMap = new WeakMap<NormalizedModuleFederationOptions, Map<string, VirtualModule>>();
 const remoteModuleMetadata = new WeakMap<
@@ -182,7 +183,7 @@ export function isDynamicOnlyRemote(remote: string, options: NormalizedModuleFed
   );
 }
 
-function getRemoteAliasFromId(id: string, remotes: Record<string, RemoteObjectConfig>) {
+function getRemoteAliasFromId(id: string, remotes: Record<string, NormalizedRemote>) {
   return Object.keys(remotes)
     .filter((name) => id === name || id.startsWith(name + '/'))
     .sort((a, b) => b.length - a.length)[0];
@@ -190,7 +191,7 @@ function getRemoteAliasFromId(id: string, remotes: Record<string, RemoteObjectCo
 
 export function getRemoteRegistration(
   id: string,
-  remotes: Record<string, RemoteObjectConfig>,
+  remotes: Record<string, NormalizedRemote>,
   options?: NormalizedModuleFederationOptions
 ) {
   const alias = getRemoteAliasFromId(id, remotes);
@@ -208,7 +209,7 @@ export function getRemoteRegistration(
 
 export function getRuntimeRemoteId(
   id: string,
-  remotes: Record<string, RemoteObjectConfig>,
+  remotes: Record<string, NormalizedRemote>,
   options?: NormalizedModuleFederationOptions
 ) {
   const alias = getRemoteAliasFromId(id, remotes);
@@ -224,14 +225,10 @@ export function getRuntimeRemoteId(
  * - `loaded-first-client`: browser split — defer until an export is read
  * - `loaded-first-unified`: single graph — a Node guard picks SSR vs browser behavior
  */
-export type RemoteInitMode =
-  | 'eager'
-  | 'loaded-first-ssr'
-  | 'loaded-first-client'
-  | 'loaded-first-unified';
+type RemoteInitMode = 'eager' | 'loaded-first-ssr' | 'loaded-first-client' | 'loaded-first-unified';
 
 export function resolveRemoteInitMode(
-  shareStrategy: string,
+  shareStrategy: ShareStrategy,
   consumer: RemoteConsumer
 ): RemoteInitMode {
   if (shareStrategy !== 'loaded-first') return 'eager';

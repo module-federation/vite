@@ -68,6 +68,7 @@ import {
 } from '../virtualModules/virtualRuntimeInitStatus';
 import type { HookContext } from '../utils/viteTypes';
 import type { MfCommand } from '../utils/ssrCapabilities';
+import type { ShareStrategy } from '@module-federation/runtime/types';
 
 interface AddEntryOptions {
   entryName: string;
@@ -444,7 +445,7 @@ const addEntry = ({
   // the last one resolved: ask the hook's own environment whether it builds for a server.
   const isSsrBuild = (ctx: HookContext) => isServerBuildContext(ctx, viteConfig);
 
-  function isLoadedFirstClientBuildFor(shareStrategy: string | undefined, isSsr: boolean) {
+  function isLoadedFirstClientBuildFor(shareStrategy: ShareStrategy | undefined, isSsr: boolean) {
     return !isSsr && shareStrategy === 'loaded-first';
   }
 

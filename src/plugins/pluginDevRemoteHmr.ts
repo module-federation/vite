@@ -33,11 +33,9 @@ if (import.meta.hot) {
   });
 }`;
 
-export type HmrStrategy = 'full-reload' | 'native';
+type HmrStrategy = 'full-reload' | 'native';
 
-export interface VitePluginLike {
-  name: string;
-}
+type VitePluginLike = Pick<Plugin, 'name'>;
 
 export interface AdapterContext {
   server: ViteDevServer;

@@ -15,7 +15,7 @@ export const stripKnownJsExtension = (file: string) => {
     : file;
 };
 
-export type AssetType = (typeof ASSET_TYPES)[number];
+type AssetType = (typeof ASSET_TYPES)[number];
 export type AssetMap = Record<AssetType, Record<(typeof LOAD_TIMINGS)[number], string[]>>;
 
 export type PreloadMap = Record<string, AssetMap>;

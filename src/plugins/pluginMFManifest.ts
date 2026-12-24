@@ -8,7 +8,7 @@ import {
   isRemoteContainer,
   resolveDisableAssetsAnalyze,
   type NormalizedModuleFederationOptions,
-  type RemoteObjectConfig,
+  type NormalizedRemote,
 } from '../utils/normalizeModuleFederationOptions';
 import { getTreeShakingExportUsage } from '../utils/treeShaking';
 import {
@@ -31,6 +31,7 @@ import {
   LOAD_TIMINGS,
   type PreloadMap,
   processModuleAssets,
+  type AssetMap,
 } from '../utils/cssModuleHelpers';
 import { resolvePublicPath } from '../utils/pathNormalization';
 import { normalizePathForImport, resolveHashPlaceholderFileName } from '../utils/buildPaths';
@@ -102,7 +103,7 @@ export function resolveTypesMeta(
   };
 }
 
-function createRemoteEntryAssetMap(fileName: string) {
+function createRemoteEntryAssetMap(fileName: string): AssetMap {
   return {
     js: { async: [], sync: [fileName] },
     css: { async: [], sync: [] },
@@ -229,7 +230,7 @@ function getTreeShakingBuildInfo(options: ReturnType<typeof getNormalizeModuleFe
   };
 }
 
-function getRemoteContainerName(remoteKey: string, remote: RemoteObjectConfig) {
+function getRemoteContainerName(remoteKey: string, remote: NormalizedRemote) {
   // Object-form remotes default entryGlobalName to the alias during
   // normalization, while string-form remotes use it for `Name@entry`.
   const entryGlobalName = remote.entryGlobalName;

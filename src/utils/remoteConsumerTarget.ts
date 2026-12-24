@@ -2,7 +2,7 @@ import type { SsrEnvironmentConfig } from './ssrCapabilities';
 import type { HookContext } from './viteTypes';
 
 /** Where a remote virtual wrapper is consumed (Vite environment or legacy unified). */
-export type RemoteConsumerTarget = 'client' | 'server';
+type RemoteConsumerTarget = 'client' | 'server';
 
 /**
  * `unified` keeps a single wrapper with runtime `typeof window` checks (Vite 5,

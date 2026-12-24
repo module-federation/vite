@@ -15,14 +15,18 @@ import {
 import { getCommonSharedSubpaths } from './pathNormalization';
 import { findSharedKey } from './sharedKeyMatcher';
 import { normalizePathForImport } from './buildPaths';
+import type { RuntimePluginEntry } from './runtimePluginSpecifier';
 
-type CssInjection = 'head' | 'manual';
+export type CssInjection = 'head' | 'manual';
 interface ExposesItem {
   import: string;
   cssInjection?: CssInjection;
 }
 export interface NormalizedShared {
   [key: string]: ShareItem;
+}
+export interface NormalizedRemote extends RemoteObjectConfig {
+  type: string;
 }
 export interface RemoteObjectConfig {
   type?: string;
@@ -75,9 +79,9 @@ function normalizeExposes(
 export function normalizeRemotes(
   remotes: ModuleFederationOptions['remotes'],
   defaultShareScope = 'default'
-): Record<string, RemoteObjectConfig> {
+): Record<string, NormalizedRemote> {
   if (!remotes) return {};
-  const result: Record<string, RemoteObjectConfig> = {};
+  const result: Record<string, NormalizedRemote> = {};
   if (typeof remotes === 'object') {
     Object.keys(remotes).forEach((key) => {
       result[key] = normalizeRemoteItem(key, remotes[key], defaultShareScope);
@@ -97,7 +101,7 @@ function normalizeRemoteItem(
   key: string,
   remote: string | RemoteObjectConfig,
   defaultShareScope: string
-): RemoteObjectConfig {
+): NormalizedRemote {
   warnOnReservedInternalNamePrefix(key, 'remoteAlias');
   if (typeof remote === 'string') {
     // Scoped packages start with '@', so the name/entry separator is the
@@ -166,7 +170,7 @@ interface PluginSharedConfig {
   treeShaking?: TreeShakingConfig;
 }
 
-export type SharedOption = PluginSharedConfig &
+type SharedOption = PluginSharedConfig &
   Pick<
     moduleFederationPlugin.SharedConfig,
     'eager' | 'import' | 'request' | 'requiredVersion' | 'shareKey' | 'singleton' | 'strictVersion'
@@ -692,7 +696,7 @@ export type ModuleFederationOptions = {
   treeShakingSharedPlugins?: string[];
   treeShakingSharedExcludePlugins?: string[];
   shared?: string[] | Record<string, string | SharedOption> | undefined;
-  runtimePlugins?: Array<string | [string, Record<string, unknown>]>;
+  runtimePlugins?: RuntimePluginEntry[];
   getPublicPath?: string;
   implementation?: string;
   manifest?: PluginManifestOptions | boolean;
@@ -853,7 +857,7 @@ export type SsrEntryLoaderConfig = {
   fetchMaxBytes?: number;
 };
 
-export interface NormalizedExperimentsOptions {
+interface NormalizedExperimentsOptions {
   externalRuntime: boolean;
   provideExternalRuntime: boolean;
   ssrMode: 'ISLAND' | undefined;
@@ -871,11 +875,11 @@ export interface NormalizedModuleFederationOptions extends Omit<
   ssrEnvironment?: string;
   internalName: string;
   library: unknown;
-  remotes: Record<string, RemoteObjectConfig>;
+  remotes: Record<string, NormalizedRemote>;
   runtime: unknown;
   shareScope: string | string[];
   shared: NormalizedShared;
-  runtimePlugins: Array<string | [string, Record<string, unknown>]>;
+  runtimePlugins: RuntimePluginEntry[];
   implementation: string;
   manifest?: PluginManifestOptions | boolean;
   shareStrategy: ShareStrategy;
@@ -997,7 +1001,7 @@ export function isExplicitSharedKey(key: string, options?: NormalizedModuleFeder
 export function getNormalizeShareItem(
   key: string,
   options: NormalizedModuleFederationOptions = getNormalizeModuleFederationOptions()
-) {
+): ShareItem | undefined {
   // Registration must reuse the same prefix match as import interception.
   const matchedKey = findSharedKey(key, options.shared);
   const shareItem =

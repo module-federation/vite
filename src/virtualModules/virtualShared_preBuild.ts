@@ -45,6 +45,7 @@ import {
   resolveModulePath,
   sharedCacheHelperCode,
   type PackageJson,
+  type CacheDescriptorShare,
 } from '../utils/packageUtils';
 import { normalizeNodeModulePath } from '../utils/pathNormalization';
 import { getTreeShakingExportUsage, type TreeShakingExportUsage } from '../utils/treeShaking';
@@ -91,7 +92,7 @@ function getDefaultOrNamespaceExpression(namespace: string): string {
   return `Reflect.get(${namespace}, "default") ?? ${namespace}`;
 }
 
-function getSharedCacheDescriptorLiteral(pkg: string, shareItem: ShareItem): string {
+function getSharedCacheDescriptorLiteral(pkg: string, shareItem: CacheDescriptorShare): string {
   return JSON.stringify(getSharedCacheDescriptor(pkg, shareItem));
 }
 
@@ -1695,14 +1696,12 @@ export function writePreBuildLibPath(
   const importSource = getConcreteSharedImportSource(pkg, shareItem) || pkg;
   writeTreeShakingSharedProvider(pkg, shareItem, options, exportConditions);
   if (pkg === 'react/compiler-runtime') {
-    const reactShareItem =
-      shareItem ??
-      ({
-        name: 'react',
-        from: '',
-        scope: 'default',
-        shareConfig: { singleton: true },
-      } as ShareItem);
+    const reactShareItem = shareItem ?? {
+      name: 'react',
+      from: '',
+      scope: 'default',
+      shareConfig: { singleton: true },
+    };
     const reactCacheDescriptor = getSharedCacheDescriptorLiteral('react', reactShareItem);
     preBuildCacheMap[pkg].writeSync(
       `

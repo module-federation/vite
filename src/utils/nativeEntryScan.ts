@@ -17,7 +17,7 @@ import { resolveImportPath } from './packageUtils';
 import { escapeRegExp } from './regexEscape';
 import { findSharedKey, type SharedKeyLookup } from './sharedKeyMatcher';
 
-export interface EntryImport {
+interface EntryImport {
   source: string;
   isPreloaded: boolean;
 }

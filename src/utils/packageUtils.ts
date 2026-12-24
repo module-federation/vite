@@ -457,6 +457,10 @@ export function getPackageNameFromNodeModulePath(source: string): string | undef
   return parts[0];
 }
 
+export type CacheDescriptorShare = Partial<Pick<ShareItem, 'version' | 'scope'>> & {
+  shareConfig: Partial<ShareItem['shareConfig']>;
+};
+
 type SharedCacheDescriptor = {
   canonical: string;
   aliases?: string[];
@@ -478,7 +482,10 @@ function createSharedCacheDescriptor(
   return descriptor;
 }
 
-export function getSharedCacheDescriptor(pkg: string, shareItem: ShareItem): SharedCacheDescriptor {
+export function getSharedCacheDescriptor(
+  pkg: string,
+  shareItem: CacheDescriptorShare
+): SharedCacheDescriptor {
   const runtimeKey =
     shareItem.shareConfig.request !== undefined || shareItem.shareConfig.shareKey !== undefined
       ? getSharedRuntimeKey(pkg, shareItem)
