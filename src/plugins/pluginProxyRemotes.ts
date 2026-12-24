@@ -1,4 +1,4 @@
-import type { Plugin } from 'vite';
+import type { Plugin, UserConfig } from 'vite';
 import { version as viteVersion } from 'vite';
 import {
   hasRemotes,
@@ -17,12 +17,15 @@ import {
 } from '../utils/reactIsland';
 import { addUsedRemote, getRemoteVirtualModule, refreshHostAutoInit } from '../virtualModules';
 import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
+import type { HookContext } from '../utils/viteTypes';
+import type { MfCommand } from '../utils/ssrCapabilities';
+import type { EntryAlias } from '../utils/entryScan';
 
 function isNodeModulesImporter(importer?: string) {
   return importer?.includes('/node_modules/') || importer?.includes('\\node_modules\\');
 }
 
-function appendAlias(config: Record<string, any>, alias: { find: RegExp; replacement: string }) {
+function appendAlias(config: UserConfig, alias: EntryAlias) {
   config.resolve ??= {};
   const existingAlias = config.resolve.alias;
   if (!existingAlias) {
@@ -40,7 +43,7 @@ function appendAlias(config: Record<string, any>, alias: { find: RegExp; replace
 }
 
 export default function (options: NormalizedModuleFederationOptions): Plugin {
-  let command: string;
+  let command: MfCommand;
   let root = process.cwd();
   let enableSsrInit = false;
   let hasMultiEnvironment = false;
@@ -50,7 +53,7 @@ export default function (options: NormalizedModuleFederationOptions): Plugin {
   );
 
   function resolveRemoteId(
-    pluginContext: unknown,
+    pluginContext: HookContext,
     source: string,
     importer: string | undefined,
     remoteName: string
@@ -81,19 +84,17 @@ export default function (options: NormalizedModuleFederationOptions): Plugin {
       command = _command;
       root = config.root || process.cwd();
       Object.keys(remotes).forEach((remoteAlias) => {
-        appendAlias(config as Record<string, any>, {
+        appendAlias(config, {
           find: new RegExp(`^(${escapeRegExp(remoteAlias)}(\/.*|$))`),
           replacement: '$1',
         });
       });
     },
     configResolved(config) {
-      hasMultiEnvironment = Boolean(
-        (config as { environments?: Record<string, unknown> }).environments?.ssr
-      );
+      hasMultiEnvironment = Boolean(config.environments?.ssr);
       enableSsrInit = getSsrCapabilities(
         parseInt(viteVersion, 10),
-        command as 'serve' | 'build',
+        command,
         hasRemotes(options),
         isSsrConfig(config)
       ).enableSsrInitBootstrap;

@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as path from 'node:path';
 import { version as viteVersion } from 'vite';
-import type { EnvironmentOptions, Plugin, ResolvedConfig } from 'vite';
+import type { EnvironmentOptions, Plugin } from 'vite';
 import {
   isRemoteContainer,
   hasRemotes,
@@ -33,12 +33,13 @@ import {
   getSsrHostInitId,
   getSsrRemoteEntryFileName,
 } from '../virtualModules/virtualRemoteEntrySSR';
-
-// `rolldownOptions` is Vite 8's name for `rollupOptions`; both may be present.
-type BuildInputOptions = NonNullable<EnvironmentOptions['build']> & {
-  rolldownOptions?: { input?: unknown };
-  rollupOptions?: { input?: unknown };
-};
+import type {
+  CodeBundle,
+  DevServer,
+  HookContext,
+  OutputFile,
+  ViteConfig,
+} from '../utils/viteTypes';
 
 const MAX_RUNNER_BODY_BYTES = 1024 * 1024;
 const MAX_RUNNER_START_OFFSET = 1024 * 1024;
@@ -285,7 +286,7 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
   // resolve it from its own module cache at runtime).
   const resolvedAbsToPackage = new Map<string, string>();
   let isServe = false;
-  let viteConfig: ResolvedConfig | undefined;
+  let viteConfig: ViteConfig | undefined;
   let isNuxtProject = false;
   let reactIslandExposes: ReadonlySet<string> = new Set();
   let ssrEnvironmentOptions: EnvironmentOptions | undefined;
@@ -295,7 +296,7 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
   let warnedNoBuilder = false;
   let projectRoot = process.cwd();
 
-  const isSsrRemoteEntryBuild = (environment?: { name?: string; config?: ResolvedConfig }) => {
+  const isSsrRemoteEntryBuild = (environment: HookContext['environment']) => {
     const environmentName = environment?.name;
     // Never fall back to the legacy `build.ssr` build: it is the app's private server bundle.
     if (dedicatedEnvironment) return environmentName === dedicatedEnvironment;
@@ -321,9 +322,7 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
     return cachedSsrRemoteEntrySource;
   };
 
-  const findNuxtExposesChunk = (
-    bundle: Record<string, { type: string; fileName: string; code?: string }>
-  ) => {
+  const findNuxtExposesChunk = (bundle: CodeBundle) => {
     const exposeKeys = Object.keys(options.exposes);
     if (exposeKeys.length === 0) return;
 
@@ -344,9 +343,7 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
   // under its client base.
   const isNuxtLike = () => isNuxtProject || isNuxtClientBase(getBasePath(viteConfig?.base));
 
-  const findEmittedExposesChunk = (
-    bundle: Record<string, { type: string; fileName: string; facadeModuleId?: string | null }>
-  ) =>
+  const findEmittedExposesChunk = (bundle: CodeBundle) =>
     Object.values(bundle).find(
       (file) => file.type === 'chunk' && file.facadeModuleId === virtualExposesSSRId
     )?.fileName;
@@ -365,15 +362,14 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
       configResolved(config) {
         isServe = config.command === 'serve';
         noExternal =
-          config.environments?.[ssrEnvironmentName]?.resolve?.noExternal ??
-          (config.ssr as { noExternal?: typeof noExternal } | undefined)?.noExternal;
+          config.environments?.[ssrEnvironmentName]?.resolve?.noExternal ?? config.ssr?.noExternal;
         // Build a map of alias target abs-path → bare package name for each
         // SSR-only external. This lets resolveId intercept the post-alias path.
         for (const pkg of ssrOnlyExternals) {
           if (isNoExternal(pkg)) continue;
-          const aliasEntry = (
-            config.resolve?.alias as { find: unknown; replacement: string }[] | undefined
-          )?.find((a) => a.find === pkg || (a.find instanceof RegExp && a.find.test(pkg)));
+          const aliasEntry = config.resolve?.alias?.find(
+            (a) => a.find === pkg || (a.find instanceof RegExp && a.find.test(pkg))
+          );
           if (aliasEntry?.replacement) {
             resolvedAbsToPackage.set(aliasEntry.replacement, pkg);
           }
@@ -436,7 +432,7 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
         // for each environment, and user and framework settings must win.
         projectRoot = path.resolve(config.root ?? process.cwd());
         const userEnvironment = config.environments?.[dedicatedEnvironment];
-        const build = userEnvironment?.build as BuildInputOptions | undefined;
+        const build = userEnvironment?.build;
         hasDedicatedOutDir = build?.outDir !== undefined;
         hasDedicatedInput =
           build?.rollupOptions?.input !== undefined || build?.rolldownOptions?.input !== undefined;
@@ -559,7 +555,7 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
         },
       },
 
-      configureServer(server) {
+      configureServer(server: DevServer) {
         const base = '/__mf_ssr__';
         const basePath = getBasePath(viteConfig?.base);
         const ssrEntryFileName = getSsrRemoteEntryFileName(options);
@@ -584,20 +580,8 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
         // Vite versions fall back to the build-mode SSR entry path.
         // `fetchModule` lives on `DevEnvironment`, not on `ViteDevServer` directly.
         // Check via `environments.client` — present on Vite 8+.
-        type EnvWithRunnerInvoke = {
-          fetchModule?: unknown;
-          hot?: {
-            handleInvoke?: (
-              payload: unknown
-            ) => Promise<{ result: unknown } | { error: { message: string } }>;
-          };
-        };
-        const ssrEnv = (
-          server.environments as Record<string, EnvWithRunnerInvoke | undefined> | undefined
-        )?.ssr;
-        const clientEnv = (
-          server.environments as Record<string, EnvWithRunnerInvoke | undefined> | undefined
-        )?.client;
+        const ssrEnv = server.environments?.ssr;
+        const clientEnv = server.environments?.client;
         const runnerEnv =
           typeof ssrEnv?.hot?.handleInvoke === 'function'
             ? ssrEnv
@@ -624,13 +608,13 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
                 res.end(JSON.stringify({ error: { message: 'Invalid JSON' } }));
                 return;
               }
-              if (!isRunnerInvokePayload(body, server.config as RunnerValidationConfig)) {
+              if (!isRunnerInvokePayload(body, server.config)) {
                 res.statusCode = 400;
                 res.end(JSON.stringify({ error: { message: 'Invalid runner invoke' } }));
                 return;
               }
 
-              let result = await runnerEnv.hot!.handleInvoke!(body);
+              let result = await runnerEnv.hot.handleInvoke(body);
               if ('error' in result && body.data.name === 'fetchModule') {
                 const id = body.data.data[0];
                 const bareId = typeof id === 'string' ? decodeViteId(id).replace(/^\0/, '') : '';
@@ -647,9 +631,7 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
                     const path = await import('path');
                     const { pathToFileURL } = await import('url');
                     const req = createRequire(
-                      pathToFileURL(
-                        path.join((server.config as { root: string }).root, 'package.json')
-                      )
+                      pathToFileURL(path.join(server.config.root, 'package.json'))
                     );
                     const resolved = req.resolve(bareId);
                     result = {
@@ -730,11 +712,7 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
         // whether we're running under Rolldown (Vite 8+) so we can choose the
         // right output format and file extension.
         const isRolldown = getIsRolldown(this);
-        const environment = (
-          this as {
-            environment?: { name?: string; config?: ResolvedConfig };
-          }
-        ).environment;
+        const environment = this.environment;
 
         // Environment API (client + ssr): emit only in the ssr environment so exposes
         // are bundled with the Node SSR graph (nested loadRemote stays on the server).
@@ -781,11 +759,7 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
         order: 'post',
         handler(_options, bundle) {
           const isRolldown = getIsRolldown(this);
-          const environment = (
-            this as {
-              environment?: { name?: string; config?: ResolvedConfig };
-            }
-          ).environment;
+          const environment = this.environment;
           const exposesChunk = findNuxtExposesChunk(bundle) ?? findEmittedExposesChunk(bundle);
           if (!isRolldown && !dedicatedEnvironment && isSsrRemoteEntryBuild(environment)) {
             let source = getSsrRemoteEntrySource();
@@ -862,17 +836,6 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
     }
   }
 }
-
-type OutputFile = {
-  type: 'asset' | 'chunk';
-  fileName: string;
-  code?: string;
-  source?: string | Uint8Array;
-  imports?: string[];
-  dynamicImports?: string[];
-  implicitlyLoadedBefore?: string[];
-  referencedFiles?: string[];
-};
 
 const RELATIVE_IMPORT_RE =
   /(?:\bfrom|\bimport\s*(?:\(\s*)?|\bexport\s*\*\s*from)\s*["'`](\.\.?\/[^"'`]+)["'`]/g;

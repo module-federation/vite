@@ -38,7 +38,11 @@ import { decodeViteId, EXTERNAL_URL_RE, isAbsoluteUrl, isHttpUrl } from './build
 import { createCodePositionMap } from './codePositionMap';
 import { CodeRewriter } from './codeRewriter';
 import { mfWarn } from './logger';
-import type { SsrEntryLoaderConfig } from './normalizeModuleFederationOptions';
+import type {
+  SsrEntryLoaderConfig,
+  SsrEntryLoaderStrategy,
+} from './normalizeModuleFederationOptions';
+import type { RunnerInvokeResult } from './viteTypes';
 
 // No static Node.js imports — this module is safe to import in the browser.
 // Node APIs are loaded on demand via dynamic import() which is tree-shaken
@@ -148,7 +152,7 @@ async function getModuleRunnerModule(): Promise<{
           type: string;
           event: string;
           data: { name: string; data: unknown[] };
-        }) => Promise<{ result: unknown } | { error: { message: string } }>;
+        }) => Promise<RunnerInvokeResult>;
       };
     },
     evaluator?: unknown
@@ -389,9 +393,20 @@ interface RemoteInfo {
   entryGlobalName?: string;
 }
 
+interface ManifestEntry {
+  name: string;
+  path: string;
+  type: string;
+}
+
+interface RemoteContainer {
+  init: unknown;
+  get: unknown;
+}
+
 interface ManifestMetaData {
-  ssrRemoteEntry?: { name: string; path: string; type: string };
-  remoteEntry?: { name: string; path: string; type: string };
+  ssrRemoteEntry?: ManifestEntry;
+  remoteEntry?: ManifestEntry;
   buildInfo?: { buildVersion?: string };
   publicPath?: string;
   ssrPublicPath?: string;
@@ -407,9 +422,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
 
-function parseManifestEntry(
-  value: unknown
-): { name: string; path: string; type: string } | undefined {
+function parseManifestEntry(value: unknown): ManifestEntry | undefined {
   if (!isPlainObject(value) || typeof value.name !== 'string' || value.name.length === 0) {
     return undefined;
   }
@@ -423,12 +436,10 @@ function parseManifestEntry(
 /** Network JSON is untyped until parsed. Keep the original object for version hashing. */
 function parseManifest(data: unknown): Manifest | null {
   if (!isPlainObject(data)) return null;
-  return data as Manifest;
+  return data;
 }
 
-function parseRunnerInvokeResult(
-  data: unknown
-): { result: unknown } | { error: { message: string } } {
+function parseRunnerInvokeResult(data: unknown): RunnerInvokeResult {
   if (!isPlainObject(data)) {
     return { error: { message: 'Invalid runner response' } };
   }
@@ -780,11 +791,11 @@ function setSsrEntryCache(
   versionHint?: string
 ): SsrEntryCacheRecord {
   const cacheKey = makeUrlCacheKey(remoteEntryUrl, fetchTimeoutMs, fetchMaxBytes);
-  const record: SsrEntryCacheRecord = {
+  const record = {
     promise: resolveSSREntryImpl(remoteEntryUrl, fetchTimeoutMs, fetchMaxBytes, versionHint),
     resolvedAt: Date.now(),
     versionHint,
-  };
+  } satisfies SsrEntryCacheRecord;
   ssrEntryCache.set(cacheKey, record);
   void record.promise.then(
     (entry) => {
@@ -923,9 +934,7 @@ function invalidateAllRemoteCaches(): void {
  * without invoking this loader again.
  */
 function invalidateRuntimeRemoteEntry(remoteEntryUrl?: string): void {
-  const global = globalThis as typeof globalThis & {
-    __GLOBAL_LOADING_REMOTE_ENTRY__?: Record<string, unknown>;
-  };
+  const global = globalThis;
   const globalLoading = global.__GLOBAL_LOADING_REMOTE_ENTRY__;
   if (!globalLoading) return;
 
@@ -1127,7 +1136,7 @@ function scheduleTempFileCleanup(records: TempFileRecord[]): void {
       void cleanupTempFileRecord(record);
     }, TEMP_FILE_CLEANUP_DELAY_MS);
     if (typeof timer === 'object' && timer && 'unref' in timer) {
-      (timer as { unref?: () => void }).unref?.();
+      timer.unref?.();
     }
   }
 }
@@ -1510,12 +1519,12 @@ async function fetchEsmToTempFile(url: string, graph: TempFileGraph): Promise<st
     return tmpFile;
   })();
 
-  const record: TempFileRecord = {
+  const record = {
     cacheKey,
     filePathPromise: tmpFilePromise,
     promise,
     owners: owner ? new Set([owner]) : new Set(),
-  };
+  } satisfies TempFileRecord;
   tempFileRecords.set(cacheKey, record);
   tempFileCache.set(cacheKey, promise);
   pending.add(promise);
@@ -1557,16 +1566,12 @@ async function fetchEsmGraphToTempFile(
   return rootFile;
 }
 
-async function importTempModule(
-  filePath: string,
-  versionKey: string
-): Promise<{ init: unknown; get: unknown }> {
+async function importTempModule(filePath: string, versionKey: string): Promise<RemoteContainer> {
   // The version query busts Node's ESM module cache (and any stale resolution
   // state) when a remote redeploys: same temp path + new version → fresh module.
-  return (await import(/* @vite-ignore */ await getTempFileImportUrl(filePath, versionKey))) as {
-    init: unknown;
-    get: unknown;
-  };
+  return (await import(
+    /* @vite-ignore */ await getTempFileImportUrl(filePath, versionKey)
+  )) as RemoteContainer;
 }
 
 let warnedVmUnavailable = false;
@@ -1599,7 +1604,7 @@ async function tryVmStrategy(
   ssrEntry: SsrEntryCandidate,
   options: ResolvedLoaderOptions,
   rootEntryUrl: string
-): Promise<{ init: unknown; get: unknown } | null> {
+): Promise<RemoteContainer | null> {
   const { loadViaVmStrategy, isVmStrategyAvailable } = await getVmStrategyModule();
 
   if (!(await isVmStrategyAvailable())) {
@@ -1622,10 +1627,10 @@ async function tryVmStrategy(
     cacheContext: options.cacheContext,
     federationInstance: options.federationInstance,
     rootEntryUrl,
-  })) as { init: unknown; get: unknown } | null;
+  })) as RemoteContainer | null;
 }
 
-function hasCommonJsContainerMethods(value: unknown): value is { init: unknown; get: unknown } {
+function hasCommonJsContainerMethods(value: unknown): value is RemoteContainer {
   if (value === null || (typeof value !== 'object' && typeof value !== 'function')) return false;
 
   // `in` leaves accessors unread: the runtime reads them itself, so get can
@@ -1636,8 +1641,8 @@ function hasCommonJsContainerMethods(value: unknown): value is { init: unknown; 
 function unwrapCommonJsContainer(
   exported: unknown,
   entryGlobalName: string | undefined
-): { init: unknown; get: unknown } {
-  const container = exported as { init: unknown; get: unknown };
+): RemoteContainer {
+  const container = exported as RemoteContainer;
   if (!entryGlobalName || !container || !Object.hasOwn(container, entryGlobalName))
     return container;
   if (hasCommonJsContainerMethods(container)) return container;
@@ -1650,7 +1655,7 @@ async function loadSSRRemoteEntry(
   ssrEntry: SsrEntryCandidate,
   options: ResolvedLoaderOptions,
   rootEntryUrl: string
-): Promise<{ init: unknown; get: unknown } | null> {
+): Promise<RemoteContainer | null> {
   const { url, type, versionKey, entryGlobalName } = ssrEntry;
   const { resolvedShared } = options;
   const isCommonJs = type === 'commonjs-module' || type === 'commonjs';
@@ -1696,7 +1701,7 @@ async function loadSSRRemoteEntry(
             urlObj.pathname
           );
           if (mod && typeof mod === 'object' && 'init' in mod) {
-            return mod as { init: unknown; get: unknown };
+            return mod as RemoteContainer;
           }
           if (process.env.NODE_ENV !== 'production') return null;
         } catch (error) {
@@ -1765,7 +1770,7 @@ async function loadSSRRemoteEntry(
   }
 
   try {
-    return (await import(/* @vite-ignore */ url)) as { init: unknown; get: unknown };
+    return (await import(/* @vite-ignore */ url)) as RemoteContainer;
   } catch {
     return null;
   }
@@ -1798,7 +1803,7 @@ interface SsrEntryLoaderOptions extends SsrEntryLoaderConfig {
 
 interface ResolvedLoaderOptions {
   resolvedShared: Record<string, string>;
-  strategy: 'temp-file' | 'vm';
+  strategy: SsrEntryLoaderStrategy;
   shareScopeName: string;
   maxAgeMs?: number;
   fetchTimeoutMs: number;
@@ -1857,7 +1862,7 @@ async function rebaseResolvedShared(
 
 // Default export so the module can be referenced as a runtimePlugin path string.
 export default function ssrEntryLoaderPlugin(options: SsrEntryLoaderOptions = {}) {
-  const resolved: ResolvedLoaderOptions = {
+  const resolved = {
     resolvedShared: options.resolvedShared ?? {},
     strategy: options.strategy ?? 'temp-file',
     shareScopeName: options.shareScopeName ?? 'default',
@@ -1865,7 +1870,7 @@ export default function ssrEntryLoaderPlugin(options: SsrEntryLoaderOptions = {}
     fetchTimeoutMs: options.fetchTimeoutMs ?? DEFAULT_SSR_FETCH_TIMEOUT_MS,
     fetchMaxBytes: options.fetchMaxBytes ?? DEFAULT_SSR_FETCH_MAX_BYTES,
     cacheContext: {},
-  };
+  } satisfies ResolvedLoaderOptions;
   let rebased: Promise<void> | undefined;
   return {
     name: 'mf-vite:ssr-entry-loader',

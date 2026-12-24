@@ -44,6 +44,8 @@ import {
   packageNameEncode,
   resolveModulePath,
   sharedCacheHelperCode,
+  type PackageJson,
+  type CacheDescriptorShare,
 } from '../utils/packageUtils';
 import { normalizeNodeModulePath } from '../utils/pathNormalization';
 import { getTreeShakingExportUsage, type TreeShakingExportUsage } from '../utils/treeShaking';
@@ -64,6 +66,7 @@ import {
 } from '../utils/reactShares';
 import { getSharedCacheHelpersImportCode } from './loadShareSharedChunk';
 import { LOAD_SHARE_TAG, PREBUILD_TAG } from './shareTags';
+import type { MfCommand } from '../utils/ssrCapabilities';
 
 function escapeGeneratedStringLiteral(value: string): string {
   return JSON.stringify(value).replace(/[<>\u2028\u2029]/g, (char) => {
@@ -89,7 +92,7 @@ function getDefaultOrNamespaceExpression(namespace: string): string {
   return `Reflect.get(${namespace}, "default") ?? ${namespace}`;
 }
 
-function getSharedCacheDescriptorLiteral(pkg: string, shareItem: ShareItem): string {
+function getSharedCacheDescriptorLiteral(pkg: string, shareItem: CacheDescriptorShare): string {
   return JSON.stringify(getSharedCacheDescriptor(pkg, shareItem));
 }
 
@@ -1169,7 +1172,7 @@ function getWorkspacePackageJson(pkg: string) {
 
 // The peer-singleton walk below revisits the same packages on every call, and
 // failed resolves (exports-hidden or uninstalled packages) are the costly part.
-const sharedDependencyGraphPackageJsonCache = new Map<string, any>();
+const sharedDependencyGraphPackageJsonCache = new Map<string, PackageJson | undefined>();
 
 function getSharedDependencyGraphPackageJson(pkg: string) {
   const cacheKey = `${getPackageDetectionCwd()}\0${pkg}`;
@@ -1181,7 +1184,7 @@ function getSharedDependencyGraphPackageJson(pkg: string) {
   return packageJson;
 }
 
-function resolveSharedDependencyGraphPackageJson(pkg: string) {
+function resolveSharedDependencyGraphPackageJson(pkg: string): PackageJson | undefined {
   const installedPackageJson = getInstalledPackageJson(pkg, {
     packageName: getPackageName(pkg),
   })?.packageJson;
@@ -1279,7 +1282,7 @@ function computeSharedSingletonConsumedByPeer(
       }
     });
 
-  type GraphNode = { name: string; packageJson?: Record<string, unknown>; dir: string };
+  type GraphNode = { name: string; packageJson?: PackageJson; dir: string };
   const sharedNode = (key: string): GraphNode => ({
     name: key,
     packageJson: getSharedDependencyGraphPackageJson(key),
@@ -1697,14 +1700,12 @@ export function writePreBuildLibPath(
   const importSource = getConcreteSharedImportSource(pkg, shareItem) || pkg;
   writeTreeShakingSharedProvider(pkg, shareItem, options, exportConditions);
   if (pkg === 'react/compiler-runtime') {
-    const reactShareItem =
-      shareItem ??
-      ({
-        name: 'react',
-        from: '',
-        scope: 'default',
-        shareConfig: { singleton: true },
-      } as ShareItem);
+    const reactShareItem = shareItem ?? {
+      name: 'react',
+      from: '',
+      scope: 'default',
+      shareConfig: { singleton: true },
+    };
     const reactCacheDescriptor = getSharedCacheDescriptorLiteral('react', reactShareItem);
     preBuildCacheMap[pkg].writeSync(
       `
@@ -1797,7 +1798,7 @@ export function writePreBuildLibPath(
 /** Re-render already materialized wrappers after import analysis discovers exports. */
 export function refreshTreeShakingModules(
   options: NormalizedModuleFederationOptions,
-  command = 'build',
+  command: MfCommand = 'build',
   exportConditions?: string[]
 ) {
   const { preBuildShareItemMap } = getSharedVirtualModuleState(options);
@@ -1879,7 +1880,7 @@ export function getCachedLoadSharePkg(id: string): string | undefined {
 export function materializeCachedLoadShareModule(options: {
   id: string;
   shared: NormalizedShared;
-  command: string;
+  command: MfCommand;
   findSharedKey: (source: string, shared: NormalizedShared) => string | undefined;
   addUsedShares: (pkg: string) => void;
   writeLocalSharedImportMap: () => void;
@@ -2318,7 +2319,7 @@ function createLocalPayloadEdges() {
 function recordCoalescability(
   pkg: string,
   hasNoLocalPayloadEdge: boolean,
-  command: string,
+  command: MfCommand,
   shareConfig: ShareItem['shareConfig'],
   coalescableLoadShares: Set<string>
 ): boolean {
@@ -2374,7 +2375,7 @@ if (__mfReactInternals && "A" in __mfReactInternals) {
 export function writeLoadShareModule(
   pkg: string,
   shareItem: ShareItem,
-  command: string,
+  command: MfCommand,
   options: NormalizedModuleFederationOptions,
   exportConditions?: string[],
   importFalseExportUsage?: TreeShakingExportUsage,

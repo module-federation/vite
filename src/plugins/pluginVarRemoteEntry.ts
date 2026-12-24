@@ -6,12 +6,13 @@ import {
   getNormalizeModuleFederationOptions,
   type NormalizedModuleFederationOptions,
 } from '../utils/normalizeModuleFederationOptions';
+import type { ViteConfig } from '../utils/viteTypes';
 
 const VarRemoteEntry = (providedOptions?: NormalizedModuleFederationOptions): Plugin[] => {
   const mfOptions = providedOptions ?? getNormalizeModuleFederationOptions();
   const { name, varFilename, filename } = mfOptions;
 
-  let viteConfig: any;
+  let viteConfig: ViteConfig;
 
   return [
     {

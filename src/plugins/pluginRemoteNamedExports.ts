@@ -45,47 +45,38 @@ const DYNAMIC_IMPORT_RE = /\bimport\s*\(/;
 
 // ── Normalized import descriptors ─────────────────────────────────
 
-interface StaticImportInfo {
-  kind: 'static';
+interface ImportRange {
   source: string;
   start: number;
   end: number;
-  named: Array<{ imported: string; local: string }>;
+}
+
+interface StaticImportInfo extends ImportRange {
+  kind: 'static';
+  named: Array<ParsedNamedSpecifier<'import'>>;
   defaultLocal?: string;
   namespaceLocal?: string;
 }
 
-interface ReexportInfo {
+interface ReexportInfo extends ImportRange {
   kind: 'reexport';
-  source: string;
-  start: number;
-  end: number;
-  specifiers: Array<{ local: string; exported: string }>;
+  specifiers: Array<ParsedNamedSpecifier<'export'>>;
 }
 
-interface ExportAllInfo {
+interface ExportAllInfo extends ImportRange {
   kind: 'export-all';
-  source: string;
-  start: number;
-  end: number;
 }
 
-interface DynamicImportInfo {
+interface DynamicImportInfo extends ImportRange {
   kind: 'dynamic';
-  source: string;
-  start: number;
-  end: number;
   originalText: string;
 }
 
 // A local `import()` whose target statically imports remotes. Under loaded-first nothing
 // else waits for those remotes, so the target would evaluate with their named bindings
 // still undefined unless it is loaded only after they are ready.
-interface LocalDynamicImportInfo {
+interface LocalDynamicImportInfo extends ImportRange {
   kind: 'local-dynamic';
-  source: string;
-  start: number;
-  end: number;
   originalText: string;
   remotes: string[];
 }
@@ -110,7 +101,9 @@ interface WalkVisitor {
 }
 
 function isAstNode(value: unknown): value is { type: string; [key: string]: unknown } {
-  return !!value && typeof value === 'object' && typeof (value as any).type === 'string';
+  return (
+    !!value && typeof value === 'object' && typeof (value as { type?: unknown }).type === 'string'
+  );
 }
 
 function walkAST(root: unknown, visitor: WalkVisitor): void {
@@ -122,11 +115,11 @@ function walkAST(root: unknown, visitor: WalkVisitor): void {
     seen.add(node);
 
     let skipped = false;
-    const context: WalkContext = {
+    const context = {
       skip() {
         skipped = true;
       },
-    };
+    } satisfies WalkContext;
 
     visitor.enter.call(context, node);
     if (skipped) return;

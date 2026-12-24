@@ -19,14 +19,16 @@ import {
   getRuntimeInitStatusImportId,
   getSsrRuntimeRemotes,
 } from '../virtualModules/virtualRuntimeInitStatus';
+import type { HookContext } from '../utils/viteTypes';
+import type { MfCommand } from '../utils/ssrCapabilities';
 
 /** Register the SSR host before application evaluation, without preloading remotes. */
 export default function pluginSsrRuntimeInit(options: NormalizedModuleFederationOptions): Plugin[] {
   if (!hasRemotes(options)) return [];
-  let command: 'serve' | 'build';
+  let command: MfCommand;
   let legacySsr = false;
   let supported = false;
-  const server = (ctx: unknown, ssr?: boolean) =>
+  const server = (ctx: HookContext, ssr?: boolean) =>
     supported && isServerContext(ctx, ssr === true || legacySsr);
 
   return [

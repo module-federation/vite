@@ -9,9 +9,11 @@ import type {
   ConfigEnv,
   EnvironmentOptions,
   Plugin,
-  ResolvedConfig,
+  PluginOption,
+  Rolldown,
+  Rollup,
   UserConfig,
-  ViteDevServer,
+  SSRTarget,
 } from 'vite';
 import { version as viteVersion } from 'vite';
 import addEntry, { getBuildInput } from './plugins/pluginAddEntry';
@@ -178,6 +180,23 @@ import {
   writeLoadShareModule,
   writePreBuildLibPath,
 } from './virtualModules/virtualShared_preBuild';
+import type {
+  ChunkingContext,
+  CodeBundle,
+  CodeChunk,
+  CodeSplittingGroup,
+  JsxOptions,
+  DevServer,
+  HookContext,
+  ModuleInfo,
+  Vite7OutputOptions,
+  Vite8OutputOptions,
+  ViteConfig,
+} from './utils/viteTypes';
+import type { MfCommand } from './utils/ssrCapabilities';
+import type { EntryAlias } from './utils/entryScan';
+import type { DefineConfig } from './utils/runtimeCapabilityOptimization';
+import type { RuntimePluginEntry } from './utils/runtimePluginSpecifier';
 
 const patchedManualChunks = new WeakSet<Function>();
 // Plugin-created codeSplitting groups, tracked by object identity so a user group
@@ -204,34 +223,13 @@ const PRELOAD_HELPER_CHUNK = 'vite-preload-helper';
 // isn't pulled into this chunk; the leading virtual-module NUL is optional.
 const PRELOAD_HELPER_TEST = /\0?vite\/preload-helper/;
 
-type CodeSplittingGroup = {
-  name: string | ((id: string, ctx?: ChunkingModuleGraph) => string | null);
-  debugName?: string;
-  test?: RegExp;
-  priority?: number;
-};
-
-type ChunkModuleInfo = {
-  isEntry?: boolean;
-  importers?: readonly string[];
-  dynamicImporters?: readonly string[];
-  implicitlyLoadedAfterOneOf?: readonly string[];
-};
-
-type ChunkingModuleGraph = {
-  getModuleInfo?: (id: string) => ChunkModuleInfo | null;
-};
-
 type FederationChunkReachability = {
   hasBootstrap: boolean;
   fallbackRoots: string[];
   hasNonFederationRoot: boolean;
 };
 
-function safeGetChunkModuleInfo(
-  graph: ChunkingModuleGraph | undefined,
-  id: string
-): ChunkModuleInfo | null {
+function safeGetChunkModuleInfo(graph: ChunkingContext | undefined, id: string): ModuleInfo | null {
   if (typeof graph?.getModuleInfo !== 'function') return null;
   try {
     return graph.getModuleInfo(id);
@@ -266,7 +264,7 @@ function hashChunkKey(key: string): string {
 
 function getFederationReachability(
   id: string,
-  graph: ChunkingModuleGraph,
+  graph: ChunkingContext,
   runtimeInitId: string,
   cache: Map<string, FederationChunkReachability>
 ): FederationChunkReachability {
@@ -277,7 +275,7 @@ function getFederationReachability(
   let hasNonFederationRoot = false;
   const fallbackRoots = new Set<string>();
   const visited = new Set<string>();
-  const stack: string[] = [id];
+  const stack = [id] satisfies string[];
 
   while (stack.length > 0) {
     const cur = stack.pop()!;
@@ -328,11 +326,11 @@ function getFederationReachability(
     }
   }
 
-  const result: FederationChunkReachability = {
+  const result = {
     hasBootstrap,
     fallbackRoots: [...fallbackRoots].sort(),
     hasNonFederationRoot,
-  };
+  } satisfies FederationChunkReachability;
   cache.set(id, result);
   return result;
 }
@@ -343,7 +341,7 @@ function getFederationReachability(
 // bindings are populated.
 function getFederationDependencyChunkName(
   id: string,
-  graph: ChunkingModuleGraph | undefined,
+  graph: ChunkingContext | undefined,
   runtimeInitId: string,
   cache: Map<string, FederationChunkReachability>
 ): string | null {
@@ -385,7 +383,7 @@ function getFederationDependencyChunkName(
 const MF_GROUP_PRIORITY = 1_000_000;
 const USER_GROUP_MAX_PRIORITY = MF_GROUP_PRIORITY - 1;
 
-function getBundledDevHtmlPreambleChunk(id: string, ctx: ChunkingModuleGraph): string | null {
+function getBundledDevHtmlPreambleChunk(id: string, ctx: ChunkingContext): string | null {
   return safeGetChunkModuleInfo(ctx, id)?.importers?.some((importer) =>
     importer.includes('?html-proxy')
   )
@@ -441,44 +439,20 @@ function isReactDomSelfReference(source: string, importer: string | undefined): 
   return source === 'react-dom' && getPackageNameFromNodeModulePath(importer ?? '') === 'react-dom';
 }
 
-type OutputNameOption = string | ((...args: unknown[]) => string);
-type ManualChunksOption =
-  | Record<string, string[]>
-  | ((id: string, ...args: unknown[]) => string | void);
-type OutputNameOptions = {
-  entryFileNames?: OutputNameOption;
-  chunkFileNames?: OutputNameOption;
-  assetFileNames?: OutputNameOption;
-};
-type CodeSplittingOptions = { groups?: unknown } & Record<string, unknown>;
-type MutableBundlerOutput = OutputNameOptions & {
-  codeSplitting?: false | CodeSplittingOptions;
-  manualChunks?: ManualChunksOption;
-} & Record<string, unknown>;
-type RolldownOptionsLike = { output?: MutableBundlerOutput | MutableBundlerOutput[] };
+type OutputNameOptions = Pick<
+  Vite8OutputOptions,
+  'entryFileNames' | 'chunkFileNames' | 'assetFileNames'
+>;
 type EnvironmentWithRolldownOptions = {
-  getRolldownOptions?: () => RolldownOptionsLike | Promise<RolldownOptionsLike>;
+  getRolldownOptions?: () => Rolldown.RolldownOptions | Promise<Rolldown.RolldownOptions>;
 };
 type BuilderLike = { environments: Record<string, EnvironmentWithRolldownOptions> };
 type ModulePreloadResolveContext = { hostId: string; hostType: 'html' | 'js' };
-type ResolveAliasEntry = { find: string | RegExp; replacement: string };
-type BundleChunkLike = {
-  type: 'chunk';
-  fileName: string;
-  code: string;
-  imports?: string[];
-  moduleIds?: string[];
-  modules?: Record<string, unknown>;
-};
-type BundleAssetLike = { type: 'asset'; fileName: string };
-type BundleLike = Record<string, BundleChunkLike | BundleAssetLike>;
-type NormalizedOutputOptionsLike = { dir?: string };
-
-function isOutputChunk(chunk: BundleLike[string]): chunk is BundleChunkLike {
+function isOutputChunk(chunk: CodeBundle[string]): chunk is CodeChunk {
   return chunk.type === 'chunk';
 }
 
-function appendResolveAlias(config: UserConfig, alias: ResolveAliasEntry): void {
+function appendResolveAlias(config: UserConfig, alias: EntryAlias): void {
   const resolve = (config.resolve ??= {});
   const existingAlias = resolve.alias;
   if (!existingAlias) {
@@ -722,16 +696,10 @@ function isReactRouterBuildClientRouteInput(entry: string): boolean {
  */
 const JSX_SOURCE_EXTENSIONS = ['.jsx', '.tsx'];
 
-type JsxTransformOptions = {
-  jsx?: string | { runtime?: string; importSource?: string; development?: boolean };
-  jsxImportSource?: string;
-  jsxDev?: boolean;
-};
-
-function getAutomaticJsxRuntime(config: ResolvedConfig): string | undefined {
-  for (const candidate of [config.oxc, config.esbuild]) {
-    if (!candidate || typeof candidate !== 'object') continue;
-    const transform = candidate as JsxTransformOptions;
+function getAutomaticJsxRuntime(config: ViteConfig): string | undefined {
+  const transforms: Array<JsxOptions | false | undefined> = [config.oxc, config.esbuild];
+  for (const transform of transforms) {
+    if (!transform || typeof transform !== 'object') continue;
     const jsx = transform.jsx;
     const runtime = typeof jsx === 'object' ? jsx.runtime : jsx;
     if (runtime && runtime !== 'automatic') return undefined;
@@ -1052,10 +1020,7 @@ function createEarlyVirtualModulesPlugin(
           excludeSharedSubDependencies(shared);
           config.optimizeDeps = config.optimizeDeps || {};
           config.optimizeDeps.include = config.optimizeDeps.include || [];
-          const optimizeDeps = config.optimizeDeps as UserConfig['optimizeDeps'] & {
-            rolldownOptions?: { plugins?: unknown[] };
-            esbuildOptions?: { plugins?: unknown[] };
-          };
+          const { optimizeDeps } = config;
           // Many imports resolve to the same wrapper during one optimization pass.
           // Start fresh on the next pass; load hooks still refresh environment-specific code.
           const preparedShares = new Map<string, ShareItem>();
@@ -1069,8 +1034,9 @@ function createEarlyVirtualModulesPlugin(
           };
           if (isRolldown) {
             optimizeDeps.rolldownOptions ??= {};
-            optimizeDeps.rolldownOptions.plugins ??= [];
-            optimizeDeps.rolldownOptions.plugins.push({
+            const optimizerPlugins = [optimizeDeps.rolldownOptions.plugins ?? []].flat();
+            optimizeDeps.rolldownOptions.plugins = optimizerPlugins;
+            optimizerPlugins.push({
               name: 'module-federation:optimize-shared-resolver',
               buildStart() {
                 preparedShares.clear();
@@ -1160,18 +1126,18 @@ function createEarlyVirtualModulesPlugin(
             optimizeDeps.esbuildOptions.plugins ??= [];
             optimizeDeps.esbuildOptions.plugins.push({
               name: 'module-federation:optimize-shared-proxy',
-              setup(build: any) {
+              setup(build) {
                 build.onStart(() => {
                   preparedShares.clear();
                 });
                 build.onResolve(
                   { filter: createViteEncodedIdPrefixRegExp('virtual:mf:') },
-                  (args: any) => ({
+                  (args) => ({
                     path: args.path,
                     external: true,
                   })
                 );
-                build.onResolve({ filter: /.*/ }, (args: any) => {
+                build.onResolve({ filter: /.*/ }, (args) => {
                   if (args.kind === 'entry-point') return;
                   if (!args.importer || args.namespace === 'mf-shared') return;
                   if (isSharedResolverInternalImporter(args.importer)) return;
@@ -1194,7 +1160,7 @@ function createEarlyVirtualModulesPlugin(
                   }
                   return { path: args.path, namespace: 'mf-shared' };
                 });
-                build.onLoad({ filter: /.*/, namespace: 'mf-shared' }, (args: any) => {
+                build.onLoad({ filter: /.*/, namespace: 'mf-shared' }, (args) => {
                   const key = findSharedKey(args.path, shared);
                   if (!key) return;
                   const shareItem = shared[key];
@@ -1374,7 +1340,7 @@ export default __mfShared.default ?? __mfShared;`,
       const viteMajor = parseInt(viteVersion, 10);
       const ssrCapabilities = getSsrCapabilities(
         viteMajor,
-        config.command as 'serve' | 'build',
+        config.command,
         hasRemotes(options),
         isSsrConfig(config)
       );
@@ -1437,10 +1403,8 @@ export default __mfShared.default ?? __mfShared;`,
   };
 }
 
-type DefineConfig = NonNullable<UserConfig['define']>;
-
 type RuntimeDefineContext = {
-  target: 'web' | 'node';
+  target: NonNullable<ModuleFederationOptions['target']>;
   isAstro: boolean;
   defaultDisableSnapshot?: boolean;
 };
@@ -1476,7 +1440,7 @@ function withoutDynamicRemoteTypeHints(
   return { ...options, dev: { ...dev, disableDynamicRemoteTypeHints: true } };
 }
 
-function loadPluginDts(options: NormalizedModuleFederationOptions): any[] {
+function loadPluginDts(options: NormalizedModuleFederationOptions): PluginOption[] {
   if (options.dts === false) {
     return [];
   }
@@ -1496,9 +1460,7 @@ function isInjectExternalRuntimeCorePlugin(specifier: string): boolean {
   );
 }
 
-function hasInjectExternalRuntimeCorePlugin(
-  runtimePlugins: Array<string | [string, Record<string, unknown>]>
-): boolean {
+function hasInjectExternalRuntimeCorePlugin(runtimePlugins: RuntimePluginEntry[]): boolean {
   return runtimePlugins.some((plugin) =>
     isInjectExternalRuntimeCorePlugin(getRuntimePluginSpecifier(plugin))
   );
@@ -1587,7 +1549,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
     moduleParseController
   );
 
-  let command: string;
+  let command: MfCommand;
   let desiredRolldownOutput: OutputNameOptions[] | undefined;
   let isSsrBuild = false;
   // Rolldown up to 1.2.5 hands every `name()` call a new chunking context, so
@@ -1596,7 +1558,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
   let isProduction = false;
   let rootResolveConditions: string[] | undefined;
   let ssrResolveConditions: string[] | undefined;
-  let ssrTarget: 'node' | 'webworker' = 'node';
+  let ssrTarget: SSRTarget = 'node';
   // ENV_TARGET written by config() when the user did not set one. Vite merges the
   // root define into every environment before configEnvironment runs, so server
   // environments inherit it and must not mistake it for a user value (#1401).
@@ -1605,19 +1567,8 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
 
   type LoadHookOptions = { ssr?: boolean };
   type SharedVirtualRefreshStatus = 'refreshed' | 'not-owned' | 'not-applicable';
-  type LoadHookContext = {
-    environment?: {
-      name?: string;
-      config?: {
-        consumer?: string;
-        build?: { ssr?: boolean | string };
-        isProduction?: boolean;
-        resolve?: { conditions?: string[]; extensions?: string[] };
-      };
-    };
-  };
 
-  const getLoadHookExportConditions = (context: LoadHookContext, loadOptions?: LoadHookOptions) => {
+  const getLoadHookExportConditions = (context: HookContext, loadOptions?: LoadHookOptions) => {
     const environment = context.environment;
     const isSsr =
       loadOptions?.ssr === true ||
@@ -1635,7 +1586,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
 
   const refreshLoadRemoteModuleForEnvironment = (
     id: string,
-    context: LoadHookContext,
+    context: HookContext,
     loadOptions?: LoadHookOptions
   ) =>
     refreshRemoteModuleForEnvironment(
@@ -1646,7 +1597,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
 
   const refreshPreBuildModuleForEnvironment = (
     id: string,
-    context: LoadHookContext,
+    context: HookContext,
     loadOptions?: LoadHookOptions
   ): SharedVirtualRefreshStatus => {
     const pkg = getCachedPreBuildPkg(id);
@@ -1667,7 +1618,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
 
   const refreshLoadShareModuleForEnvironment = (
     id: string,
-    context: LoadHookContext,
+    context: HookContext,
     loadOptions?: LoadHookOptions,
     importFalseExportUsage?: ReturnType<typeof getSharedExportUsage>
   ): SharedVirtualRefreshStatus => {
@@ -1726,11 +1677,11 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
   // Isolates runtimeInit, loadShare wrappers and the preload helper in their own
   // chunks so no shared init barrier closes a top-level-await cycle. Applied to
   // the build and to the Vite bundledDev client bundle.
-  function applyFederationChunking(config: UserConfig, ctx: unknown, snapshotOutput: boolean) {
+  function applyFederationChunking(config: UserConfig, ctx: HookContext, snapshotOutput: boolean) {
     const runtimeInitId = getRuntimeInitStatusImportId(options);
     config.build = config.build || {};
     let warnedAboutCodeSplitting = false;
-    const ensureCodeSplitting = (output: MutableBundlerOutput) => {
+    const ensureCodeSplitting = (output: Pick<Vite8OutputOptions, 'codeSplitting'>) => {
       if (output?.codeSplitting !== false) return;
       delete output.codeSplitting;
       if (warnedAboutCodeSplitting) return;
@@ -1742,16 +1693,15 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
 
     // Groups installed by applyManualChunks, matched by object identity (not
     // name) so a user group named like a federation group isn't filtered out.
-    const isFederationGroup = (group: unknown): boolean =>
+    const isFederationGroup = (group: CodeSplittingGroup): boolean =>
       typeof group === 'object' && group !== null && federationGroups.has(group);
 
     let warnedAboutGroupPriority = false;
     // Keep user groups, but clamp their priority below the federation groups so
     // they can only claim modules the federation groups didn't.
-    const clampUserGroup = (group: unknown): unknown => {
-      const candidate = group as Partial<CodeSplittingGroup>;
-      if (typeof candidate?.priority !== 'number') return group;
-      if (candidate.priority <= USER_GROUP_MAX_PRIORITY) return group;
+    const clampUserGroup = (group: CodeSplittingGroup): CodeSplittingGroup => {
+      if (typeof group?.priority !== 'number') return group;
+      if (group.priority <= USER_GROUP_MAX_PRIORITY) return group;
       if (!warnedAboutGroupPriority) {
         warnedAboutGroupPriority = true;
         mfWarn(
@@ -1760,7 +1710,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
             'wrappers stay isolated in their own chunks.'
         );
       }
-      return { ...candidate, priority: USER_GROUP_MAX_PRIORITY };
+      return { ...group, priority: USER_GROUP_MAX_PRIORITY };
     };
 
     // Gives the federation `name()` group a label in Rolldown's timing report.
@@ -1774,7 +1724,12 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
     // Rolldown (Vite 8+) supports `codeSplitting` (and needs it to relocate the
     // injected preload helper), while Rollup (Vite 5–7) only understands
     // `manualChunks` and rejects `codeSplitting` as an unknown output option.
-    const applyManualChunks = (output: MutableBundlerOutput, useCodeSplitting: boolean) => {
+    const applyManualChunks: (
+      ...args:
+        | [output: Vite8OutputOptions, useCodeSplitting: true]
+        // Vite 5-7 compatibility: Rollup chunks with `manualChunks`.
+        | [output: Vite7OutputOptions, useCodeSplitting: false]
+    ) => void = (output, useCodeSplitting) => {
       ensureCodeSplitting(output);
       const isPatchedByPlugin =
         typeof output.manualChunks === 'function' && patchedManualChunks.has(output.manualChunks);
@@ -1832,7 +1787,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
               'first and your function runs for everything else.'
           );
         }
-        const mfManualChunks = function (id: string, ...rest: unknown[]) {
+        const mfManualChunks = function (id, ...rest) {
           if (PRELOAD_HELPER_TEST.test(id)) return PRELOAD_HELPER_CHUNK;
           const mfChunk = mfChunkName(id);
           if (mfChunk) return mfChunk;
@@ -1846,7 +1801,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
             // react-dom/profiling, ...) when the app never imports them. Rollup never links such
             // a module but still offers it to manualChunks, and rendering it in a manual chunk
             // crashes.
-            const meta = rest[0] as ChunkingModuleGraph | undefined;
+            const meta = rest[0];
             const info = safeGetChunkModuleInfo(meta, id);
             if (
               info &&
@@ -1867,7 +1822,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
             return userManualChunks(id, ...rest) ?? undefined;
           }
           return undefined;
-        };
+        } satisfies Vite8OutputOptions['manualChunks'];
         patchedManualChunks.add(mfManualChunks);
         output.manualChunks = mfManualChunks;
         return;
@@ -1888,11 +1843,9 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
             'kept below the federation groups.'
         );
       }
-      const existingGroups = (
-        output.codeSplitting && typeof output.codeSplitting === 'object'
-          ? output.codeSplitting.groups
-          : undefined
-      ) as unknown[] | undefined;
+      const userCodeSplitting =
+        typeof output.codeSplitting === 'object' ? output.codeSplitting : undefined;
+      const existingGroups = userCodeSplitting?.groups;
       const userGroups = Array.isArray(existingGroups)
         ? existingGroups.filter((group) => !isFederationGroup(group)).map(clampUserGroup)
         : [];
@@ -1912,7 +1865,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         options.implementation.endsWith('/@module-federation/runtime/dist/index.js');
       const mfNameGroup = {
         name: isolateFederationDeps
-          ? (id: string, ctx?: ChunkingModuleGraph) =>
+          ? (id: string, ctx?: ChunkingContext) =>
               mfChunkName(id) ??
               getFederationDependencyChunkName(id, ctx, runtimeInitId, federationReachability)
           : groupRuntime
@@ -1926,7 +1879,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       };
       federationGroups.add(mfPreloadGroup);
       federationGroups.add(mfNameGroup);
-      const groups: unknown[] = [mfPreloadGroup, mfNameGroup];
+      const groups: CodeSplittingGroup[] = [mfPreloadGroup, mfNameGroup];
       if (!snapshotOutput) {
         // bundledDev: framework dev preambles (`/@react-refresh`) are imported by
         // index.html inline scripts and by exposed modules. Left in the html
@@ -1941,30 +1894,25 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         groups.push(htmlPreambleGroup);
       }
       groups.push(...userGroups);
-      output.codeSplitting = { ...(output.codeSplitting || {}), groups };
+      output.codeSplitting = { ...userCodeSplitting, groups };
       delete output.manualChunks;
     };
 
     config.build.rollupOptions = config.build.rollupOptions || {};
     const rollupOutput = config.build.rollupOptions.output;
     if (Array.isArray(rollupOutput)) {
-      rollupOutput.forEach((output) => applyManualChunks(output as MutableBundlerOutput, false));
+      rollupOutput.forEach((output) => applyManualChunks(output, false));
     } else {
-      applyManualChunks((config.build.rollupOptions.output ||= {}) as MutableBundlerOutput, false);
+      applyManualChunks((config.build.rollupOptions.output = rollupOutput || {}), false);
     }
 
     // Vite 8+ reads build.rolldownOptions instead of rollupOptions. Apply the
     // same runtimeInit/loadShare isolation there, but via `codeSplitting` so the
     // Rolldown-injected preload helper can also be pulled into its own chunk.
-    const buildWithRolldown = config.build as typeof config.build & {
-      rolldownOptions?: RolldownOptionsLike;
-    };
+    const buildWithRolldown = config.build;
     buildWithRolldown.rolldownOptions = buildWithRolldown.rolldownOptions || {};
-    const rolldownOutput = buildWithRolldown.rolldownOptions.output as
-      | MutableBundlerOutput
-      | MutableBundlerOutput[]
-      | undefined;
-    const snapshotRolldownOutput = (output: MutableBundlerOutput): OutputNameOptions => ({
+    const rolldownOutput = buildWithRolldown.rolldownOptions.output;
+    const snapshotRolldownOutput = (output: Vite8OutputOptions): OutputNameOptions => ({
       entryFileNames: output.entryFileNames,
       chunkFileNames: output.chunkFileNames,
       assetFileNames: output.assetFileNames,
@@ -1974,18 +1922,13 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       if (snapshotOutput)
         desiredRolldownOutput = rolldownOutput.map((output) => snapshotRolldownOutput(output));
     } else {
-      applyManualChunks(
-        (buildWithRolldown.rolldownOptions.output ||= {}) as MutableBundlerOutput,
-        true
-      );
+      const output = (buildWithRolldown.rolldownOptions.output = rolldownOutput || {});
+      applyManualChunks(output, true);
       // Vite 8's Rolldown build path overwrites output options like
       // entryFileNames/chunkFileNames/assetFileNames. Keep only those
       // values so we can restore them in buildApp without clobbering other
       // later output mutations from Vite or plugins.
-      if (snapshotOutput)
-        desiredRolldownOutput = [
-          snapshotRolldownOutput(buildWithRolldown.rolldownOptions.output as MutableBundlerOutput),
-        ];
+      if (snapshotOutput) desiredRolldownOutput = [snapshotRolldownOutput(output)];
     }
   }
 
@@ -2006,7 +1949,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
     {
       name: 'vite:module-federation-virtual-modules',
       enforce: 'pre',
-      configureServer(server: ViteDevServer) {
+      configureServer(server: DevServer) {
         watchFileEvents(server.watcher, invalidateSharedExportInspectionCache);
         // On a warm optimizer cache Vite skips the dependency scan, so shares imported
         // only by pre-bundled deps are never reported. Recover them from the cache before
@@ -2076,10 +2019,10 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
 
       load: {
         filter: { id: FEDERATION_ID_RE },
-        handler(id: string, loadOptions?: LoadHookOptions) {
+        handler(this: HookContext, id: string, loadOptions?: LoadHookOptions) {
           if (
             id.includes(LOAD_REMOTE_TAG) &&
-            !refreshLoadRemoteModuleForEnvironment(id, this as LoadHookContext, loadOptions)
+            !refreshLoadRemoteModuleForEnvironment(id, this, loadOptions)
           ) {
             return;
           }
@@ -2091,24 +2034,16 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
                 findSharedKey,
                 options
               )?.getResolvedId() ?? id;
-            if (
-              refreshLoadShareModuleForEnvironment(id, this as LoadHookContext, loadOptions) ===
-              'not-owned'
-            )
-              return;
+            if (refreshLoadShareModuleForEnvironment(id, this, loadOptions) === 'not-owned') return;
           }
           if (
             id.includes(PREBUILD_TAG) &&
-            refreshPreBuildModuleForEnvironment(id, this as LoadHookContext, loadOptions) ===
-              'not-owned'
+            refreshPreBuildModuleForEnvironment(id, this, loadOptions) === 'not-owned'
           ) {
             return;
           }
           if (id.includes(HOST_AUTO_INIT_TAG) && isOwnedHostAutoInitId(id, options)) {
-            refreshHostAutoInit(
-              options,
-              getLoadHookExportConditions(this as LoadHookContext, loadOptions)
-            );
+            refreshHostAutoInit(options, getLoadHookExportConditions(this, loadOptions));
           }
           if (id.includes(PENDING_SHARES_TAG) && isOwnedPendingSharesId(id, options)) return '';
           const virtualModule = VirtualModule.findById(id);
@@ -2158,15 +2093,14 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
             name: 'module-federation-vinext-react-server-build-alias',
             apply: 'build' as const,
             enforce: 'pre' as const,
-            resolveId(id: string) {
+            resolveId(this: HookContext, id: string) {
               const reactServerEntryMap: Record<string, string> = {
                 'react/jsx-runtime': 'react/cjs/react-jsx-runtime.production.js',
                 'react/jsx-dev-runtime': 'react/cjs/react-jsx-dev-runtime.production.js',
                 'react/compiler-runtime': 'react/cjs/react-compiler-runtime.production.js',
               };
               if (!(id in reactServerEntryMap)) return;
-              const environmentName = (this as { environment?: { name?: string } }).environment
-                ?.name;
+              const environmentName = this.environment?.name;
               if (!environmentName || environmentName === 'client') return;
 
               const target = reactServerEntryMap[id];
@@ -2185,7 +2119,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       config(_config: UserConfig, env: ConfigEnv) {
         command = env.command;
       },
-      configResolved(config: ResolvedConfig) {
+      configResolved(config: ViteConfig) {
         rootResolveConditions = config.resolve?.conditions
           ? [...config.resolve.conditions]
           : undefined;
@@ -2196,7 +2130,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         isProduction = config.isProduction;
         const ssrCapabilities = getSsrCapabilities(
           parseInt(viteVersion, 10),
-          command as 'serve' | 'build',
+          command,
           hasRemotes(options),
           isSsrConfig(config)
         );
@@ -2216,7 +2150,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         config.optimizeDeps.exclude ||= [];
         config.optimizeDeps.needsInterop ||= [];
       },
-      configResolved(config: ResolvedConfig) {
+      configResolved(config: ViteConfig) {
         const include = config.optimizeDeps?.include;
         const exclude = config.optimizeDeps?.exclude;
         if (!include?.length || !exclude?.length) return;
@@ -2234,16 +2168,16 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       name: 'mf:normalize-entry-chunks',
       enforce: 'pre',
       apply: 'build',
-      generateBundle(_options: unknown, bundle: Record<string, unknown>) {
+      generateBundle(_options: unknown, bundle: CodeBundle) {
         for (const chunk of Object.values(bundle)) {
           if (
             typeof chunk !== 'object' ||
             chunk === null ||
-            (chunk as { type: string }).type !== 'chunk' ||
-            !(chunk as { isEntry: boolean }).isEntry
+            chunk.type !== 'chunk' ||
+            !chunk.isEntry
           )
             continue;
-          const facadeId = (chunk as { facadeModuleId?: string }).facadeModuleId ?? '';
+          const facadeId = chunk.facadeModuleId ?? '';
           if (
             facadeId.includes('__mf__virtual') ||
             facadeId.startsWith('virtual:mf-') ||
@@ -2251,7 +2185,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
             facadeId.startsWith('\0virtual:mf-') ||
             facadeId.startsWith('\0virtual:mf:')
           ) {
-            (chunk as { isEntry: boolean }).isEntry = false;
+            chunk.isEntry = false;
           }
         }
       },
@@ -2385,7 +2319,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         if (!desiredOutput) return;
 
         const applyRolldownOutput = (
-          output: MutableBundlerOutput | undefined,
+          output: Vite8OutputOptions | undefined,
           restoredOutput: OutputNameOptions | undefined
         ) => {
           if (!output || !restoredOutput) return;
@@ -2405,9 +2339,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
           if (typeof getRolldownOptions !== 'function') continue;
 
           environment.getRolldownOptions = async () => {
-            const rolldownOptions = (await getRolldownOptions.call(
-              environment
-            )) as RolldownOptionsLike;
+            const rolldownOptions = await getRolldownOptions.call(environment);
             if (Array.isArray(rolldownOptions.output)) {
               rolldownOptions.output.forEach((output, index: number) => {
                 applyRolldownOutput(output, desiredOutput[index]);
@@ -2422,7 +2354,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       },
       load: {
         filter: { id: FEDERATION_ID_RE },
-        handler(id: string, loadOptions?: LoadHookOptions) {
+        handler(this: HookContext, id: string, loadOptions?: LoadHookOptions) {
           const commonJsProxySuffix = '?commonjs-proxy';
           if (id.includes(LOAD_SHARE_TAG) && id.endsWith(commonJsProxySuffix)) {
             const target = id.slice(id.startsWith('\0') ? 1 : 0, -commonJsProxySuffix.length);
@@ -2435,7 +2367,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
             if (!id.includes(LOAD_SHARE_TAG) && !id.includes(LOAD_REMOTE_TAG)) return;
             if (
               id.includes(LOAD_REMOTE_TAG) &&
-              !refreshLoadRemoteModuleForEnvironment(id, this as LoadHookContext, loadOptions)
+              !refreshLoadRemoteModuleForEnvironment(id, this, loadOptions)
             ) {
               return;
             }
@@ -2443,7 +2375,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
               id.includes(LOAD_SHARE_TAG) &&
               refreshLoadShareModuleForEnvironment(
                 id,
-                this as LoadHookContext,
+                this,
                 loadOptions,
                 importFalseExportUsage
               ) === 'not-owned'
@@ -2528,8 +2460,8 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         },
       },
       generateBundle(
-        _outputOptions: NormalizedOutputOptionsLike,
-        bundle: BundleLike,
+        _outputOptions: Rollup.NormalizedOutputOptions,
+        bundle: CodeBundle,
         _isWrite: boolean
       ) {
         inlineDeferredPrebuildNamespaceHelper(bundle);
@@ -2595,7 +2527,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       enforce: 'post',
       // used to expose plugin options: https://github.com/rolldown/rolldown/discussions/2577#discussioncomment-11137593
       _options: options,
-      config(config: UserConfig, { command: _command }: { command: string }) {
+      config(config: UserConfig, { command: _command }: { command: MfCommand }) {
         const isRolldown = getIsRolldown(this);
         isSsrBuild = _command === 'build' && Boolean(config.build?.ssr);
         const needsRuntimeHelpers = hasShared(options);
@@ -2649,9 +2581,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         // registers every module as a synchronous factory, which turns any
         // top-level await in the entry graph into a SyntaxError (#1386). Bundle the
         // dev graph eagerly instead, as pure Vite does for the entry.
-        const isBundledDev = Boolean(
-          (config.experimental as { bundledDev?: boolean } | undefined)?.bundledDev
-        );
+        const isBundledDev = Boolean(config.experimental?.bundledDev);
         if (isRolldown && _command === 'serve' && isBundledDev) {
           config.build.rolldownOptions ??= {};
           config.build.rolldownOptions.experimental ??= {};
@@ -2681,7 +2611,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
           mfWarn(warning);
         }
       },
-      configResolved(config: ResolvedConfig) {
+      configResolved(config: ViteConfig) {
         // TanStack Start/Nitro performs its server build from a deferred
         // closeBundle task. Some example integrations add a build-exit hook
         // that calls process.exit() immediately, which aborts that task after
@@ -2746,7 +2676,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
           next();
         });
       },
-      generateBundle(_: NormalizedOutputOptionsLike, bundle: BundleLike, _isWrite: boolean) {
+      generateBundle(_: Rollup.NormalizedOutputOptions, bundle: CodeBundle, _isWrite: boolean) {
         if (!hasPackageDependency('vinext')) return;
 
         for (const chunk of Object.values(bundle)) {
@@ -2778,8 +2708,8 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
                 disablePreload = resolveDisableAssetsAnalyze(options.manifest, false);
               },
               generateBundle(
-                _outputOptions: NormalizedOutputOptionsLike,
-                bundle: BundleLike,
+                _outputOptions: Rollup.NormalizedOutputOptions,
+                bundle: CodeBundle,
                 _isWrite: boolean
               ) {
                 if (disablePreload) return;

@@ -1,7 +1,7 @@
 import { createCodePositionMap } from './codePositionMap';
 import { type ModuleRecord, parseModuleRecord } from './moduleRecord';
 
-export interface ModuleImportDescriptor {
+interface ModuleImportDescriptor {
   kind: 'static' | 'dynamic';
   syntax: 'import' | 'require';
   source: string;

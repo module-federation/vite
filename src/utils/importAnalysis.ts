@@ -87,7 +87,7 @@ function isTypeOnly(node: AstNode) {
 }
 
 export function forEachAstNode(root: unknown, visit: (node: AstNode) => void) {
-  const stack: unknown[] = [root];
+  const stack = [root] satisfies unknown[];
   const seen = new Set<object>();
 
   while (stack.length > 0) {

@@ -2,15 +2,7 @@ import path from 'node:path';
 import { parseAst } from 'vite';
 import { LOAD_SHARE_TAG, PREBUILD_TAG } from '../virtualModules/shareTags';
 import { forEachAstNode, getModuleSource } from './importAnalysis';
-
-type Chunk = {
-  type: 'chunk';
-  fileName: string;
-  code: string;
-  imports?: string[];
-  modules?: Record<string, unknown>;
-};
-type Bundle = Record<string, Chunk | { type: 'asset'; fileName: string }>;
+import type { CodeBundle } from './viteTypes';
 
 function isExportAllHelper(code: string, exportName: string): boolean {
   try {
@@ -52,7 +44,7 @@ function isExportAllHelper(code: string, exportName: string): boolean {
  * fallback even when a host provider is already in the cache. Inline only the
  * recognized Rolldown helper; leave every other prebuild import untouched.
  */
-export function inlineDeferredPrebuildNamespaceHelper(bundle: Bundle): void {
+export function inlineDeferredPrebuildNamespaceHelper(bundle: CodeBundle): void {
   for (const chunk of Object.values(bundle)) {
     if (chunk.type !== 'chunk' || !chunk.fileName.includes(LOAD_SHARE_TAG)) continue;
     let ast: ReturnType<typeof parseAst>;

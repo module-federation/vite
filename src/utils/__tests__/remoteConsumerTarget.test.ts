@@ -10,12 +10,16 @@ import {
 describe('resolveRemoteConsumer', () => {
   it('returns unified when the Environment API is off', () => {
     expect(resolveRemoteConsumer({}, false)).toBe('unified');
-    expect(resolveRemoteConsumer({ environment: { name: 'ssr' } }, false)).toBe('unified');
+    expect(resolveRemoteConsumer({ environment: { name: 'ssr', config: {} } }, false)).toBe(
+      'unified'
+    );
   });
 
   it('maps client and missing env to client when multi-environment is on', () => {
     expect(resolveRemoteConsumer({}, true)).toBe('client');
-    expect(resolveRemoteConsumer({ environment: { name: 'client' } }, true)).toBe('client');
+    expect(resolveRemoteConsumer({ environment: { name: 'client', config: {} } }, true)).toBe(
+      'client'
+    );
     expect(
       resolveRemoteConsumer(
         { environment: { name: 'federation', config: { consumer: 'client' } } },
@@ -25,8 +29,12 @@ describe('resolveRemoteConsumer', () => {
   });
 
   it('maps non-client environments to server', () => {
-    expect(resolveRemoteConsumer({ environment: { name: 'ssr' } }, true)).toBe('server');
-    expect(resolveRemoteConsumer({ environment: { name: 'rsc' } }, true)).toBe('server');
+    expect(resolveRemoteConsumer({ environment: { name: 'ssr', config: {} } }, true)).toBe(
+      'server'
+    );
+    expect(resolveRemoteConsumer({ environment: { name: 'rsc', config: {} } }, true)).toBe(
+      'server'
+    );
     expect(
       resolveRemoteConsumer(
         { environment: { name: 'federation', config: { consumer: 'server' } } },
@@ -57,23 +65,29 @@ describe('resolveEnvironmentConsumerTarget', () => {
   });
 
   it('falls back to the environment name when consumer is missing', () => {
-    expect(resolveEnvironmentConsumerTarget({ environment: {} })).toBe('client');
-    expect(resolveEnvironmentConsumerTarget({ environment: { name: 'client' } })).toBe('client');
-    expect(resolveEnvironmentConsumerTarget({ environment: { name: 'ssr' } })).toBe('server');
+    expect(resolveEnvironmentConsumerTarget({ environment: { name: '', config: {} } })).toBe(
+      'client'
+    );
+    expect(resolveEnvironmentConsumerTarget({ environment: { name: 'client', config: {} } })).toBe(
+      'client'
+    );
+    expect(resolveEnvironmentConsumerTarget({ environment: { name: 'ssr', config: {} } })).toBe(
+      'server'
+    );
   });
 });
 
 describe('isClientEnvironment', () => {
   it('treats missing context and client environments as client', () => {
     expect(isClientEnvironment(undefined)).toBe(true);
-    expect(isClientEnvironment({ environment: { name: 'client' } })).toBe(true);
+    expect(isClientEnvironment({ environment: { name: 'client', config: {} } })).toBe(true);
     expect(
       isClientEnvironment({ environment: { name: 'federation', config: { consumer: 'client' } } })
     ).toBe(true);
   });
 
   it('rejects server environments', () => {
-    expect(isClientEnvironment({ environment: { name: 'ssr' } })).toBe(false);
+    expect(isClientEnvironment({ environment: { name: 'ssr', config: {} } })).toBe(false);
     expect(
       isClientEnvironment({ environment: { name: 'federation', config: { consumer: 'server' } } })
     ).toBe(false);
@@ -82,12 +96,15 @@ describe('isClientEnvironment', () => {
 
 describe('isServerBuildContext', () => {
   it('prefers the hook environment over the root build.ssr flag', () => {
-    expect(isServerBuildContext({ environment: { config: { consumer: 'server' } } }, {})).toBe(
-      true
-    );
     expect(
       isServerBuildContext(
-        { environment: { config: { consumer: 'client' } } },
+        { environment: { name: 'federation', config: { consumer: 'server' } } },
+        {}
+      )
+    ).toBe(true);
+    expect(
+      isServerBuildContext(
+        { environment: { name: 'federation', config: { consumer: 'client' } } },
         { build: { ssr: true } }
       )
     ).toBe(false);
@@ -104,12 +121,16 @@ describe('isServerBuildContext', () => {
 describe('isDedicatedSsrEnvironment', () => {
   it('matches only the configured environment', () => {
     const options = { ssrEnvironment: 'mf_server' };
-    expect(isDedicatedSsrEnvironment({ environment: { name: 'mf_server' } }, options)).toBe(true);
-    expect(isDedicatedSsrEnvironment({ environment: { name: 'ssr' } }, options)).toBe(false);
+    expect(
+      isDedicatedSsrEnvironment({ environment: { name: 'mf_server', config: {} } }, options)
+    ).toBe(true);
+    expect(isDedicatedSsrEnvironment({ environment: { name: 'ssr', config: {} } }, options)).toBe(
+      false
+    );
     expect(isDedicatedSsrEnvironment({}, options)).toBe(false);
   });
 
   it('is false without ssrEnvironment', () => {
-    expect(isDedicatedSsrEnvironment({ environment: { name: 'ssr' } }, {})).toBe(false);
+    expect(isDedicatedSsrEnvironment({ environment: { name: 'ssr', config: {} } }, {})).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 import {
   getNormalizeModuleFederationOptions,
   type NormalizedModuleFederationOptions,
-  type RemoteObjectConfig,
+  type NormalizedRemote,
 } from '../utils/normalizeModuleFederationOptions';
 import type { RemoteConsumer } from '../utils/remoteConsumerTarget';
 import { SERVER_ENV_GUARD } from '../utils/ssrCapabilities';
@@ -16,13 +16,15 @@ import {
   getSsrRuntimeRemotes,
   MODULE_CACHE_SHARE_SCOPE_KEY,
 } from './virtualRuntimeInitStatus';
+import type { MfCommand } from '../utils/ssrCapabilities';
+import type { ShareStrategy } from '@module-federation/runtime/types';
 
 const cacheRemoteMap = new WeakMap<NormalizedModuleFederationOptions, Map<string, VirtualModule>>();
 const remoteModuleMetadata = new WeakMap<
   VirtualModule,
   {
     remote: string;
-    command: string;
+    command: MfCommand;
     enableSsrInit: boolean;
     consumer: RemoteConsumer;
     options: NormalizedModuleFederationOptions;
@@ -43,7 +45,7 @@ export const LOAD_REMOTE_TAG = '__loadRemote__';
 
 export function getRemoteVirtualModule(
   remote: string,
-  command: string,
+  command: MfCommand,
   enableSsrInit = false,
   consumer: RemoteConsumer = 'unified',
   options: NormalizedModuleFederationOptions = getNormalizeModuleFederationOptions()
@@ -181,7 +183,7 @@ export function isDynamicOnlyRemote(remote: string, options: NormalizedModuleFed
   );
 }
 
-function getRemoteAliasFromId(id: string, remotes: Record<string, RemoteObjectConfig>) {
+function getRemoteAliasFromId(id: string, remotes: Record<string, NormalizedRemote>) {
   return Object.keys(remotes)
     .filter((name) => id === name || id.startsWith(name + '/'))
     .sort((a, b) => b.length - a.length)[0];
@@ -189,7 +191,7 @@ function getRemoteAliasFromId(id: string, remotes: Record<string, RemoteObjectCo
 
 export function getRemoteRegistration(
   id: string,
-  remotes: Record<string, RemoteObjectConfig>,
+  remotes: Record<string, NormalizedRemote>,
   options?: NormalizedModuleFederationOptions
 ) {
   const alias = getRemoteAliasFromId(id, remotes);
@@ -207,7 +209,7 @@ export function getRemoteRegistration(
 
 export function getRuntimeRemoteId(
   id: string,
-  remotes: Record<string, RemoteObjectConfig>,
+  remotes: Record<string, NormalizedRemote>,
   options?: NormalizedModuleFederationOptions
 ) {
   const alias = getRemoteAliasFromId(id, remotes);
@@ -223,14 +225,10 @@ export function getRuntimeRemoteId(
  * - `loaded-first-client`: browser split — defer until an export is read
  * - `loaded-first-unified`: single graph — a Node guard picks SSR vs browser behavior
  */
-export type RemoteInitMode =
-  | 'eager'
-  | 'loaded-first-ssr'
-  | 'loaded-first-client'
-  | 'loaded-first-unified';
+type RemoteInitMode = 'eager' | 'loaded-first-ssr' | 'loaded-first-client' | 'loaded-first-unified';
 
 export function resolveRemoteInitMode(
-  shareStrategy: string,
+  shareStrategy: ShareStrategy,
   consumer: RemoteConsumer
 ): RemoteInitMode {
   if (shareStrategy !== 'loaded-first') return 'eager';
@@ -244,7 +242,7 @@ function shouldDeferRemoteLoad(initMode: RemoteInitMode) {
 }
 
 /** Dev client wrappers can preload remotes while exposing stable proxies. */
-function shouldEagerLoadClientRemoteInDev(command: string, enableSsrInit: boolean) {
+function shouldEagerLoadClientRemoteInDev(command: MfCommand, enableSsrInit: boolean) {
   return enableSsrInit && command === 'serve';
 }
 
@@ -436,7 +434,11 @@ function getServerThenExport() {
 }`;
 }
 
-function getRemoteExportBlock(command: string, deferRemoteLoad: boolean, consumer: RemoteConsumer) {
+function getRemoteExportBlock(
+  command: MfCommand,
+  deferRemoteLoad: boolean,
+  consumer: RemoteConsumer
+) {
   if (command !== 'serve' && command !== 'build') {
     return `__mfSyncDefaultExport();
 export { __mfDefaultExport as default };`;
@@ -465,7 +467,7 @@ export function getRemoteImportCode(id: string, options: NormalizedModuleFederat
 
 export function generateRemotes(
   id: string,
-  command: string,
+  command: MfCommand,
   enableSsrInit = false,
   consumer: RemoteConsumer = 'unified',
   options?: NormalizedModuleFederationOptions,

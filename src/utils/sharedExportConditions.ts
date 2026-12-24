@@ -1,3 +1,5 @@
+import type { SSRTarget } from 'vite';
+
 const DEFAULT_CLIENT_EXPORT_CONDITIONS = ['browser', 'import', 'module', 'default'];
 const DEFAULT_NODE_SSR_EXPORT_CONDITIONS = ['node', 'import', 'module', 'default'];
 const DEFAULT_WEBWORKER_SSR_EXPORT_CONDITIONS = [
@@ -17,7 +19,7 @@ type SharedExportConditionOptions = {
   isSsr: boolean;
   rootConditions?: readonly string[];
   ssrConditions?: readonly string[];
-  ssrTarget?: 'node' | 'webworker';
+  ssrTarget?: SSRTarget;
 };
 
 function appendConditions(

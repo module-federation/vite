@@ -84,7 +84,7 @@ export default class VirtualModule {
 
   static findModule(tag: string, str: string = ''): VirtualModule | undefined {
     const moduleName = VirtualModule.findName(tag, str);
-    return moduleName ? (cacheMap[tag][moduleName] as VirtualModule | undefined) : undefined;
+    return moduleName ? cacheMap[tag][moduleName] : undefined;
   }
 
   static findById(id: string): VirtualModule | undefined {

@@ -2,6 +2,7 @@ import { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFeder
 import { generateReactIslandBrowserDefinition } from '../utils/reactIsland';
 import { getRemoteVirtualModule } from './virtualRemotes';
 import { getVirtualModuleScopeKey } from './virtualModuleScope';
+import type { MfCommand } from '../utils/ssrCapabilities';
 
 const EXPOSES_CSS_MAP_PLACEHOLDER = '__MF_EXPOSES_CSS_MAP__';
 
@@ -18,7 +19,7 @@ export function getVirtualExposesId(
 export function generateExposes(
   options: NormalizedModuleFederationOptions,
   remoteDependencyMap: Record<string, string[]> = {},
-  command = 'build',
+  command: MfCommand = 'build',
   reactIslandExposes: ReadonlySet<string> = new Set()
 ) {
   const manualCssExposes = Object.keys(options.exposes).filter(

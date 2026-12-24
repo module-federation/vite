@@ -1,5 +1,5 @@
 import { isIPv6 } from 'node:net';
-import type { ViteDevServer } from 'vite';
+import type { DevServer } from './viteTypes';
 
 // `''` is what Node's `listen` treats as "all interfaces" too.
 const UNSPECIFIED_HOSTS = new Set(['0.0.0.0', '::', '']);
@@ -25,7 +25,7 @@ const FILE_EVENTS = ['change', 'add', 'unlink'] as const;
 
 /** Runs `listener` on every file change, add, or unlink; returns a function that unsubscribes it. */
 export function watchFileEvents(
-  watcher: ViteDevServer['watcher'],
+  watcher: DevServer['watcher'],
   listener: (file: string) => void
 ): () => void {
   for (const event of FILE_EVENTS) watcher.on(event, listener);

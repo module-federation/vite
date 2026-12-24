@@ -1,42 +1,7 @@
 import * as path from 'node:path';
 import { getPreBuildLibImportId } from '../virtualModules';
 import type { NormalizedModuleFederationOptions } from './normalizeModuleFederationOptions';
-
-export type ViteChunkMetadata = {
-  importedCss?: Set<string>;
-  importedAssets?: Set<string>;
-};
-
-export type OutputChunkWithViteMetadata = {
-  type: 'chunk';
-  fileName: string;
-  modules: Record<string, unknown>;
-  dynamicImports: string[];
-  code?: string;
-  name?: string;
-  map?: unknown;
-  preliminaryFileName?: string;
-  sourcemapFileName?: string | null;
-  facadeModuleId?: string | null;
-  isDynamicEntry?: boolean;
-  isEntry?: boolean;
-  moduleIds?: string[];
-  exports?: string[];
-  implicitlyLoadedBefore?: string[];
-  importedBindings?: Record<string, string[]>;
-  imports?: string[];
-  referencedFiles?: string[];
-  viteMetadata?: ViteChunkMetadata;
-};
-
-export type OutputAssetLike = {
-  type: 'asset';
-  fileName: string;
-  name?: string;
-  source?: string | Uint8Array;
-};
-
-export type OutputBundleItem = OutputAssetLike | OutputChunkWithViteMetadata;
+import type { OutputBundle, OutputChunk } from './viteTypes';
 
 export const ASSET_TYPES = ['js', 'css'] as const;
 export const LOAD_TIMINGS = ['sync', 'async'] as const;
@@ -50,24 +15,16 @@ export const stripKnownJsExtension = (file: string) => {
     : file;
 };
 
-export type AssetType = (typeof ASSET_TYPES)[number];
-export type AssetMap = {
-  sync: string[];
-  async: string[];
-};
+type AssetType = (typeof ASSET_TYPES)[number];
+export type AssetMap = Record<AssetType, Record<(typeof LOAD_TIMINGS)[number], string[]>>;
 
-export type PreloadMap = Record<
-  string,
-  {
-    [K in (typeof ASSET_TYPES)[number]]: AssetMap;
-  }
->;
+export type PreloadMap = Record<string, AssetMap>;
 
 /**
  * Creates an empty asset map structure for tracking JS and CSS assets
  * @returns Initialized asset map with sync/async arrays for JS and CSS
  */
-export const createEmptyAssetMap = (): { js: AssetMap; css: AssetMap } => ({
+export const createEmptyAssetMap = (): AssetMap => ({
   js: { sync: [], async: [] },
   css: { sync: [], async: [] },
 });
@@ -110,7 +67,7 @@ export const isCSSFile = (fileName: string): boolean => {
  * @param bundle - The Rollup output bundle
  * @returns Set of CSS asset filenames
  */
-export const collectCssAssets = (bundle: Record<string, OutputBundleItem>): Set<string> => {
+export const collectCssAssets = (bundle: OutputBundle): Set<string> => {
   const cssAssets = new Set<string>();
   for (const [fileName, fileData] of Object.entries(bundle)) {
     if (fileData.type === 'asset' && isCSSFile(fileName)) {
@@ -144,11 +101,8 @@ type ChunkAssetAnalysis = {
   dynamicAssets: Array<{ fileName: string; type: AssetType }>;
 };
 
-export const collectStaticChunks = (
-  bundle: Record<string, OutputBundleItem>,
-  roots: string[]
-): OutputChunkWithViteMetadata[] => {
-  const chunks: OutputChunkWithViteMetadata[] = [];
+export const collectStaticChunks = (bundle: OutputBundle, roots: string[]): OutputChunk[] => {
+  const chunks: OutputChunk[] = [];
   const visited = new Set<string>();
   const queue = [...roots];
 
@@ -173,9 +127,9 @@ export const collectStaticChunks = (
  * The traversal is cycle-safe and ignores missing bundle entries.
  */
 const analyzeChunkAssets = (
-  bundle: Record<string, OutputBundleItem>,
+  bundle: OutputBundle,
   fileName: string,
-  chunk: OutputChunkWithViteMetadata
+  chunk: OutputChunk
 ): ChunkAssetAnalysis => {
   const dynamicAssets: ChunkAssetAnalysis['dynamicAssets'] = [];
   const visited = new Set<string>([fileName]);
@@ -214,7 +168,7 @@ const analyzeChunkAssets = (
  * @param moduleMatcher - Function that matches module paths to keys
  */
 export const processModuleAssets = (
-  bundle: Record<string, OutputBundleItem>,
+  bundle: OutputBundle,
   filesMap: PreloadMap,
   moduleMatcher: (modulePath: string) => string | undefined,
   options: { root?: string; stripKnownJsExtensions?: boolean } = {}

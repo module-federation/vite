@@ -17,7 +17,7 @@ import { resolveImportPath } from './packageUtils';
 import { escapeRegExp } from './regexEscape';
 import { findSharedKey, type SharedKeyLookup } from './sharedKeyMatcher';
 
-export interface EntryImport {
+interface EntryImport {
   source: string;
   isPreloaded: boolean;
 }
@@ -158,7 +158,7 @@ export async function scanEntryImports(options: EntryScanOptions): Promise<Entry
             isPreloaded: isStartupModule(staticImporters),
           })).sort((a, b) => a.source.localeCompare(b.source));
         },
-      } as ScanPlugin,
+      },
     ],
   });
 

@@ -2,7 +2,7 @@ import { stripQueryAndHash, toRelativeImport } from '../utils/pathNormalization'
 import * as fs from 'fs';
 import { createHash } from 'node:crypto';
 import * as path from 'node:path';
-import type { Environment, Plugin, ResolvedConfig, Rollup, ViteDevServer } from 'vite';
+import type { Environment, Plugin, Rolldown, Rollup, UserConfig } from 'vite';
 import {
   normalizePathForImport,
   rebaseImport,
@@ -66,6 +66,9 @@ import {
   getRuntimeModuleCacheBootstrapCode,
   getRuntimeRemoteCachePrefix,
 } from '../virtualModules/virtualRuntimeInitStatus';
+import type { DevServer, HookContext, Vite8OutputOptions, ViteConfig } from '../utils/viteTypes';
+import type { MfCommand } from '../utils/ssrCapabilities';
+import type { ShareStrategy } from '@module-federation/runtime/types';
 
 interface AddEntryOptions {
   entryName: string;
@@ -95,13 +98,13 @@ const isPreloadableVirtualMfChunk = (name: string) =>
   !name.includes(LOAD_SHARE_TAG) &&
   !name.includes(LOAD_REMOTE_TAG);
 
-const HOST_INIT_PRELOAD_CHUNKS: ReadonlyArray<(name: string) => boolean> = [
+const HOST_INIT_PRELOAD_CHUNKS = [
   (name) => name === 'hostInit',
   (name) => name === 'remoteEntry',
   // The bootstrap imports it after host init, before the app entry.
   (name) => name === 'pendingShares',
   isPreloadableVirtualMfChunk,
-];
+] as const satisfies ReadonlyArray<(name: string) => boolean>;
 
 // The app entry is the HTML entry chunk, not any chunk named 'index': Rollup
 // also names a lazy chunk 'index' when its facade module is an `index.tsx`
@@ -123,16 +126,16 @@ const isHostInitPreloadSeed = (chunk: Rollup.OutputChunk) =>
 // provides the share, e.g. singletons).
 const isRemoteWarmupExcluded = (name: string) =>
   name.includes(PREBUILD_TAG) || name.includes(LOAD_SHARE_TAG);
-const REMOTE_ENTRY_WARMUP_CHUNKS: ReadonlyArray<(name: string) => boolean> = [
+const REMOTE_ENTRY_WARMUP_CHUNKS = [
   (name) => name === 'hostInit',
   (name) => isPreloadableVirtualMfChunk(name) && !isRemoteWarmupExcluded(name),
-];
+] as const satisfies ReadonlyArray<(name: string) => boolean>;
 
 function getChunksByFileName(bundle: Rollup.OutputBundle) {
   return new Map(
     Object.values(bundle)
       .filter((chunk) => chunk.type === 'chunk')
-      .map((chunk) => [chunk.fileName, chunk as Rollup.OutputChunk])
+      .map((chunk) => [chunk.fileName, chunk])
   );
 }
 
@@ -313,29 +316,31 @@ function isReactRouterClientRouteInput(file: string) {
   return /[?&](?:__react-router-build-client-route(?:[=&]|$)|route-chunk=)/.test(file);
 }
 
-export function getBuildInput(config: any): Environment['config']['input'] {
+export function getBuildInput(config: {
+  build?: UserConfig['build'];
+}): Environment['config']['input'] {
   return config.build?.rollupOptions?.input ?? config.build?.rolldownOptions?.input;
 }
 
 function patchHashEntryFileName(
-  output: any,
+  output: Vite8OutputOptions,
   entryName: string,
   fileName: string,
   defaultFileNames: string
 ) {
-  for (const option of ['entryFileNames', 'chunkFileNames']) {
+  for (const option of ['entryFileNames', 'chunkFileNames'] as const) {
     const originalFileNames = output[option];
-    output[option] = (chunkInfo: { name?: string }, ...args: unknown[]) => {
+    output[option] = (chunkInfo: Rolldown.PreRenderedChunk) => {
       if (chunkInfo?.name === entryName) return fileName;
       if (typeof originalFileNames === 'function') {
-        return originalFileNames(chunkInfo, ...args);
+        return originalFileNames(chunkInfo);
       }
       return originalFileNames || defaultFileNames;
     };
   }
 }
 
-function patchHashEntryFileNames(config: any, entryName: string, fileName?: string) {
+function patchHashEntryFileNames(config: UserConfig, entryName: string, fileName?: string) {
   if (!fileName?.includes?.('[hash')) return;
   fileName = fileName.replace(/(\[hash(?::\d+)?\])$/, '$1.js');
   config.build ??= {};
@@ -344,15 +349,15 @@ function patchHashEntryFileNames(config: any, entryName: string, fileName?: stri
   const assetsDir = config.build.assetsDir ?? 'assets';
   const defaultFileNames = `${assetsDir ? `${assetsDir}/` : ''}[name]-[hash].js`;
 
-  const patchOutput = (output: any) =>
+  const patchOutput = (output: Vite8OutputOptions) =>
     patchHashEntryFileName(output, entryName, fileName, defaultFileNames);
-  const patchBundlerOutput = (bundlerOptions: any) => {
+  const patchBundlerOutput = (bundlerOptions: Pick<Rolldown.RolldownOptions, 'output'>) => {
     const output = bundlerOptions.output;
     if (Array.isArray(output)) {
       output.forEach(patchOutput);
       return;
     }
-    patchOutput((bundlerOptions.output ??= {}));
+    patchOutput((bundlerOptions.output = output ?? {}));
   };
 
   patchBundlerOutput(config.build.rollupOptions);
@@ -410,11 +415,11 @@ const addEntry = ({
   let devEntryPath = '';
   let entryFiles: string[] = [];
   let htmlFilePath: string | undefined;
-  let _command: string;
+  let _command: MfCommand;
   let emitFileId: string;
   let pendingSharesEmitId: string | undefined;
-  let viteConfig: ResolvedConfig;
-  let devServer: ViteDevServer | undefined;
+  let viteConfig: ViteConfig;
+  let devServer: DevServer | undefined;
   // Producer remotes are consumed via federation entry URLs, not their index.html.
   // Skip only the broad dev HTML fallback — not isHydrationEntryFallback, which
   // SSR producer apps without index.html still need when hostInitInjectLocation is 'entry'.
@@ -438,13 +443,13 @@ const addEntry = ({
 
   // One plugin instance can serve several environments, and `viteConfig` is then
   // the last one resolved: ask the hook's own environment whether it builds for a server.
-  const isSsrBuild = (ctx: unknown) => isServerBuildContext(ctx, viteConfig);
+  const isSsrBuild = (ctx: HookContext) => isServerBuildContext(ctx, viteConfig);
 
-  function isLoadedFirstClientBuildFor(shareStrategy: string | undefined, isSsr: boolean) {
+  function isLoadedFirstClientBuildFor(shareStrategy: ShareStrategy | undefined, isSsr: boolean) {
     return !isSsr && shareStrategy === 'loaded-first';
   }
 
-  function skipSvelteKitSsrBuild(ctx: unknown) {
+  function skipSvelteKitSsrBuild(ctx: HookContext) {
     return isBuildCommand() && isSsrBuild(ctx) && hasPackageDependency('@sveltejs/kit');
   }
 
@@ -962,7 +967,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           entryName === 'remoteEntry' &&
           federationOptions !== undefined &&
           isRemoteContainer(federationOptions) &&
-          (config.environments?.client as { isBundled?: boolean } | undefined)?.isBundled === true;
+          config.environments?.client?.isBundled === true;
         if (isBundledDevRemote) {
           bundledDevRemoteEntryCode = new Promise((resolve) => {
             resolveBundledDevRemoteEntryCode = resolve;
@@ -1091,9 +1096,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         const entrySrc = params.get('entry');
         if (!initSrc || !entrySrc) return;
         const source = getBootstrapSource(initSrc, entrySrc, false, {
-          isBundled:
-            (this as { environment?: { config?: { isBundled?: boolean } } }).environment?.config
-              ?.isBundled === true,
+          isBundled: this.environment?.config?.isBundled === true,
         });
         return warmupDevEntryGraph(entrySrc).then(() => source);
       },
@@ -1236,7 +1239,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         // The dedicated SSR remote entry build holds only the published SSR graph.
         if (isDedicatedSsrEnvironment(this, getFederationOptions())) return;
         const hasHash = fileName?.includes?.('[hash');
-        const emitFileOptions: any = {
+        const emitFileOptions: Rollup.EmittedChunk = {
           name: entryName,
           type: 'chunk',
           id: getEntryPath(),
@@ -1286,15 +1289,13 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         const isSsr = isSsrBuild(this);
         // Build options are per environment too: React Router enables `build.manifest`
         // in its environments, never at the root. Vite 5 hooks have no environment.
-        const buildOptions =
-          (this as { environment?: { config?: { build?: ResolvedConfig['build'] } } }).environment
-            ?.config?.build ?? viteConfig.build;
+        const buildOptions = this.environment?.config?.build ?? viteConfig.build;
         if (
           entryName === 'remoteEntry' &&
           emitFileId &&
           fileName &&
           !isSsr &&
-          (_options as { format?: string })?.format === 'es' &&
+          _options?.format === 'es' &&
           buildOptions?.modulePreload !== false
         ) {
           // Not this.getFileName(emitFileId): with several federation configs
@@ -1717,10 +1718,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           }
           const bootstrap = getBootstrapSource(getEntryPath(), entrySrc, false, {
             skipRemotePreload: _command === 'serve' && isNuxtEntryAsyncModule,
-            isBundled:
-              _command === 'serve' &&
-              (this as { environment?: { config?: { isBundled?: boolean } } }).environment?.config
-                ?.isBundled === true,
+            isBundled: _command === 'serve' && this.environment?.config?.isBundled === true,
           });
           return mapCodeToCodeWithSourcemap(bootstrap);
         }

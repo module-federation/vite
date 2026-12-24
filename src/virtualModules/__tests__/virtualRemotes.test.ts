@@ -291,7 +291,7 @@ describe('generateRemotes', () => {
     expect(runnerValue.default).toBe(remoteDefault);
   });
 
-  describe.each(['serve', 'build'])('loaded-first retries (%s)', (command) => {
+  describe.each(['serve', 'build'] as const)('loaded-first retries (%s)', (command) => {
     beforeEach(() => {
       mockOptions.shareStrategy = 'loaded-first';
     });

@@ -1,27 +1,6 @@
 import { SharedConfig, ShareStrategy } from '@module-federation/runtime/types';
 import type { moduleFederationPlugin } from '@module-federation/sdk';
 
-export type RemoteEntryType =
-  | 'var'
-  | 'module'
-  | 'assign'
-  | 'assign-properties'
-  | 'this'
-  | 'window'
-  | 'self'
-  | 'global'
-  | 'commonjs'
-  | 'commonjs2'
-  | 'commonjs-module'
-  | 'commonjs-static'
-  | 'amd'
-  | 'amd-require'
-  | 'umd'
-  | 'umd2'
-  | 'jsonp'
-  | 'system'
-  | string;
-
 import * as fs from 'fs';
 import * as path from 'node:path';
 import { createModuleFederationError, mfWarn } from './logger';
@@ -31,18 +10,23 @@ import {
   getPackageName,
   localSourcePackages,
   resolveImportPath,
+  type PackageJson,
 } from './packageUtils';
 import { getCommonSharedSubpaths } from './pathNormalization';
 import { findSharedKey } from './sharedKeyMatcher';
 import { normalizePathForImport } from './buildPaths';
+import type { RuntimePluginEntry } from './runtimePluginSpecifier';
 
-type CssInjection = 'head' | 'manual';
+export type CssInjection = 'head' | 'manual';
 interface ExposesItem {
   import: string;
   cssInjection?: CssInjection;
 }
 export interface NormalizedShared {
   [key: string]: ShareItem;
+}
+export interface NormalizedRemote extends RemoteObjectConfig {
+  type: string;
 }
 export interface RemoteObjectConfig {
   type?: string;
@@ -67,9 +51,7 @@ function warnOnReservedInternalNamePrefix(name: string, kind: 'containerName' | 
   );
 }
 
-function normalizeExposesItem(
-  item: string | { import: string; cssInjection?: CssInjection }
-): ExposesItem {
+function normalizeExposesItem(item: string | ExposesItem): ExposesItem {
   let importPath: string = '';
   if (typeof item === 'string') {
     importPath = item;
@@ -84,7 +66,7 @@ function normalizeExposesItem(
 }
 
 function normalizeExposes(
-  exposes: Record<string, string | { import: string; cssInjection?: CssInjection }> | undefined
+  exposes: ModuleFederationOptions['exposes']
 ): Record<string, ExposesItem> {
   if (!exposes) return {};
   const res: Record<string, ExposesItem> = {};
@@ -95,11 +77,11 @@ function normalizeExposes(
 }
 
 export function normalizeRemotes(
-  remotes: Record<string, string | RemoteObjectConfig> | undefined,
+  remotes: ModuleFederationOptions['remotes'],
   defaultShareScope = 'default'
-): Record<string, RemoteObjectConfig> {
+): Record<string, NormalizedRemote> {
   if (!remotes) return {};
-  const result: Record<string, RemoteObjectConfig> = {};
+  const result: Record<string, NormalizedRemote> = {};
   if (typeof remotes === 'object') {
     Object.keys(remotes).forEach((key) => {
       result[key] = normalizeRemoteItem(key, remotes[key], defaultShareScope);
@@ -119,7 +101,7 @@ function normalizeRemoteItem(
   key: string,
   remote: string | RemoteObjectConfig,
   defaultShareScope: string
-): RemoteObjectConfig {
+): NormalizedRemote {
   warnOnReservedInternalNamePrefix(key, 'remoteAlias');
   if (typeof remote === 'string') {
     // Scoped packages start with '@', so the name/entry separator is the
@@ -177,12 +159,26 @@ export interface ShareItem {
   scope: string;
   from: string;
   shareConfig: SharedConfig &
-    moduleFederationPlugin.SharedConfig & {
-      allowNodeModulesSuffixMatch?: boolean;
-      treeShaking?: TreeShakingConfig;
-      suppressMissingImportWarning?: boolean;
-    };
+    moduleFederationPlugin.SharedConfig &
+    PluginSharedConfig & { __mfConfiguredPackageSubpath?: true };
 }
+
+interface PluginSharedConfig {
+  allowNodeModulesSuffixMatch?: boolean;
+  /** Suppress the missing local dependency warning for `import: false` shares. */
+  suppressMissingImportWarning?: boolean;
+  treeShaking?: TreeShakingConfig;
+}
+
+type SharedOption = PluginSharedConfig &
+  Pick<
+    moduleFederationPlugin.SharedConfig,
+    'eager' | 'import' | 'request' | 'requiredVersion' | 'shareKey' | 'singleton' | 'strictVersion'
+  > & {
+    name?: string;
+    shareScope?: string;
+    version?: string;
+  };
 
 export interface TreeShakingConfig {
   mode: 'server-calc' | 'runtime-infer';
@@ -286,16 +282,16 @@ function isBareSpecifier(specifier: string): boolean {
   );
 }
 
-type ProjectPackageJsonCache = Map<string, Record<string, any> | undefined>;
+type ProjectPackageJsonCache = Map<string, PackageJson | undefined>;
 
 // Reads only `${cwd}/package.json`, no upward walk: a workspace-root
 // declaration is not this project's requirement.
 function readProjectPackageJson(
   cwd: string,
   cache: ProjectPackageJsonCache
-): Record<string, any> | undefined {
+): PackageJson | undefined {
   if (cache.has(cwd)) return cache.get(cwd);
-  let packageJson: Record<string, any> | undefined;
+  let packageJson: PackageJson | undefined;
   try {
     packageJson = JSON.parse(fs.readFileSync(path.join(cwd, 'package.json'), 'utf8'));
   } catch {
@@ -314,17 +310,12 @@ function getLitExportSubpathShares(sharedName: string): string[] {
   const exportsField = installedPackageJson?.packageJson.exports;
   if (!exportsField || typeof exportsField === 'string') return [];
 
-  return Object.keys(exportsField as Record<string, unknown>)
+  return Object.keys(exportsField)
     .filter((key) => key.startsWith('./') && key !== '.' && !key.includes('*'))
     .map((key) => `${sharedName}/${key.slice(2)}`);
 }
 
-type SharedVersionConfig = Pick<
-  moduleFederationPlugin.SharedConfig,
-  'import' | 'requiredVersion'
-> & {
-  version?: string;
-};
+type SharedVersionConfig = Pick<SharedOption, 'import' | 'requiredVersion' | 'version'>;
 
 // Keep the user's settings separate from inferred values so a later root lookup
 // cannot mistake an inferred version for an explicit override.
@@ -392,23 +383,7 @@ export function resolveSharedVersions(shared: NormalizedShared, root: string) {
 
 function normalizeShareItem(
   key: string,
-  shareItem:
-    | string
-    | {
-        name: string;
-        import: moduleFederationPlugin.SharedConfig['import'];
-        version?: string;
-        shareScope?: string;
-        request?: moduleFederationPlugin.SharedConfig['request'];
-        shareKey?: moduleFederationPlugin.SharedConfig['shareKey'];
-        singleton?: boolean;
-        eager?: boolean;
-        requiredVersion?: moduleFederationPlugin.SharedConfig['requiredVersion'];
-        strictVersion?: boolean;
-        allowNodeModulesSuffixMatch?: boolean;
-        suppressMissingImportWarning?: boolean;
-        treeShaking?: TreeShakingConfig;
-      },
+  shareItem: string | SharedOption,
   defaultShareScope: string
 ): ShareItem {
   const treeShaking = typeof shareItem === 'object' ? shareItem.treeShaking : undefined;
@@ -455,7 +430,7 @@ function normalizeShareItem(
         : {};
   const { version, requiredVersion } = resolveSharedVersion(key, config, getPackageDetectionCwd());
   if (typeof shareItem === 'string') {
-    const result: ShareItem = {
+    const result = {
       name: isVersionShorthand ? key : shareItem,
       version,
       scope: defaultShareScope,
@@ -466,7 +441,7 @@ function normalizeShareItem(
         eager: false,
         requiredVersion,
       },
-    };
+    } satisfies ShareItem;
     sharedVersionConfigs.set(result, { ...config });
     return result;
   }
@@ -518,44 +493,22 @@ function normalizeSharedKey(key: string): string {
 }
 
 function normalizeShared(
-  shared:
-    | string[]
-    | Record<
-        string,
-        | string
-        | {
-            name?: string;
-            import?: moduleFederationPlugin.SharedConfig['import'];
-            version?: string;
-            shareScope?: string;
-            request?: moduleFederationPlugin.SharedConfig['request'];
-            shareKey?: moduleFederationPlugin.SharedConfig['shareKey'];
-            singleton?: boolean;
-            eager?: boolean;
-            requiredVersion?: moduleFederationPlugin.SharedConfig['requiredVersion'];
-            strictVersion?: boolean;
-            allowNodeModulesSuffixMatch?: boolean;
-            /** Suppress the missing local dependency warning for `import: false` shares. */
-            suppressMissingImportWarning?: boolean;
-            treeShaking?: TreeShakingConfig;
-          }
-      >
-    | undefined,
+  shared: ModuleFederationOptions['shared'],
   defaultShareScope = 'default'
 ): NormalizedShared {
   explicitSharedKeys = new Set();
   if (!shared) return {};
   const result: NormalizedShared = {};
-  const sourceEntries: Array<[string, string | Record<string, any>]> = [];
+  const sourceEntries: Array<[string, string | SharedOption]> = [];
   if (Array.isArray(shared)) {
     shared.forEach((key) => {
       if (isModuleFederationRuntimePackage(key)) return;
       const normalizedKey = normalizeSharedKey(key);
       const hadConfiguredPackageSubpath =
-        (result[normalizedKey]?.shareConfig as any)?.__mfConfiguredPackageSubpath === true;
+        result[normalizedKey]?.shareConfig?.__mfConfiguredPackageSubpath === true;
       result[normalizedKey] = normalizeShareItem(normalizedKey, normalizedKey, defaultShareScope);
       if (key.endsWith('/') || hadConfiguredPackageSubpath) {
-        (result[normalizedKey].shareConfig as any).__mfConfiguredPackageSubpath = true;
+        result[normalizedKey].shareConfig.__mfConfiguredPackageSubpath = true;
       }
       explicitSharedKeys.add(normalizedKey);
       sourceEntries.push([normalizedKey, normalizedKey]);
@@ -564,20 +517,21 @@ function normalizeShared(
     Object.keys(shared).forEach((key) => {
       if (isModuleFederationRuntimePackage(key)) return;
       const normalizedKey = normalizeSharedKey(key);
-      const value = shared[key] as any;
+      const value = shared[key];
+      const option = typeof value === 'object' ? value : undefined;
       // Updated per package, never cleared: another federation instance keeps its own entries.
       localSourcePackages[
-        typeof value?.import === 'string' &&
-        (value.import.startsWith('.') || path.isAbsolute(value.import))
+        typeof option?.import === 'string' &&
+        (option.import.startsWith('.') || path.isAbsolute(option.import))
           ? 'add'
           : 'delete'
       ](getPackageName(normalizedKey));
       const hadConfiguredPackageSubpath =
-        (result[normalizedKey]?.shareConfig as any)?.__mfConfiguredPackageSubpath === true;
+        result[normalizedKey]?.shareConfig?.__mfConfiguredPackageSubpath === true;
       result[normalizedKey] = normalizeShareItem(normalizedKey, value, defaultShareScope);
-      const requestIsPrefix = typeof value?.request === 'string' && value.request.endsWith('/');
+      const requestIsPrefix = typeof option?.request === 'string' && option.request.endsWith('/');
       if (key.endsWith('/') || requestIsPrefix || hadConfiguredPackageSubpath) {
-        (result[normalizedKey].shareConfig as any).__mfConfiguredPackageSubpath = true;
+        result[normalizedKey].shareConfig.__mfConfiguredPackageSubpath = true;
       }
       explicitSharedKeys.add(normalizedKey);
       sourceEntries.push([normalizedKey, value]);
@@ -587,7 +541,7 @@ function normalizeShared(
   sourceEntries.forEach(([key, value]) => {
     for (const subpathShare of getLitExportSubpathShares(key)) {
       if (result[subpathShare]) continue;
-      result[subpathShare] = normalizeShareItem(subpathShare, value as any, defaultShareScope);
+      result[subpathShare] = normalizeShareItem(subpathShare, value, defaultShareScope);
     }
   });
 
@@ -598,7 +552,7 @@ function isModuleFederationRuntimePackage(key: string): boolean {
   return key === '@module-federation/runtime' || key === '@module-federation/runtime-core';
 }
 
-function normalizeLibrary(library: any): any {
+function normalizeLibrary(library: unknown) {
   if (!library) return undefined;
   return library;
 }
@@ -741,30 +695,8 @@ export type ModuleFederationOptions = {
   injectTreeShakingUsedExports?: boolean;
   treeShakingSharedPlugins?: string[];
   treeShakingSharedExcludePlugins?: string[];
-  shared?:
-    | string[]
-    | Record<
-        string,
-        | string
-        | {
-            name?: string;
-            version?: string;
-            shareScope?: string;
-            request?: moduleFederationPlugin.SharedConfig['request'];
-            shareKey?: moduleFederationPlugin.SharedConfig['shareKey'];
-            singleton?: boolean;
-            eager?: boolean;
-            requiredVersion?: moduleFederationPlugin.SharedConfig['requiredVersion'];
-            strictVersion?: boolean;
-            allowNodeModulesSuffixMatch?: boolean;
-            /** Suppress the missing local dependency warning for `import: false` shares. */
-            suppressMissingImportWarning?: boolean;
-            treeShaking?: TreeShakingConfig;
-            import?: moduleFederationPlugin.SharedConfig['import'];
-          }
-      >
-    | undefined;
-  runtimePlugins?: Array<string | [string, Record<string, unknown>]>;
+  shared?: string[] | Record<string, string | SharedOption> | undefined;
+  runtimePlugins?: RuntimePluginEntry[];
   getPublicPath?: string;
   implementation?: string;
   manifest?: PluginManifestOptions | boolean;
@@ -925,7 +857,7 @@ export type SsrEntryLoaderConfig = {
   fetchMaxBytes?: number;
 };
 
-export interface NormalizedExperimentsOptions {
+interface NormalizedExperimentsOptions {
   externalRuntime: boolean;
   provideExternalRuntime: boolean;
   ssrMode: 'ISLAND' | undefined;
@@ -942,12 +874,12 @@ export interface NormalizedModuleFederationOptions extends Omit<
   ssrFilename?: string;
   ssrEnvironment?: string;
   internalName: string;
-  library: any;
-  remotes: Record<string, RemoteObjectConfig>;
-  runtime: any;
+  library: unknown;
+  remotes: Record<string, NormalizedRemote>;
+  runtime: unknown;
   shareScope: string | string[];
   shared: NormalizedShared;
-  runtimePlugins: Array<string | [string, Record<string, unknown>]>;
+  runtimePlugins: RuntimePluginEntry[];
   implementation: string;
   manifest?: PluginManifestOptions | boolean;
   shareStrategy: ShareStrategy;
@@ -961,10 +893,7 @@ export interface NormalizedModuleFederationOptions extends Omit<
 
 type HostInitInjectLocationOptions = 'entry' | 'html';
 
-interface PluginDevOptions {
-  disableLiveReload?: boolean;
-  disableHotTypesReload?: boolean;
-  disableDynamicRemoteTypeHints?: boolean;
+export interface PluginDevOptions extends moduleFederationPlugin.PluginDevOptions {
   /**
    * Controls cross-federation HMR for remote modules.
    *
@@ -989,61 +918,9 @@ interface PluginDevOptions {
   remoteHmr?: boolean | 'full-reload';
 }
 
-interface RemoteTypeUrl {
-  alias?: string;
-  api: string;
-  zip: string;
-}
-
-interface RemoteTypeUrls {
-  [remoteName: string]: RemoteTypeUrl;
-}
-
-interface PluginDtsOptions {
-  generateTypes?: boolean | DtsRemoteOptions;
-  consumeTypes?: boolean | DtsHostOptions;
-  tsConfigPath?: string;
-  extraOptions?: Record<string, unknown>;
-  implementation?: string;
-  cwd?: string;
-  displayErrorInTerminal?: boolean;
-}
-
-interface DtsRemoteOptions {
-  tsConfigPath?: string;
-  typesFolder?: string;
-  compiledTypesFolder?: string;
-  deleteTypesFolder?: boolean;
-  additionalFilesToCompile?: string[];
-  compilerInstance?: 'tsc' | 'vue-tsc' | 'tspc' | string;
-  compileInChildProcess?: boolean;
-  generateAPITypes?: boolean;
-  extractThirdParty?:
-    | boolean
-    | {
-        exclude?: Array<string | RegExp>;
-      };
-  extractRemoteTypes?: boolean;
-  abortOnError?: boolean;
-  deleteTsConfig?: boolean;
-  afterGenerate?: (
-    options: moduleFederationPlugin.DtsGenerateTypesHookOptions
-  ) => Promise<void> | void;
-}
-
-interface DtsHostOptions {
-  typesFolder?: string;
-  abortOnError?: boolean;
-  remoteTypesFolder?: string;
-  deleteTypesFolder?: boolean;
-  maxRetries?: number;
-  consumeAPITypes?: boolean;
-  runtimePkgs?: string[];
-  remoteTypeUrls?: (() => Promise<RemoteTypeUrls>) | RemoteTypeUrls;
-  timeout?: number;
-  family?: 0 | 4 | 6;
-  typesOnBuild?: boolean;
-}
+type PluginDtsOptions = Omit<moduleFederationPlugin.PluginDtsOptions, 'generateTypes'> & {
+  generateTypes?: boolean | Omit<moduleFederationPlugin.DtsRemoteOptions, 'outputDir'>;
+};
 
 let config: NormalizedModuleFederationOptions;
 let explicitSharedKeys: Set<string> = new Set();
@@ -1124,7 +1001,7 @@ export function isExplicitSharedKey(key: string, options?: NormalizedModuleFeder
 export function getNormalizeShareItem(
   key: string,
   options: NormalizedModuleFederationOptions = getNormalizeModuleFederationOptions()
-) {
+): ShareItem | undefined {
   // Registration must reuse the same prefix match as import interception.
   const matchedKey = findSharedKey(key, options.shared);
   const shareItem =
@@ -1161,7 +1038,7 @@ export function normalizeModuleFederationOptions(
   // Match webpack: items without their own shareScope inherit the plugin-level
   // one. Multi-scope arrays keep the 'default' fallback the runtime unions.
   const defaultShareScope = typeof options.shareScope === 'string' ? options.shareScope : 'default';
-  const normalized: NormalizedModuleFederationOptions = {
+  const normalized = {
     exposes: normalizeExposes(options.exposes),
     filename: options.filename || 'remoteEntry-[hash]',
     ssrFilename: options.ssrFilename || undefined,
@@ -1205,7 +1082,7 @@ export function normalizeModuleFederationOptions(
     disableShared: options.disableShared,
     disableSnapshot: options.disableSnapshot,
     experiments: normalizeExperiments(options.experiments),
-  };
+  } satisfies NormalizedModuleFederationOptions;
   if (normalized.experiments.ssrMode === 'ISLAND' && Object.hasOwn(normalized.shared, 'react')) {
     mfWarn(
       'Island expose generation is disabled because experiments.ssrMode is "ISLAND" and React is configured as shared. ' +

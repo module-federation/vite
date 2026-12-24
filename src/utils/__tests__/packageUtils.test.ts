@@ -1,3 +1,4 @@
+import type { HookContext } from '../viteTypes';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
@@ -1948,7 +1949,10 @@ describe('shared cache key parity', () => {
 });
 
 describe('supportsCodeSplittingGroupDebugName', () => {
-  const ctx = (rolldownVersion?: string) => ({ meta: { rolldownVersion } });
+  const ctx = (rolldownVersion?: string): HookContext =>
+    rolldownVersion
+      ? { meta: { viteVersion: '8.0.0', rolldownVersion } }
+      : { meta: { viteVersion: '7.0.0' } };
 
   it.each(['1.2.10', '1.2.11', '1.3.0', '2.0.0', '1.2.10-beta.1'])(
     'returns true for Rolldown %s',

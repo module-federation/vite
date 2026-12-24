@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { isCSSRequest, type Plugin, type ResolvedConfig, type Rollup } from 'vite';
+import { isCSSRequest, type Plugin, type Rollup } from 'vite';
 import { CodeRewriter } from '../utils/codeRewriter';
 import { collectStaticChunks } from '../utils/cssModuleHelpers';
 import {
@@ -15,6 +15,7 @@ import {
   getSharePreloadsPlaceholder,
   getUsedShares,
 } from '../virtualModules/virtualRemoteEntry';
+import type { ViteConfig } from '../utils/viteTypes';
 
 const isRemovedCssChunk = ({ moduleIds, modules }: Rollup.RenderedChunk) =>
   moduleIds.some(isCSSRequest) &&
@@ -114,7 +115,7 @@ export default function pluginSharePreloads(options: NormalizedModuleFederationO
     },
   ];
 
-  let viteConfig: ResolvedConfig;
+  let viteConfig: ViteConfig;
 
   return {
     name: 'module-federation-share-preloads',

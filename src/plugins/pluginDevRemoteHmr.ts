@@ -1,4 +1,4 @@
-import type { HtmlTagDescriptor, Plugin, ViteDevServer } from 'vite';
+import type { HtmlTagDescriptor, Plugin } from 'vite';
 import {
   hasRemotes,
   isRemoteContainer,
@@ -11,6 +11,7 @@ import {
   setupRemoteBroadcast,
   setupRemoteMetadataEndpoint,
 } from './hmr/fullReload';
+import type { DevServer } from '../utils/viteTypes';
 
 /**
  * Clears the federation runtime's `moduleCache` on every Vite `vite:beforeUpdate`
@@ -33,14 +34,12 @@ if (import.meta.hot) {
   });
 }`;
 
-export type HmrStrategy = 'full-reload' | 'native';
+type HmrStrategy = 'full-reload' | 'native';
 
-export interface VitePluginLike {
-  name: string;
-}
+type VitePluginLike = Pick<Plugin, 'name'>;
 
 export interface AdapterContext {
-  server: ViteDevServer;
+  server: DevServer;
   options: NormalizedModuleFederationOptions;
 }
 
@@ -88,7 +87,7 @@ export interface HmrAdapter {
   };
 }
 
-export const HMR_ADAPTERS: readonly HmrAdapter[] = [reactAdapter, vueAdapter];
+export const HMR_ADAPTERS = [reactAdapter, vueAdapter] as const satisfies readonly HmrAdapter[];
 
 export function resolveAdapters(plugins: readonly VitePluginLike[]): HmrAdapter[] {
   const pluginNames = new Set(plugins.map((p) => p.name));
@@ -142,11 +141,11 @@ export function shouldIgnoreFile(file: string, options: NormalizedModuleFederati
 }
 
 function collectHostTags(
-  server: ViteDevServer,
+  server: DevServer,
   options: NormalizedModuleFederationOptions,
   adapters: readonly HmrAdapter[]
 ) {
-  const ctx: AdapterContext = { server, options };
+  const ctx = { server, options } satisfies AdapterContext;
 
   const tags: HtmlTagDescriptor[] = [];
   for (const adapter of adapters) {
@@ -177,7 +176,7 @@ export default function pluginDevRemoteHmr(options: NormalizedModuleFederationOp
   let adapters: readonly HmrAdapter[] = [];
   let strategy: HmrStrategy = 'full-reload';
   let root: string | undefined;
-  let devServer: ViteDevServer | undefined;
+  let devServer: DevServer | undefined;
 
   return {
     name: 'module-federation-dev-remote-hmr',
@@ -219,9 +218,7 @@ export default function pluginDevRemoteHmr(options: NormalizedModuleFederationOp
       order: 'pre',
       handler(id) {
         if (!isRemote || !isRemoteHmrEnabled(options.dev) || !root) return;
-        const isBundled =
-          (this as { environment?: { config?: { isBundled?: boolean } } }).environment?.config
-            ?.isBundled === true;
+        const isBundled = this.environment?.config?.isBundled === true;
         for (const adapter of adapters) {
           const code = adapter.remote?.load?.(id, { root, isBundled });
           if (code !== undefined) return code;

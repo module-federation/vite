@@ -139,12 +139,12 @@ const NATIVE_FUNCTION_SOURCE = /\{\s*\[native code\]\s*\}\s*$/;
 
 // A method name is an identifier, a string literal or a number (`'a-b'() {}`).
 const METHOD_NAME = String.raw`(?:${JS_IDENTIFIER_PATTERN}|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|\d[\w.]*)`;
-const METHOD_SHORTHAND_PATTERNS: Array<[RegExp, string]> = [
+const METHOD_SHORTHAND_PATTERNS = [
   [new RegExp(String.raw`^async\s*\*\s*${METHOD_NAME}\s*(\([\s\S]*)$`, 'u'), 'async function* '],
   [new RegExp(String.raw`^\*\s*${METHOD_NAME}\s*(\([\s\S]*)$`, 'u'), 'function* '],
   [new RegExp(String.raw`^async\s+${METHOD_NAME}\s*(\([\s\S]*)$`, 'u'), 'async function '],
   [new RegExp(String.raw`^${METHOD_NAME}\s*(\([\s\S]*)$`, 'u'), 'function '],
-];
+] satisfies Array<[RegExp, string]>;
 
 /**
  * Turns `Function#toString()` output into a JS expression that is valid as an

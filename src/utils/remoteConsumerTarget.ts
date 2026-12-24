@@ -1,5 +1,8 @@
+import type { SsrEnvironmentConfig } from './ssrCapabilities';
+import type { HookContext } from './viteTypes';
+
 /** Where a remote virtual wrapper is consumed (Vite environment or legacy unified). */
-export type RemoteConsumerTarget = 'client' | 'server';
+type RemoteConsumerTarget = 'client' | 'server';
 
 /**
  * `unified` keeps a single wrapper with runtime `typeof window` checks (Vite 5,
@@ -8,11 +11,11 @@ export type RemoteConsumerTarget = 'client' | 'server';
  */
 export type RemoteConsumer = RemoteConsumerTarget | 'unified';
 
-export function getPluginEnvironmentName(ctx: unknown): string | undefined {
+export function getPluginEnvironmentName(ctx: HookContext | null | undefined): string | undefined {
   if (ctx == null || typeof ctx !== 'object') return undefined;
-  const environment = (ctx as Record<string, unknown>)['environment'];
+  const environment = ctx['environment'];
   if (environment == null || typeof environment !== 'object') return undefined;
-  const name = (environment as Record<string, unknown>)['name'];
+  const name = environment['name'];
   return typeof name === 'string' ? name : undefined;
 }
 
@@ -22,18 +25,20 @@ export function getPluginEnvironmentName(ctx: unknown): string | undefined {
  * the name only when it is missing. Returns `undefined` when the hook has no
  * environment context at all (Vite 5).
  */
-export function resolveEnvironmentConsumerTarget(ctx: unknown): RemoteConsumerTarget | undefined {
+export function resolveEnvironmentConsumerTarget(
+  ctx: HookContext | null | undefined
+): RemoteConsumerTarget | undefined {
   if (ctx == null || typeof ctx !== 'object') return undefined;
-  const environment = (ctx as Record<string, unknown>)['environment'];
+  const environment = ctx['environment'];
   if (environment == null || typeof environment !== 'object') return undefined;
-  const consumer = (environment as { config?: { consumer?: unknown } }).config?.consumer;
+  const consumer = environment.config?.consumer;
   if (consumer === 'client' || consumer === 'server') return consumer;
   const envName = getPluginEnvironmentName(ctx);
   return !envName || envName === 'client' ? 'client' : 'server';
 }
 
 /** Hooks without an environment context (Vite 5) keep their client build behavior. */
-export function isClientEnvironment(ctx: unknown): boolean {
+export function isClientEnvironment(ctx: HookContext | null | undefined): boolean {
   return resolveEnvironmentConsumerTarget(ctx) !== 'server';
 }
 
@@ -43,8 +48,8 @@ export function isClientEnvironment(ctx: unknown): boolean {
  * the legacy root `build.ssr` flag.
  */
 export function isServerBuildContext(
-  ctx: unknown,
-  config: { build?: { ssr?: boolean | string } } | undefined
+  ctx: HookContext | null | undefined,
+  config: SsrEnvironmentConfig | undefined
 ): boolean {
   return isServerContext(ctx, Boolean(config?.build?.ssr));
 }
@@ -54,13 +59,16 @@ export function isServerBuildContext(
  * (Vite 5) use `legacySsr`, such as the root `build.ssr` flag or the load
  * hook's `ssr` option.
  */
-export function isServerContext(ctx: unknown, legacySsr: boolean): boolean {
+export function isServerContext(ctx: HookContext | null | undefined, legacySsr: boolean): boolean {
   const target = resolveEnvironmentConsumerTarget(ctx);
   if (target) return target === 'server';
   return legacySsr;
 }
 
-export function resolveRemoteConsumer(ctx: unknown, hasMultiEnvironment: boolean): RemoteConsumer {
+export function resolveRemoteConsumer(
+  ctx: HookContext | null | undefined,
+  hasMultiEnvironment: boolean
+): RemoteConsumer {
   if (!hasMultiEnvironment) return 'unified';
   return resolveEnvironmentConsumerTarget(ctx) ?? 'client';
 }
@@ -71,7 +79,7 @@ export function resolveRemoteConsumer(ctx: unknown, hasMultiEnvironment: boolean
  * manifest are not emitted there.
  */
 export function isDedicatedSsrEnvironment(
-  ctx: unknown,
+  ctx: HookContext | null | undefined,
   options: { ssrEnvironment?: string }
 ): boolean {
   return !!options.ssrEnvironment && getPluginEnvironmentName(ctx) === options.ssrEnvironment;

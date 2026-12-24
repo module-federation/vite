@@ -1,9 +1,9 @@
-import type { ViteDevServer } from 'vite';
 import { formatDevServerHostForOrigin, watchFileEvents } from '../../utils/devServerHost';
 import { mfWarn } from '../../utils/logger';
 import type { NormalizedModuleFederationOptions } from '../../utils/normalizeModuleFederationOptions';
 import { getBasePathname } from '../../utils/pathNormalization';
 import { shouldIgnoreFile } from '../pluginDevRemoteHmr';
+import type { DevServer } from '../../utils/viteTypes';
 
 const REMOTE_HMR_ENDPOINT = '__mf_hmr';
 export const REMOTE_HMR_EVENT = 'mf:remote-update';
@@ -27,7 +27,7 @@ function getHmrWsPath(base: string, hmrPath?: string) {
   return `${trimmedBase}/${trimmedPath}`;
 }
 
-function getRemoteHmrWsUrl(server: ViteDevServer) {
+function getRemoteHmrWsUrl(server: DevServer) {
   const hmr = server.config.server.hmr;
   const protocol =
     hmr && typeof hmr === 'object' && hmr.protocol
@@ -46,14 +46,14 @@ function getRemoteHmrWsUrl(server: ViteDevServer) {
   return `${protocol}://${hostname}:${port}${path}?token=${server.config.webSocketToken}`;
 }
 
-function getLocalFallbackOrigin(server: ViteDevServer) {
+function getLocalFallbackOrigin(server: DevServer) {
   const protocol = server.config.server.https ? 'https' : 'http';
   const host = formatDevServerHostForOrigin(server.config.server.host);
   const port = server.config.server.port || 5173;
   return `${protocol}://${host}:${port}`;
 }
 
-function getRemoteHmrEndpoint(remoteEntry: string, server: ViteDevServer) {
+function getRemoteHmrEndpoint(remoteEntry: string, server: DevServer) {
   try {
     const remoteManifestUrl = new URL(remoteEntry, getLocalFallbackOrigin(server));
     const parts = remoteManifestUrl.pathname.split('/').filter(Boolean);
@@ -100,7 +100,7 @@ function getStringPreview(value: unknown, max = 180) {
  * under `'full-reload'` it's the discovery hop for the host relay.
  */
 export function setupRemoteMetadataEndpoint(
-  server: ViteDevServer,
+  server: DevServer,
   options: NormalizedModuleFederationOptions
 ) {
   const endpointPath = getRemoteHmrPath(server.config.base);
@@ -133,7 +133,7 @@ export function setupRemoteMetadataEndpoint(
  * Only called under the `'full-reload'` strategy.
  */
 export function setupRemoteBroadcast(
-  server: ViteDevServer,
+  server: DevServer,
   options: NormalizedModuleFederationOptions
 ) {
   const broadcast = (file: string) => {
@@ -166,7 +166,7 @@ export function setupRemoteBroadcast(
  * Only called under the `'full-reload'` strategy.
  */
 export function setupHostFullReloadRelay(
-  server: ViteDevServer,
+  server: DevServer,
   options: NormalizedModuleFederationOptions
 ) {
   const connections: WebSocket[] = [];

@@ -2,12 +2,7 @@ import * as path from 'node:path';
 import type { Plugin } from 'vite';
 import { createCodePositionMap } from '../utils/codePositionMap';
 import { CodeRewriter } from '../utils/codeRewriter';
-import {
-  collectStaticChunks,
-  stripKnownJsExtension,
-  type OutputBundleItem,
-  type OutputChunkWithViteMetadata,
-} from '../utils/cssModuleHelpers';
+import { collectStaticChunks, stripKnownJsExtension } from '../utils/cssModuleHelpers';
 import {
   getNormalizeShareItem,
   isRemoteContainer,
@@ -25,13 +20,14 @@ import {
   getRuntimeInitStatusImportId,
 } from '../virtualModules/virtualRuntimeInitStatus';
 import { getLoadShareModulePath } from '../virtualModules/virtualShared_preBuild';
+import type { OutputBundle, OutputChunk, ViteConfig } from '../utils/viteTypes';
 
 /**
  * `meta.chunks` of a `renderChunk` hook, in Rollup and Rolldown alike. File names
  * still carry hash placeholders here; `imports` and `dynamicImports` use the same
  * placeholder names, so the graph is consistent within one render.
  */
-type RenderedChunks = Record<string, OutputBundleItem>;
+type RenderedChunks = OutputBundle;
 
 interface LazyShareGraph {
   /** Consume-only shares no startup chunk reaches through static imports. */
@@ -40,7 +36,7 @@ interface LazyShareGraph {
   sharesByChunk: Map<string, string[]>;
 }
 
-const chunkModuleIds = (chunk: OutputChunkWithViteMetadata) => [
+const chunkModuleIds = (chunk: OutputChunk) => [
   ...(chunk.facadeModuleId ? [chunk.facadeModuleId] : []),
   ...(chunk.moduleIds ?? Object.keys(chunk.modules ?? {})),
 ];
@@ -107,7 +103,7 @@ const QUOTES = ['"', "'", '`'];
  * reached statically from an entry or an expose keeps loading during `init()`.
  */
 export function pluginLazyConsumeOnlyShares(options: NormalizedModuleFederationOptions): Plugin {
-  let viteConfig: { root?: string; build?: { ssr?: boolean | string } } | undefined;
+  let viteConfig: ViteConfig | undefined;
   const graphs = new WeakMap<object, LazyShareGraph>();
   const helperName = `__mfLoadLazyShares_${options.internalName.replace(/[^A-Za-z0-9_$]/g, '_')}`;
 
@@ -115,11 +111,11 @@ export function pluginLazyConsumeOnlyShares(options: NormalizedModuleFederationO
     name: 'module-federation:lazy-consume-only-shares',
     apply: 'build',
     configResolved(config) {
-      viteConfig = config as typeof viteConfig;
+      viteConfig = config;
     },
     renderChunk(code, chunk, outputOptions, meta) {
-      const renderedChunk = chunk as unknown as OutputChunkWithViteMetadata;
-      const chunks = (meta as { chunks?: RenderedChunks } | undefined)?.chunks;
+      const renderedChunk = chunk;
+      const chunks = meta?.chunks;
       if (!chunks || !isRemoteContainer(options)) return null;
       if (isServerBuildContext(this, viteConfig)) return null;
 

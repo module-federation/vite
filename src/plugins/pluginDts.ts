@@ -12,26 +12,26 @@ import {
 } from '@module-federation/dts-plugin';
 import { rpc, type DTSManagerOptions } from '@module-federation/dts-plugin/core';
 import * as path from 'node:path';
-import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite';
+import type { Plugin } from 'vite';
 import { normalizePathForImport } from '../utils/buildPaths';
 import { getBasePathname } from '../utils/pathNormalization';
 import { watchFileEvents } from '../utils/devServerHost';
 import { DEFAULT_PUBLIC_TYPES_FOLDER } from '../utils/dtsConstants';
-import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
+import type {
+  NormalizedModuleFederationOptions,
+  PluginDevOptions,
+} from '../utils/normalizeModuleFederationOptions';
 import { hasPackageDependency, resolveImportPath } from '../utils/packageUtils';
 import { createModuleFederationError, mfError } from '../utils/logger';
+import type { DevServer, ViteConfig } from '../utils/viteTypes';
 
-type DevOptions = {
-  disableLiveReload?: boolean;
-  disableHotTypesReload?: boolean;
-  disableDynamicRemoteTypeHints?: boolean;
-};
+type DevOptions = Omit<PluginDevOptions, 'remoteHmr'>;
 
-const DEFAULT_DEV_OPTIONS: Required<DevOptions> = {
+const DEFAULT_DEV_OPTIONS = {
   disableLiveReload: true,
   disableHotTypesReload: false,
   disableDynamicRemoteTypeHints: false,
-};
+} satisfies Required<DevOptions>;
 
 const DYNAMIC_HINTS_PLUGIN = '@module-federation/dts-plugin/dynamic-remote-type-hints-plugin';
 
@@ -73,11 +73,8 @@ const getIPv4 = () => {
 const DEV_TYPES_FOLDER = '.dev-server';
 const UPDATE_DEBOUNCE_MS = 300;
 
-type DevWorkerOptions = DTSManagerOptions & {
-  name: string;
-  disableLiveReload?: boolean;
-  disableHotTypesReload?: boolean;
-};
+type DevWorkerOptions = DTSManagerOptions &
+  Omit<DevOptions, 'disableDynamicRemoteTypeHints'> & { name: string };
 
 const forkDevWorkerPath = (() => {
   return resolveImportPath('@module-federation/dts-plugin/dist/fork-dev-worker.js');
@@ -146,7 +143,7 @@ const buildDtsModuleFederationConfig = (
   };
 };
 
-const resolveOutputDir = (config: ResolvedConfig): string => {
+const resolveOutputDir = (config: ViteConfig): string => {
   const { outDir } = config.build;
   if (path.isAbsolute(outDir)) {
     return normalizePathForImport(path.relative(config.root, outDir));
@@ -291,26 +288,24 @@ const normalizeDevDtsOptions = (
   dts: NormalizedModuleFederationOptions['dts'],
   context: string
 ): moduleFederationPlugin.PluginDtsOptions | false => {
-  const defaultGenerateTypes: moduleFederationPlugin.DtsRemoteOptions = {
+  const defaultGenerateTypes = {
     compileInChildProcess: true,
-  };
-  const defaultConsumeTypes: moduleFederationPlugin.DtsHostOptions = {
+  } satisfies moduleFederationPlugin.DtsRemoteOptions;
+  const defaultConsumeTypes = {
     consumeAPITypes: true,
-  };
+  } satisfies moduleFederationPlugin.DtsHostOptions;
 
   return normalizeOptions<moduleFederationPlugin.PluginDtsOptions>(
-    isTSProject(dts as moduleFederationPlugin.ModuleFederationPluginOptions['dts'], context),
+    isTSProject(dts, context),
     {
       generateTypes: defaultGenerateTypes,
       consumeTypes: defaultConsumeTypes,
       extraOptions: {},
       displayErrorInTerminal:
-        typeof dts === 'object' && dts
-          ? (dts as moduleFederationPlugin.PluginDtsOptions).displayErrorInTerminal
-          : undefined,
+        typeof dts === 'object' && dts ? dts.displayErrorInTerminal : undefined,
     },
     'mfOptions.dts'
-  )(dts as moduleFederationPlugin.PluginDtsOptions | boolean | undefined);
+  )(dts);
 };
 
 const logDtsError = (error: unknown, dtsOptions?: NormalizedModuleFederationOptions['dts']) => {
@@ -335,12 +330,12 @@ export default function pluginDts(options: NormalizedModuleFederationOptions): P
     ...baseDtsModuleFederationConfig,
     dts: resolveDtsPluginOptions(options.dts, options, context),
   });
-  let resolvedConfig: ResolvedConfig | undefined;
+  let resolvedConfig: ViteConfig | undefined;
   let devWorker: DevWorker | undefined;
   let normalizedDevOptions: DevOptions | false | undefined;
   let hasGeneratedBundle = false;
 
-  const devPlugin: Plugin = {
+  const devPlugin = {
     name: 'module-federation-dts-dev',
     apply: 'serve',
     config(config) {
@@ -363,7 +358,7 @@ export default function pluginDts(options: NormalizedModuleFederationOptions): P
     configResolved(config) {
       resolvedConfig = config;
     },
-    configureServer(server: ViteDevServer) {
+    configureServer(server: DevServer) {
       if (!normalizedDevOptions || !resolvedConfig) {
         return;
       }
@@ -384,7 +379,7 @@ export default function pluginDts(options: NormalizedModuleFederationOptions): P
       const outputDir = resolveOutputDir(resolvedConfig);
       const dtsModuleFederationConfig = getDtsModuleFederationConfig(resolvedConfig.root);
       const normalizedDtsOptions = normalizeDevDtsOptions(
-        dtsModuleFederationConfig.dts as NormalizedModuleFederationOptions['dts'],
+        dtsModuleFederationConfig.dts,
         resolvedConfig.root
       );
 
@@ -502,9 +497,9 @@ export default function pluginDts(options: NormalizedModuleFederationOptions): P
         logDtsError(error, normalizedDtsOptions);
       });
     },
-  };
+  } satisfies Plugin;
 
-  const buildPlugin: Plugin = {
+  const buildPlugin = {
     name: 'module-federation-dts-build',
     apply: 'build',
     configResolved(config) {
@@ -579,7 +574,7 @@ export default function pluginDts(options: NormalizedModuleFederationOptions): P
         logDtsError(error, normalizedDtsOptions);
       }
     },
-  };
+  } satisfies Plugin;
 
   return [devPlugin, buildPlugin];
 }
