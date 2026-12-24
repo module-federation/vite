@@ -592,7 +592,7 @@ federation({
 });
 ```
 
-The flag only applies to `vite dev`: in a build, starting the scan costs more time than it saves. It has no effect without `shared` or `remotes`, because there is nothing to scan for.
+The flag only applies to `vite dev`.
 
 - The scan runs in a short-lived process, so its memory is released before your app is served. Starting that process takes about 50 ms: small apps start slightly slower with the flag, large ones much faster.
 - **Vite 5–7** do not include Rolldown. The plugin warns and uses the JavaScript scan.

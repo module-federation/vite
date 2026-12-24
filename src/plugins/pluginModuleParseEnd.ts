@@ -187,7 +187,7 @@ function matchesExternal(
   });
 }
 
-function getConfiguredInputImports(input: unknown): string[] {
+export function getConfiguredInputImports(input: unknown): string[] {
   if (typeof input === 'string') return [input];
   if (Array.isArray(input))
     return input.filter((entry): entry is string => typeof entry === 'string');

@@ -22,6 +22,7 @@ import pluginLazyConsumeOnlyShares from './plugins/pluginLazyConsumeOnlyShares';
 import pluginManifest from './plugins/pluginMFManifest';
 import pluginModuleParseEnd, {
   createModuleParseController,
+  getConfiguredInputImports,
   getSharedRequireSignal,
 } from './plugins/pluginModuleParseEnd';
 import pluginProxyRemoteEntry from './plugins/pluginProxyRemoteEntry';
@@ -43,6 +44,7 @@ import aliasToArrayPlugin from './utils/aliasToArrayPlugin';
 import { watchFileEvents } from './utils/devServerHost';
 import { escapeRegExp } from './utils/regexEscape';
 import { isServerContext } from './utils/remoteConsumerTarget';
+import { collectRemoteDependencies, type RemoteDependencyCache } from './utils/remoteDependencies';
 import {
   collectLoadShareProxyChunks,
   collectSystemProxyInfos,
@@ -53,7 +55,7 @@ import { normalizePathForImport } from './utils/buildPaths';
 import { inlineDeferredPrebuildNamespaceHelper } from './utils/deferredPrebuildHelper';
 import { pluginHostProvidesAllSharedHost } from './plugins/pluginHostProvidesAllSharedHost';
 import { pluginHostProvidesAllSharedRemote } from './plugins/pluginHostProvidesAllSharedRemote';
-import { getIgnoredOptionWarning } from './utils/hostProvidesAllShared';
+import { getIgnoredOptionWarning, isRemoteSpecifier } from './utils/hostProvidesAllShared';
 import { createModuleFederationError, mfWarn } from './utils/logger';
 import { mapCodeToCodeWithSourcemap } from './utils/mapCodeToCodeWithSourcemap';
 import { getSharedExportConditions } from './utils/sharedExportConditions';
@@ -1330,8 +1332,35 @@ export default __mfShared.default ?? __mfShared;`,
       }
     },
 
-    buildStart() {
+    buildStart(inputOptions) {
+      const inputs = getConfiguredInputImports(inputOptions?.input);
+      const hasOnlyHtmlInputs =
+        inputs.length > 0 && inputs.every((input) => input.endsWith('.html'));
+      if (options.hostInitInjectLocation === 'html' && hasOnlyHtmlInputs) return;
       scanBuildEntryImports?.();
+    },
+
+    async buildEnd() {
+      if (!scanBuildEntryImports) return;
+
+      const remoteNames = Object.keys(remotes);
+      const cache: RemoteDependencyCache = new Map();
+      const startupModules = Array.from(this.getModuleIds())
+        .filter((id) => id.endsWith('.html'))
+        .flatMap((id) => this.getModuleInfo(id)?.importedIds ?? []);
+
+      for (const id of startupModules) {
+        const requests = await collectRemoteDependencies(
+          this,
+          id,
+          (source) => isRemoteSpecifier(source, remoteNames),
+          { followDynamicImports: false, cache, isGraphComplete: true }
+        );
+        registerScannedImports(options, {
+          imports: requests.map((source) => ({ source, isPreloaded: true })),
+          hasJsxSource: false,
+        });
+      }
     },
 
     configResolved(config) {
