@@ -228,6 +228,28 @@ describe('pluginProxyRemotes', () => {
     expect(code).toContain('import("scheduler/SchedulePanel")');
   });
 
+  it.each([
+    ['scheduler', true],
+    ['scheduler/Button', true],
+    ['scheduler?mf-island', true],
+    ['@scope/ui.kit/Button', true],
+    ['scheduler-utils', false],
+    ['./scheduler', false],
+    ['@scope/ui-kit/Button', false],
+  ])('passes %s to resolveId: %s', (source, passes) => {
+    const { resolveId } = pluginProxyRemotes(
+      normalizeModuleFederationOptions({
+        name: 'host',
+        remotes: {
+          scheduler: 'scheduler@http://example.com/remoteEntry.js',
+          '@scope/ui.kit': 'uiKit@http://example.com/remoteEntry.js',
+        },
+      })
+    ) as { resolveId: { filter: { id: RegExp[] } } };
+
+    expect(resolveId.filter.id.some((pattern) => pattern.test(source))).toBe(passes);
+  });
+
   it('still proxies bare remote ids from app importers via resolveId', () => {
     const plugin = pluginProxyRemotes(
       normalizeModuleFederationOptions({

@@ -32,14 +32,25 @@ describe('createCodePositionMap', () => {
   it.each([
     ['else', "if (a) b(); else /'/.test(c); export const answer = 1; // it's done"],
     ['do', "do /'/.test(c); while (0); export const answer = 1; // it's done"],
+    ['export default', "export default /'/; export const answer = 1; // it's done"],
   ])('masks a regular expression after `%s`', (_keyword, source) => {
     const positions = createCodePositionMap(source);
 
     expect(positions[source.indexOf('/')]).toBe(0);
-    expect(positions[source.indexOf('export')]).toBe(1);
+    expect(positions[source.lastIndexOf('export')]).toBe(1);
   });
 
-  it.each(['else', 'do', 'in', 'new', 'delete', 'return'])(
+  it('masks a default-exported regex across a comment and a slash in a character class', () => {
+    const pattern = '/[a/b]/g';
+    const source = `export default /* pattern */ ${pattern}; export const answer = 1;`;
+    const positions = createCodePositionMap(source);
+    const start = source.indexOf(pattern);
+
+    expect(positions.slice(start, start + pattern.length)).not.toContain(1);
+    expect(positions[source.indexOf('export const')]).toBe(1);
+  });
+
+  it.each(['else', 'do', 'in', 'new', 'delete', 'return', 'default'])(
     'treats a slash after a `.%s` member as division',
     (keyword) => {
       const source = `const ratio = a.${keyword} / 2; const text = 'x/y'; export const answer = 1;`;
@@ -49,6 +60,23 @@ describe('createCodePositionMap', () => {
       expect(positions[source.indexOf('export')]).toBe(1);
     }
   );
+
+  it.each(['default', 'in'])('treats a slash after a private `#%s` member as division', (name) => {
+    const source = `class A { #${name} = 4; half() { return this.#${name} / 2 } } export const answer = 1 / 2;`;
+    const positions = createCodePositionMap(source);
+
+    expect(positions[source.indexOf('/')]).toBe(1);
+    expect(positions[source.indexOf('export')]).toBe(1);
+  });
+
+  it.each([
+    ['a `default:` clause', 'switch (x) { default: a / b / c }'],
+    ['an identifier starting with `default`', 'const half = c ? default_ / 2 : 0;'],
+  ])('keeps division in %s distinct from a regex', (_name, prefix) => {
+    const source = `${prefix} export const answer = 1 / 2;`;
+
+    expect(createCodePositionMap(source)).not.toContain(0);
+  });
 
   it.each(['await', 'new', 'typeof', 'void'])(
     'masks a regular expression after a spread `...%s`',

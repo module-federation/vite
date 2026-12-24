@@ -5,10 +5,11 @@
  * This plugin waits until all modules are built, then exposes them together.
  */
 import type { Plugin } from 'vite';
+import { resolveExposeImport } from '../utils/buildPaths';
 import { mfWarn } from '../utils/logger';
 import { resolveInternally } from '../utils/sharedSource';
 
-type ParseCompletion =
+export type ParseCompletion =
   | { complete: true; reason: 'graph-complete' }
   | {
       complete: false;
@@ -26,6 +27,9 @@ export function createModuleParseController() {
     }),
     parseStartSet: new Set<string>(),
     parseEndSet: new Set<string>(),
+    // Rollup loads chunks other plugins emit while `buildStart` is still resolving
+    // the entries below; the barrier must not complete on those alone.
+    entriesSeeded: false,
     // One discard warning per build, however many shared consumers ask for the
     // analysis after the barrier gave up.
     discardWarned: false,
@@ -33,18 +37,35 @@ export function createModuleParseController() {
     // Ids already sent through `this.resolve` to determine externality, so each
     // one is probed at most once per build.
     resolutionProbed: new Set<string>(),
+    pendingProbes: new Map<string, () => void>(),
     // Modules the build graph reaches from an entry. Rollup's `this.load` (the
     // CommonJS plugin calls it to inspect every possible CJS import) parses a
     // module without loading its imports, so its imports only count once a
     // reached module imports it; until then they wait in `deferredImports`.
     reached: new Set<string>(),
     deferredImports: new Map<string, () => void>(),
+    sharedRequireSignals: new Map<string, { promise: Promise<void>; resolve: () => void }>(),
     lastLoadedModule: '',
     lastParsedModule: '',
   };
 }
 
 type ModuleParseController = ReturnType<typeof createModuleParseController>;
+
+/**
+ * Settles once a file requires `source`. Vite 5-7's CommonJS plugin loads a required module before
+ * it finishes parsing the importer, so a wrapper that waits for `parsePromise` would deadlock.
+ */
+export function getSharedRequireSignal(controller: ModuleParseController, source: string) {
+  let signal = controller.sharedRequireSignals.get(source);
+  if (!signal) {
+    let resolve!: () => void;
+    const promise = new Promise<void>((settle) => (resolve = settle));
+    signal = { promise, resolve };
+    controller.sharedRequireSignals.set(source, signal);
+  }
+  return signal;
+}
 
 function clearParseTimeout(controller: ModuleParseController) {
   if (controller.parseTimeout) {
@@ -65,10 +86,13 @@ function resetParseState(controller: ModuleParseController) {
   clearSettleTimeout(controller);
   controller.parseStartSet = new Set();
   controller.parseEndSet = new Set();
+  controller.entriesSeeded = false;
   controller.externalSet = new Set();
   controller.resolutionProbed = new Set();
+  controller.pendingProbes = new Map();
   controller.reached = new Set();
   controller.deferredImports = new Map();
+  controller.sharedRequireSignals = new Map();
   controller.discardWarned = false;
   controller.lastLoadedModule = '';
   controller.lastParsedModule = '';
@@ -120,13 +144,19 @@ function scheduleParseCompletionCheck(controller: ModuleParseController) {
     // therefore a subset check: every tracked load must have parsed; additional
     // parsed modules do not keep the barrier open.
     const parseCompleted =
+      controller.entriesSeeded &&
       controller.parseStartSet.size > 0 &&
       Array.from(controller.parseStartSet).every((moduleId) =>
         controller.parseEndSet.has(moduleId)
       );
     if (parseCompleted) {
       controller.resolve?.({ complete: true, reason: 'graph-complete' });
+      return;
     }
+
+    const probes = [...controller.pendingProbes.values()];
+    controller.pendingProbes.clear();
+    for (const probe of probes) probe();
   }, 10);
 }
 
@@ -173,44 +203,47 @@ export default function (
   // Large builds can exceed a fixed total timeout while still making progress.
   // Default to an idle timeout so we only force-resolve after parsing stalls.
   const idleTimeout = options.moduleParseIdleTimeout ?? options.moduleParseTimeout;
-  let configuredInputImports: string[] = [];
   let configuredExternal: ExternalOption | undefined;
+  let root: string | undefined;
   return [
     {
       enforce: 'pre',
       name: 'parseStart',
       apply: 'build',
       configResolved(config) {
+        root = config.root;
         const buildOptions = config.build as typeof config.build & {
-          rolldownOptions?: { input?: unknown; external?: ExternalOption };
+          rolldownOptions?: { external?: ExternalOption };
         };
-        configuredInputImports = getConfiguredInputImports(
-          buildOptions.rollupOptions.input ?? buildOptions.rolldownOptions?.input
-        );
         configuredExternal =
           buildOptions.rollupOptions.external ?? buildOptions.rolldownOptions?.external;
       },
-      async buildStart() {
+      async buildStart(inputOptions) {
         resetParseState(controller);
         // The idle timer is armed by the first load: Vite finishes every
         // plugin's buildStart before loading, so time spent there is not idle.
         if (!idleTimeout && options.moduleParseTimeout) {
           setParseTimeout(controller, options.moduleParseTimeout);
         }
-        // Exposed modules and explicit Rollup inputs can be scheduled
+        // Exposed modules and Rollup inputs can be scheduled
         // independently. Seed every known entry before loading starts so one
         // fast entry cannot finalize shared export usage ahead of the others.
         const entryImports = new Set([
           ...(options.exposedModuleImports || []),
-          ...configuredInputImports,
+          ...getConfiguredInputImports(inputOptions?.input),
         ]);
         for (const importSource of entryImports) {
-          const resolved = await this.resolve(importSource);
+          // Relative exposes resolve from the project root, as in proxyRemoteEntry.
+          const resolved =
+            (await this.resolve(importSource)) ??
+            (await this.resolve(resolveExposeImport(importSource, root)));
           if (resolved && !resolved.external && !excludeFn(resolved.id)) {
             controller.parseStartSet.add(resolved.id);
             controller.reached.add(resolved.id);
           }
         }
+        controller.entriesSeeded = true;
+        scheduleParseCompletionCheck(controller);
       },
       load(id) {
         controller.lastLoadedModule = id;
@@ -268,15 +301,17 @@ export default function (
           if (typeof this.resolve !== 'function') return;
           if (controller.resolutionProbed.has(pendingId)) return;
           controller.resolutionProbed.add(pendingId);
-          void resolveInternally(this, pendingId, id)
-            .then((resolved) => {
-              if (!resolved?.external) return;
-              controller.externalSet.add(pendingId);
-              controller.parseStartSet.delete(pendingId);
-              // The dropped id may have been the last one the barrier waited on.
-              scheduleParseCompletionCheck(controller);
-            })
-            .catch(() => {});
+          controller.pendingProbes.set(pendingId, () => {
+            void resolveInternally(this, pendingId, id)
+              .then((resolved) => {
+                if (!resolved?.external) return;
+                controller.externalSet.add(pendingId);
+                controller.parseStartSet.delete(pendingId);
+                // The dropped id may have been the last one the barrier waited on.
+                scheduleParseCompletionCheck(controller);
+              })
+              .catch(() => {});
+          });
         };
         const addPendingIds = (ids: string[] | undefined) => {
           for (const pendingId of ids || []) {
@@ -334,6 +369,7 @@ export default function (
         }
         if (!excludeFn(id)) {
           controller.parseEndSet.add(id);
+          controller.pendingProbes.delete(id);
         }
         scheduleParseCompletionCheck(controller);
       },

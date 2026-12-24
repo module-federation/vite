@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { build as viteBuild } from 'vite';
 import pluginModuleParseEnd, { createModuleParseController } from '../pluginModuleParseEnd';
@@ -260,6 +261,7 @@ describe('pluginModuleParseEnd', () => {
   });
 
   it('probes externals as internal resolves so share hooks ignore them', async () => {
+    vi.useFakeTimers();
     const { controller, parseStart, parseEnd } = getParsePlugins(() => false);
     const resolve = vi.fn(async () => ({ id: '/src/child.ts', external: false }));
     const ctx = { getModuleInfo: () => null, resolve } as any;
@@ -271,6 +273,8 @@ describe('pluginModuleParseEnd', () => {
       importedIds: ['/src/child.ts'],
       dynamicallyImportedIds: [],
     } as never);
+    vi.runOnlyPendingTimers();
+    vi.useRealTimers();
 
     expect(resolve).toHaveBeenCalledWith('/src/child.ts', '/src/main.ts', {
       custom: { __mfSharedEntryLookupImporter: '/src/main.ts' },
@@ -280,6 +284,28 @@ describe('pluginModuleParseEnd', () => {
     await Promise.resolve();
     expect(isSharedEntryLookup('/src/child.ts', '/src/main.ts')).toBe(false);
     expect(controller.externalSet.has('/src/child.ts')).toBe(false);
+  });
+
+  it('does not probe imports that parse before the settle delay', async () => {
+    const { controller, parseStart, parseEnd } = getParsePlugins(() => false);
+    const resolve = vi.fn(async () => ({ id: '/src/child.ts', external: false }));
+    const ctx = { getModuleInfo: () => null, resolve } as any;
+
+    callHook(parseStart.buildStart, ctx, undefined as never);
+    for (const [id, importedIds] of [
+      ['/src/main.ts', ['/src/child.ts']],
+      ['/src/child.ts', []],
+    ] as const) {
+      callHook(parseStart.load, ctx, id);
+      callHook(parseEnd.moduleParsed, ctx, {
+        id,
+        importedIds,
+        dynamicallyImportedIds: [],
+      } as never);
+    }
+
+    expect(await controller.parsePromise).toEqual({ complete: true, reason: 'graph-complete' });
+    expect(resolve).not.toHaveBeenCalled();
   });
 
   it('does not wait for external dependencies discovered during parsing', async () => {
@@ -436,6 +462,66 @@ describe('pluginModuleParseEnd', () => {
     expect(await resolvesQuickly(controller.parsePromise)).toBe(true);
   });
 
+  it('does not complete on an emitted chunk while the entries are still being resolved', async () => {
+    const exposeId = '/src/expose.ts';
+    const emittedId = '/emitted.js';
+    const { controller, parseStart, parseEnd } = getParsePlugins(() => false, ['./src/expose.ts']);
+    let finishResolve!: () => void;
+    const resolving = new Promise<void>((resolve) => (finishResolve = resolve));
+    const ctx = {
+      resolve: async () => {
+        await resolving;
+        return { id: exposeId };
+      },
+    } as any;
+    const parse = (id: string) => {
+      callHook(parseStart.load, ctx, id);
+      callHook(parseEnd.moduleParsed, ctx, {
+        id,
+        importedIds: [],
+        dynamicallyImportedIds: [],
+        importedIdResolutions: [],
+        dynamicallyImportedIdResolutions: [],
+      } as never);
+    };
+
+    const buildStart = callHook(parseStart.buildStart, ctx, undefined as never);
+    // Another plugin's emitted chunk loads and parses before the entries are seeded.
+    parse(emittedId);
+    expect(await resolvesQuickly(controller.parsePromise)).toBe(false);
+
+    finishResolve();
+    await buildStart;
+    expect(await resolvesQuickly(controller.parsePromise)).toBe(false);
+
+    parse(exposeId);
+    expect(await resolvesQuickly(controller.parsePromise)).toBe(true);
+  });
+
+  it('seeds a relative expose that only resolves from the project root', async () => {
+    const { controller, parseStart, parseEnd } = getParsePlugins(() => false, ['./src/expose.ts']);
+    const ctx = {
+      resolve: async (id: string) => (id === '/root/src/expose.ts' ? { id } : null),
+    } as any;
+
+    callHook(parseStart.configResolved, ctx, {
+      root: '/root',
+      build: { rollupOptions: {} },
+    } as never);
+    await callHook(parseStart.buildStart, ctx, undefined as never);
+    callHook(parseStart.load, ctx, '/emitted.js');
+    callHook(parseEnd.moduleParsed, ctx, {
+      id: '/emitted.js',
+      importedIds: [],
+      dynamicallyImportedIds: [],
+      importedIdResolutions: [],
+      dynamicallyImportedIdResolutions: [],
+    } as never);
+
+    expect(controller.parseStartSet.has('/root/src/expose.ts')).toBe(true);
+    expect(await resolvesQuickly(controller.parsePromise)).toBe(false);
+  });
+
   it('isolates parse completion across plugin instances', async () => {
     const {
       controller: firstController,
@@ -468,38 +554,27 @@ describe('pluginModuleParseEnd', () => {
     });
   });
 
-  it.each(['rollupOptions', 'rolldownOptions'] as const)(
-    'waits for configured %s inputs before they are loaded',
-    async (inputOption) => {
-      const { controller, parseStart, parseEnd } = getParsePlugins(() => false);
-      const ctx = {
-        resolve: async (id: string) => ({ id: `/resolved/${id}` }),
-      } as any;
+  it('waits for every bundler input before it is loaded', async () => {
+    const { controller, parseStart, parseEnd } = getParsePlugins(() => false);
+    const ctx = {
+      resolve: async (id: string) => ({ id: `/resolved/${id}` }),
+    } as any;
 
-      const input = {
-        first: 'src/first.ts',
-        second: 'src/second.ts',
-      };
-      callHook(parseStart.configResolved, ctx, {
-        build: {
-          rollupOptions: inputOption === 'rollupOptions' ? { input } : {},
-          ...(inputOption === 'rolldownOptions' ? { rolldownOptions: { input } } : {}),
-        },
-      } as never);
-      await callHook(parseStart.buildStart, ctx, undefined as never);
+    await callHook(parseStart.buildStart, ctx, {
+      input: { first: 'src/first.ts', second: 'src/second.ts' },
+    } as never);
 
-      callHook(parseStart.load, ctx, '/resolved/src/first.ts');
-      callHook(parseEnd.moduleParsed, ctx, { id: '/resolved/src/first.ts' } as never);
-      expect(await resolvesQuickly(controller.parsePromise)).toBe(false);
+    callHook(parseStart.load, ctx, '/resolved/src/first.ts');
+    callHook(parseEnd.moduleParsed, ctx, { id: '/resolved/src/first.ts' } as never);
+    expect(await resolvesQuickly(controller.parsePromise)).toBe(false);
 
-      callHook(parseStart.load, ctx, '/resolved/src/second.ts');
-      callHook(parseEnd.moduleParsed, ctx, { id: '/resolved/src/second.ts' } as never);
-      expect(await controller.parsePromise).toEqual({
-        complete: true,
-        reason: 'graph-complete',
-      });
-    }
-  );
+    callHook(parseStart.load, ctx, '/resolved/src/second.ts');
+    callHook(parseEnd.moduleParsed, ctx, { id: '/resolved/src/second.ts' } as never);
+    expect(await controller.parsePromise).toEqual({
+      complete: true,
+      reason: 'graph-complete',
+    });
+  });
 
   it('resets parse state between consecutive builds', async () => {
     const { controller, parseStart, parseEnd } = getParsePlugins(() => false);
@@ -640,5 +715,52 @@ describe('pluginModuleParseEnd', () => {
 
     expect(childTransformed).toBe(true);
     expect(resolvedBeforeChild).toBe(false);
+  });
+
+  it('waits for the default index.html entry when an exposed module finishes first', async () => {
+    const root = path.resolve(__dirname, '../../../integration/fixtures/shared-remote');
+    const controller = createModuleParseController();
+    let entryParsed = false;
+    let resolvedBeforeEntry = false;
+
+    await viteBuild({
+      root,
+      configFile: false,
+      logLevel: 'silent',
+      plugins: [
+        {
+          name: 'parse-barrier-late-html',
+          enforce: 'pre',
+          buildStart() {
+            this.emitFile({ type: 'chunk', id: path.join(root, 'exposed-module.js') });
+          },
+          async load(id) {
+            // Longer than the tracker's settle delay.
+            if (id.endsWith('index.html')) await new Promise((resolve) => setTimeout(resolve, 50));
+          },
+          moduleParsed(module) {
+            if (module.id.endsWith('/entry.js')) entryParsed = true;
+          },
+        },
+        ...pluginModuleParseEnd(
+          () => false,
+          { moduleParseTimeout: 0, exposedModuleImports: ['./exposed-module.js'] },
+          controller
+        ),
+        {
+          name: 'parse-barrier-observer',
+          buildStart() {
+            void controller.parsePromise.then(() => {
+              resolvedBeforeEntry = !entryParsed;
+            });
+          },
+        },
+      ],
+      build: { write: false, minify: false },
+    });
+    await Promise.resolve();
+
+    expect(entryParsed).toBe(true);
+    expect(resolvedBeforeEntry).toBe(false);
   });
 });

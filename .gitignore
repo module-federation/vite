@@ -5,6 +5,10 @@ node_modules
 !integration/fixtures/react-skew-remote/node_modules/**
 !integration/fixtures/react-vendor-chunks/node_modules/
 !integration/fixtures/react-vendor-chunks/node_modules/**
+!integration/fixtures/chained-shares-remote/node_modules/
+!integration/fixtures/chained-shares-remote/node_modules/**
+!integration/fixtures/blocked-share-host/node_modules/
+!integration/fixtures/blocked-share-host/node_modules/**
 dist
 .DS_Store
 .idea

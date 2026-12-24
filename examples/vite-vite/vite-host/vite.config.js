@@ -57,11 +57,12 @@ const instanceMarkerId = '@namespace/viteViteRemote/InstanceMarker';
 function routeInstanceMarker(plugins, acceptsImporter) {
   const proxyRemotes = plugins.find((plugin) => plugin.name === 'proxyRemotes');
   const resolveId = proxyRemotes?.resolveId;
-  if (typeof resolveId !== 'function') return plugins;
+  if (!resolveId) return plugins;
 
-  proxyRemotes.resolveId = function (source, importer, ...args) {
+  const { handler } = resolveId;
+  resolveId.handler = function (source, importer, ...args) {
     if (source === instanceMarkerId && !acceptsImporter(importer)) return;
-    return resolveId.call(this, source, importer, ...args);
+    return handler.call(this, source, importer, ...args);
   };
   return plugins;
 }

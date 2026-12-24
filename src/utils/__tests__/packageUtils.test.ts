@@ -14,6 +14,7 @@ import {
   getPackageExportSpecifiersForFile,
   getPackageNameFromNodeModulePath,
   getSharedCacheDescriptor,
+  isFile,
   isPackageExportAvailable,
   isPackageInstalled,
   packageNameDecode,
@@ -107,6 +108,16 @@ describe('encodedNameStartsWith', () => {
     expect(encodedNameStartsWith(packageNameEncode(`${name}__sep__1`), name, '__sep__')).toBe(
       false
     );
+  });
+});
+
+describe('isFile', () => {
+  it('only accepts existing files', () => {
+    expect(isFile(import.meta.filename)).toBe(true);
+    expect(isFile(import.meta.dirname)).toBe(false);
+    expect(isFile(path.join(import.meta.dirname, 'missing.ts'))).toBe(false);
+    expect(isFile(path.join(import.meta.filename, 'child.ts'))).toBe(false);
+    expect(isFile('invalid\0path')).toBe(false);
   });
 });
 
@@ -867,6 +878,35 @@ describe('isPackageExportAvailable', () => {
     expect(isPackageExportAvailable(`${packageName}/some`, { cwd: hostDir })).toBe(true);
     expect(isPackageExportAvailable(`${packageName}/some/other`, { cwd: hostDir })).toBe(true);
   });
+
+  it.each([
+    [{ '.': { browser: null, default: './server.js' } }, ['browser', 'import', 'default'], false],
+    [{ '.': { browser: null, default: './server.js' } }, ['node', 'import', 'default'], true],
+    [
+      { '.': { import: { browser: null }, default: './index.cjs' } },
+      ['browser', 'import', 'default'],
+      false,
+    ],
+    [{ '.': [null, './index.js'] }, ['browser', 'import', 'default'], true],
+  ])(
+    'lets a null target in %j decide for conditions %j, as Node does',
+    (exportsField, conditions, available) => {
+      const packageName = 'mf-test-null-target';
+      const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-null-target-'));
+      tempDirs.push(root);
+
+      const hostDir = path.join(root, 'apps/host');
+      const packageDir = path.join(hostDir, 'node_modules', packageName);
+      mkdirSync(packageDir, { recursive: true });
+      writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
+      writeFileSync(
+        path.join(packageDir, 'package.json'),
+        JSON.stringify({ name: packageName, exports: exportsField })
+      );
+
+      expect(isPackageExportAvailable(packageName, { cwd: hostDir, conditions })).toBe(available);
+    }
+  );
 
   it('rejects a package root that only publishes subpaths (no "." export)', () => {
     const packageName = 'mf-test-no-root-export';

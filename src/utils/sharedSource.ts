@@ -14,6 +14,7 @@ import {
   removeTrailingSlash,
   stripViteFsPrefix,
 } from './pathNormalization';
+import { escapeRegExp } from './regexEscape';
 import { findSharedKey, getSharedRequest } from './sharedKeyMatcher';
 
 type ResolveIdHook = HookHandler<NonNullable<Plugin['resolveId']>>;
@@ -99,6 +100,13 @@ export async function resolveInternally(
     decrement(pendingEntryLookups, lookupKey);
     decrement(pendingLookupImporters, importer);
   }
+}
+
+export function getSharedSourceFilter(shared: NormalizedShared): RegExp[] {
+  const requests = Object.entries(shared).map(([key, share]) =>
+    escapeRegExp(removeTrailingSlash(getSharedRequest(key, share)))
+  );
+  return [new RegExp(`^(?:${requests.join('|')})(?:/|$)`), /[\\/]node_modules[\\/]/];
 }
 
 /** Identify shared entries through Vite, with a cache scoped to this federation instance. */

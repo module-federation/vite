@@ -20,9 +20,13 @@ import pluginDevRemoteHmr, { shouldIgnoreFile } from './plugins/pluginDevRemoteH
 import pluginExternalRuntimeCore from './plugins/pluginExternalRuntimeCore';
 import pluginLazyConsumeOnlyShares from './plugins/pluginLazyConsumeOnlyShares';
 import pluginManifest from './plugins/pluginMFManifest';
-import pluginModuleParseEnd, { createModuleParseController } from './plugins/pluginModuleParseEnd';
+import pluginModuleParseEnd, {
+  createModuleParseController,
+  getSharedRequireSignal,
+} from './plugins/pluginModuleParseEnd';
 import pluginProxyRemoteEntry from './plugins/pluginProxyRemoteEntry';
 import pluginProxyRemotes from './plugins/pluginProxyRemotes';
+import pluginSharePreloads from './plugins/pluginSharePreloads';
 import {
   excludeSharedSubDependencies,
   findSharedKey,
@@ -51,6 +55,7 @@ import { pluginHostProvidesAllSharedHost } from './plugins/pluginHostProvidesAll
 import { pluginHostProvidesAllSharedRemote } from './plugins/pluginHostProvidesAllSharedRemote';
 import { getIgnoredOptionWarning } from './utils/hostProvidesAllShared';
 import { createModuleFederationError, mfWarn } from './utils/logger';
+import { mapCodeToCodeWithSourcemap } from './utils/mapCodeToCodeWithSourcemap';
 import { getSharedExportConditions } from './utils/sharedExportConditions';
 import { getSharedRequest, getSharedRuntimeKey } from './utils/sharedKeyMatcher';
 import type {
@@ -107,10 +112,17 @@ import {
   removeTrailingSlash,
 } from './utils/pathNormalization';
 import { findModuleImportDescriptors, getScannableModuleSource } from './utils/htmlEntryUtils';
+import {
+  ENTRY_SOURCE_EXTENSIONS,
+  findRemoteName,
+  getEntryAliases,
+  getHtmlModuleScripts,
+  resolveEntryAlias,
+} from './utils/entryScan';
+import { type EntryScan, runEntryScan } from './utils/nativeEntryScan';
 import VirtualModule, { createViteEncodedIdPrefixRegExp } from './utils/VirtualModule';
 import {
   getHostAutoInitPath,
-  getPendingSharesPath,
   isOwnedPendingSharesId,
   PENDING_SHARES_TAG,
   refreshPendingShares,
@@ -127,6 +139,7 @@ import {
   TREE_SHAKING_PROVIDER_TAG,
   writeLocalSharedImportMap,
 } from './virtualModules';
+import { FEDERATION_ID_RE } from './virtualModules/shareTags';
 import { getVirtualExposesId } from './virtualModules/virtualExposes';
 import {
   addConfiguredShare,
@@ -739,11 +752,8 @@ function registerEntryImports(
   entryFiles: string[] = [],
   alias: AliasOptions = []
 ): boolean {
-  const sourceExtensions = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.vue', '.svelte'];
   const root = path.resolve(projectRoot);
-  const aliases = Array.isArray(alias)
-    ? alias
-    : Object.entries(alias).map(([find, replacement]) => ({ find, replacement }));
+  const aliases = getEntryAliases(alias);
   const pending: Array<{ file: string; preloadRemotes: boolean }> = [];
   const visited = new Map<string, boolean>();
   let hasJsxSource = false;
@@ -754,29 +764,25 @@ function registerEntryImports(
   ) => {
     const cleanRequest = request.replace(/[?#].*$/, '');
     // Entry modules reached through `resolve.alias` (`@/app`) belong to the startup graph too (#1599).
-    const matched = aliases.find(({ find }) =>
-      typeof find === 'string'
-        ? cleanRequest === find || cleanRequest.startsWith(`${find}/`)
-        : find.test(cleanRequest)
-    );
+    const aliased = resolveEntryAlias(cleanRequest, aliases, root);
     if (
-      !matched &&
+      !aliased &&
       !cleanRequest.startsWith('.') &&
       !cleanRequest.startsWith('/') &&
       !path.isAbsolute(cleanRequest)
     )
       return;
-    const base = matched
-      ? path.resolve(root, cleanRequest.replace(matched.find, matched.replacement))
-      : cleanRequest.startsWith('/')
+    const base =
+      aliased ??
+      (cleanRequest.startsWith('/')
         ? path.resolve(root, `.${cleanRequest}`)
-        : path.resolve(path.dirname(importer), cleanRequest);
+        : path.resolve(path.dirname(importer), cleanRequest));
     const relative = path.relative(root, base);
     if (relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) return;
     const candidates = [
       base,
-      ...sourceExtensions.map((extension) => `${base}${extension}`),
-      ...sourceExtensions.map((extension) => path.join(base, `index${extension}`)),
+      ...ENTRY_SOURCE_EXTENSIONS.map((extension) => `${base}${extension}`),
+      ...ENTRY_SOURCE_EXTENSIONS.map((extension) => path.join(base, `index${extension}`)),
     ];
     const file = candidates.find(isFile);
     if (file && (!visited.has(file) || (preloadRemotes && !visited.get(file)))) {
@@ -791,14 +797,7 @@ function registerEntryImports(
       ? [path.join(root, 'index.html')]
       : [];
   for (const htmlEntry of htmlEntryPaths) {
-    if (existsSync(htmlEntry)) {
-      const html = readFileSync(htmlEntry, 'utf8');
-      for (const match of html.matchAll(
-        /<script\b(?=[^>]*\btype=["']module["'])(?=[^>]*\bsrc=(['"])([^'"]+)\1)[^>]*>/gi
-      )) {
-        enqueue(match[2], htmlEntry, true);
-      }
-    }
+    for (const src of getHtmlModuleScripts(htmlEntry)) enqueue(src, htmlEntry, true);
   }
   for (const entry of entryFiles.filter((file) => !file.endsWith('.html'))) {
     const relativeEntry = path.relative(root, entry);
@@ -808,8 +807,8 @@ function registerEntryImports(
       true
     );
   }
-  for (const expose of Object.values(options.exposes ?? {})) {
-    enqueue(expose.import);
+  if (recordShared) {
+    for (const expose of Object.values(options.exposes ?? {})) enqueue(expose.import);
   }
 
   while (pending.length) {
@@ -822,20 +821,42 @@ function registerEntryImports(
       const isStatic = kind === 'static' && !typeOnly;
       const remoteKey =
         preloadRemotes && isStatic && request
-          ? Object.keys(options.remotes).find(
-              (name) => request === name || request.startsWith(`${name}/`)
-            )
+          ? findRemoteName(request, Object.keys(options.remotes))
           : undefined;
       const sharedKey = !typeOnly && request && findSharedKey(request, options.shared);
       if (remoteKey) {
-        addUsedRemote(remoteKey, request, options);
-        markStaticRemote(request, options);
-        markPreloadRemote(request, options);
+        registerPreloadedRemote(remoteKey, request, options);
       } else if (sharedKey && recordShared) {
         materializeSharedRequest(options, request);
-      } else if (request && !typeOnly) {
+      } else if (request && !typeOnly && (recordShared || (preloadRemotes && isStatic))) {
         enqueue(request, file, preloadRemotes && isStatic);
       }
+    }
+  }
+  return hasJsxSource;
+}
+
+function registerPreloadedRemote(
+  remoteKey: string,
+  source: string,
+  options: NormalizedModuleFederationOptions
+) {
+  addUsedRemote(remoteKey, source, options);
+  markStaticRemote(source, options);
+  markPreloadRemote(source, options);
+}
+
+function registerScannedImports(
+  options: NormalizedModuleFederationOptions,
+  { imports, hasJsxSource }: EntryScan
+): boolean {
+  for (const { source, isPreloaded } of imports) {
+    const remoteKey = isPreloaded && findRemoteName(source, Object.keys(options.remotes));
+
+    if (remoteKey) {
+      registerPreloadedRemote(remoteKey, source, options);
+    } else if (findSharedKey(source, options.shared)) {
+      materializeSharedRequest(options, source);
     }
   }
   return hasJsxSource;
@@ -871,12 +892,74 @@ function materializeAutomaticJsxRuntime(
   return true;
 }
 
+function getConfiguredEntryFiles(config: UserConfig, root: string): string[] {
+  const buildInput = getBuildInput(config);
+  const configuredEntryFiles =
+    typeof buildInput === 'string'
+      ? [buildInput]
+      : Array.isArray(buildInput)
+        ? buildInput
+        : buildInput && typeof buildInput === 'object'
+          ? Object.values(buildInput)
+          : [];
+
+  return configuredEntryFiles
+    .map((entry) => String(entry))
+    .filter((entry) => !isReactRouterBuildClientRouteInput(entry))
+    .map((entry) => entry.split(/[?#]/)[0])
+    .map((entry) => (path.isAbsolute(entry) ? entry : path.resolve(root, entry)));
+}
+
+interface NativeEntryScan {
+  result?: EntryScan;
+}
+
+function createNativeEntryScanPlugin(
+  options: NormalizedModuleFederationOptions,
+  nativeEntryScan: NativeEntryScan
+): Plugin {
+  return {
+    name: 'vite:module-federation-native-entry-scan',
+    apply: 'serve',
+    enforce: 'pre',
+    async config(config) {
+      // Vite 5-7 compatibility: only Vite 8 ships Rolldown. Without a result, the JavaScript scan is used.
+      if (!getIsRolldown(this)) {
+        mfWarn(
+          'experiments.rolldownNativeScan requires Vite 8. Using the JavaScript scan instead.'
+        );
+        return;
+      }
+
+      const root = config.root || process.cwd();
+
+      try {
+        nativeEntryScan.result = await runEntryScan({
+          root,
+          entryFiles: getConfiguredEntryFiles(config, root),
+          exposes: Object.values(options.exposes).map((expose) => expose.import),
+          aliases: getEntryAliases(config.resolve?.alias),
+          remotes: Object.keys(options.remotes),
+          shared: options.shared,
+        });
+      } catch (error) {
+        mfWarn(
+          `experiments.rolldownNativeScan failed. Using the JavaScript scan instead: ${error}`
+        );
+      }
+    },
+  };
+}
+
 /**
  * Plugin that runs FIRST to register generated virtual modules in the config hook.
  * This prevents 504 "Outdated Optimize Dep" errors by ensuring ids are known
  * before Vite's optimization phase.
  */
-function createEarlyVirtualModulesPlugin(options: NormalizedModuleFederationOptions): Plugin {
+function createEarlyVirtualModulesPlugin(
+  options: NormalizedModuleFederationOptions,
+  nativeEntryScan: NativeEntryScan
+): Plugin {
   const { shared, remotes } = options;
   const isLitShare = (pkg: string) => pkg === 'lit' || pkg.startsWith('lit/');
   let hasClientJsxSource = false;
@@ -888,20 +971,7 @@ function createEarlyVirtualModulesPlugin(options: NormalizedModuleFederationOpti
       if (_command === 'serve') ignoreFederationGeneratedFiles(config, options);
 
       const root = config.root || process.cwd();
-      const buildInput = getBuildInput(config);
-      const configuredEntryFiles =
-        typeof buildInput === 'string'
-          ? [buildInput]
-          : Array.isArray(buildInput)
-            ? buildInput
-            : buildInput && typeof buildInput === 'object'
-              ? Object.values(buildInput)
-              : [];
-      const resolvedConfiguredEntryFiles = configuredEntryFiles
-        .map((entry) => String(entry))
-        .filter((entry) => !isReactRouterBuildClientRouteInput(entry))
-        .map((entry) => entry.split(/[?#]/)[0])
-        .map((entry) => (path.isAbsolute(entry) ? entry : path.resolve(root, entry)));
+      const resolvedConfiguredEntryFiles = getConfiguredEntryFiles(config, root);
       resetConcreteSharedImportSourceCache();
       setPackageDetectionCwd(root);
       setWorkspaceEntryConditions(
@@ -950,14 +1020,18 @@ function createEarlyVirtualModulesPlugin(options: NormalizedModuleFederationOpti
         // Build waits for buildStart: generated sources (e.g. TanStack Router's
         // routeTree.gen.ts, written in configResolved) may not exist yet.
         if (_command === 'serve') {
-          hasClientJsxSource = registerEntryImports(
-            options,
-            root,
-            true,
-            resolvedConfiguredEntryFiles,
-            config.resolve?.alias
-          );
-        } else {
+          // Vite 5-7 compatibility: the native scan needs Vite 8. Once it is the only dev scan,
+          // remove this conditional and its JavaScript branch.
+          hasClientJsxSource = nativeEntryScan.result
+            ? registerScannedImports(options, nativeEntryScan.result)
+            : registerEntryImports(
+                options,
+                root,
+                true,
+                resolvedConfiguredEntryFiles,
+                config.resolve?.alias
+              );
+        } else if (hasRemotes(options)) {
           scanBuildEntryImports = () =>
             registerEntryImports(
               options,
@@ -1003,7 +1077,6 @@ function createEarlyVirtualModulesPlugin(options: NormalizedModuleFederationOpti
                 const optimizedRequirePrefix = 'module-federation:optimized-require-';
                 if (!id.startsWith(optimizedRequirePrefix)) return;
                 const sourcePackage = id.slice(optimizedRequirePrefix.length);
-                if (sourcePackage !== 'react' && sourcePackage !== 'react-dom') return;
                 const loadSharePath = getLoadShareModulePath(sourcePackage, options);
                 // Keep the raw virtual id in Rolldown's generated optimized
                 // dependency. Vite runs import analysis over the emitted file;
@@ -1034,7 +1107,7 @@ function createEarlyVirtualModulesPlugin(options: NormalizedModuleFederationOpti
                 if (
                   !reactDomSelfReference &&
                   ((importerPackage === getPackageName(key) &&
-                    keepsOwnPackageEdge(importer, shared, root)) ||
+                    keepsOwnPackageEdge(importer, key, shared, root)) ||
                     (importerPackage && isSharedPackageDependency(key, importerPackage)))
                 )
                   return;
@@ -1049,15 +1122,29 @@ function createEarlyVirtualModulesPlugin(options: NormalizedModuleFederationOpti
                 const isReactDomRequire =
                   resolveOptions?.kind?.startsWith('require') &&
                   isReactDomSelfReference(source, importer);
+                // The package's own CommonJS files must not reach the local copy of an
+                // `import: false` share.
+                const isConsumeOnlySelfReference =
+                  shareItem.shareConfig?.import === false &&
+                  importerPackage === getPackageName(key);
+                const isConsumeOnlyRequire =
+                  resolveOptions?.kind?.startsWith('require') && isConsumeOnlySelfReference;
                 if (
                   resolveOptions?.kind?.startsWith('require') &&
                   !isReactRequire &&
-                  !isReactDomRequire
+                  !isReactDomRequire &&
+                  !isConsumeOnlyRequire
                 )
                   return;
-                if (isCommonJsImporter(importer) && !isReactSingleton && !isReactDomRequire) return;
+                if (
+                  isCommonJsImporter(importer) &&
+                  !isReactSingleton &&
+                  !isReactDomRequire &&
+                  !isConsumeOnlySelfReference
+                )
+                  return;
                 if (resolveOptions?.kind !== 'entry-point') addUsedShares(source, options);
-                if (isReactRequire || isReactDomRequire) {
+                if (isReactRequire || isReactDomRequire || isConsumeOnlyRequire) {
                   writeSharedModules(source, shareItem);
                   return { id: `module-federation:optimized-require-${source}` };
                 }
@@ -1092,7 +1179,7 @@ function createEarlyVirtualModulesPlugin(options: NormalizedModuleFederationOpti
                   if (
                     importerPackage === getPackageName(args.path) &&
                     !isReactDomSelfReference(args.path, args.importer) &&
-                    keepsOwnPackageEdge(args.importer, shared, root)
+                    keepsOwnPackageEdge(args.importer, key, shared, root)
                   )
                     return;
                   if (importerPackage && isSharedPackageDependency(key, importerPackage)) return;
@@ -1447,12 +1534,13 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
 
   const remoteEntryId = getRemoteEntryId(options);
   const virtualExposesId = getVirtualExposesId(options);
+
   const moduleParseController = createModuleParseController();
   const moduleParsePlugins = pluginModuleParseEnd(
     (id: string) => {
       return (
         id.includes(getHostAutoInitPath(options)) ||
-        id.includes(getPendingSharesPath(options)) ||
+        id.includes(PENDING_SHARES_TAG) ||
         id.includes(REMOTE_ENTRY_ID) ||
         id.includes(virtualExposesId) ||
         id.includes(LOCAL_SHARED_IMPORT_MAP_ID) ||
@@ -1580,7 +1668,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
     const key = findSharedKey(pkg, shared);
     if (!key || shared[key].shareConfig.import !== false) return undefined;
 
-    return moduleParseController.parsePromise.then((completion) => {
+    const analyzedUsage = moduleParseController.parsePromise.then((completion) => {
       if (!completion.complete) {
         // The fallback is safe but invisible: without this the build silently
         // pays the barrier's timeout and emits the complete export surface.
@@ -1599,6 +1687,11 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       }
       return getSharedExportUsage(pkg, shared[key], key, options);
     });
+    // A require can use any export, so there is nothing to wait for.
+    return Promise.race([
+      analyzedUsage,
+      getSharedRequireSignal(moduleParseController, pkg).promise.then(() => undefined),
+    ]);
   };
 
   // Isolates runtimeInit, loadShare wrappers and the preload helper in their own
@@ -1782,12 +1875,23 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         test: PRELOAD_HELPER_TEST,
         priority: MF_GROUP_PRIORITY + 1,
       };
+      // Keep the stock runtime and its helpers in one cacheable chunk. Otherwise
+      // Rolldown can emit a separate request for each tiny runtime entry point.
+      const runtimeHelpers = getRuntimeHelpersImplementation(options.implementation);
+      const groupRuntime =
+        snapshotOutput &&
+        options.implementation.endsWith('/@module-federation/runtime/dist/index.js');
       const mfNameGroup = {
         name: isolateFederationDeps
           ? (id: string, ctx?: ChunkingModuleGraph) =>
               mfChunkName(id) ??
               getFederationDependencyChunkName(id, ctx, runtimeInitId, federationReachability)
-          : mfChunkName,
+          : groupRuntime
+            ? (id: string) =>
+                id === options.implementation || id === runtimeHelpers
+                  ? 'mf-runtime'
+                  : mfChunkName(id)
+            : mfChunkName,
         priority: MF_GROUP_PRIORITY,
         ...federationGroupDebugName,
       };
@@ -1856,6 +1960,8 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
     }
   }
 
+  const nativeEntryScan: NativeEntryScan = {};
+
   const materializeLoadShare = (id: string) =>
     materializeCachedLoadShareModule({
       id,
@@ -1881,7 +1987,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         const hasOptimizer = server.environments
           ? Boolean(server.environments.client?.depsOptimizer)
           : !(noDiscovery && !include?.length); // Vite 5
-        if (!hasOptimizer) return;
+        if (!hasOptimizer || !hasShared(options)) return;
         const recoverOptimizedDepShares = async () => {
           const depsDir = path.join(server.config.cacheDir, 'deps');
           let metadata: Record<string, Record<string, { file?: unknown }> | undefined>;
@@ -1897,11 +2003,13 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
               if (typeof entry?.file === 'string') files.add(entry.file);
             }
           }
-          const ids = new Set<string>();
-          for (const file of files) {
-            const code = await readFile(path.resolve(depsDir, file), 'utf8').catch(() => '');
-            for (const [id] of code.matchAll(/virtual:mf:[^"'`\s]+/g)) ids.add(id);
-          }
+          const sources = await Promise.all(
+            Array.from(files, (file) =>
+              readFile(path.resolve(depsDir, file), 'utf8').catch(() => '')
+            )
+          );
+          const ids = new Set(sources.flatMap((code) => code.match(/virtual:mf:[^"'`\s]+/g) ?? []));
+
           for (const id of ids) {
             if (!getOwnedCachedLoadSharePkg(id, options)) continue;
             try {
@@ -1919,78 +2027,102 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
           void optimizedDepShares.then(() => next());
         });
       },
-      resolveId(id: string) {
-        if (id === SSR_ENTRY_LOADER_SPECIFIER) return resolveImportPath(id);
-        let virtualModule = VirtualModule.findById(id);
-        if (!virtualModule) {
-          materializeLoadShare(id);
-          virtualModule =
-            VirtualModule.findById(id) ??
-            findCurrentLoadShareForStaleOwnerId(id, options.shared, findSharedKey, options);
-        }
-        if (!virtualModule) return;
-        return virtualModule.getResolvedId();
-      },
-      load(id: string, loadOptions?: LoadHookOptions) {
-        if (
-          id.includes(LOAD_REMOTE_TAG) &&
-          !refreshLoadRemoteModuleForEnvironment(id, this as LoadHookContext, loadOptions)
-        ) {
-          return;
-        }
-        if (command !== 'build' && id.includes(LOAD_SHARE_TAG)) {
-          id =
-            findCurrentLoadShareForStaleOwnerId(
-              id,
-              options.shared,
-              findSharedKey,
-              options
-            )?.getResolvedId() ?? id;
-          if (
-            refreshLoadShareModuleForEnvironment(id, this as LoadHookContext, loadOptions) ===
-            'not-owned'
-          )
-            return;
-        }
-        if (
-          id.includes(PREBUILD_TAG) &&
-          refreshPreBuildModuleForEnvironment(id, this as LoadHookContext, loadOptions) ===
-            'not-owned'
-        ) {
-          return;
-        }
-        if (id.includes(HOST_AUTO_INIT_TAG) && isOwnedHostAutoInitId(id, options)) {
-          refreshHostAutoInit(
-            options,
-            getLoadHookExportConditions(this as LoadHookContext, loadOptions)
-          );
-        }
-        if (id.includes(PENDING_SHARES_TAG) && isOwnedPendingSharesId(id, options)) {
-          refreshPendingShares(options);
-        }
-        const virtualModule = VirtualModule.findById(id);
-        if (!virtualModule) return;
-        if (command === 'build' && (id.includes(LOAD_SHARE_TAG) || id.includes(LOAD_REMOTE_TAG))) {
-          return;
-        }
-        // In serve mode this hook answers before the esm-shims load hook (build
-        // only), so the server's local fallback edge has to be added here too.
-        // Without it a remote-only singleton's SSR branch reads an undeclared
-        // `__mfLocalShare` (#1419). Coalescing is build only, so unlike the
-        // build hook there is no wrapper to mark here. Vite 5 has no
-        // environment in dev and flags SSR through the load options instead.
-        const code = virtualModule.code;
-        if (code && id.includes(LOAD_SHARE_TAG)) {
-          if (isServerContext(this, loadOptions?.ssr === true)) {
-            return prependWorkspaceSingletonSsrImport(code);
+      resolveId: {
+        filter: {
+          id: [FEDERATION_ID_RE, new RegExp(`^${escapeRegExp(SSR_ENTRY_LOADER_SPECIFIER)}$`)],
+        },
+        handler(id: string) {
+          if (id === SSR_ENTRY_LOADER_SPECIFIER) return resolveImportPath(id);
+          let virtualModule = VirtualModule.findById(id);
+          if (!virtualModule) {
+            materializeLoadShare(id);
+            virtualModule =
+              VirtualModule.findById(id) ??
+              findCurrentLoadShareForStaleOwnerId(id, options.shared, findSharedKey, options);
           }
-        }
-        return code;
+          if (!virtualModule) return;
+          return virtualModule.getResolvedId();
+        },
+      },
+
+      load: {
+        filter: { id: FEDERATION_ID_RE },
+        handler(id: string, loadOptions?: LoadHookOptions) {
+          if (
+            id.includes(LOAD_REMOTE_TAG) &&
+            !refreshLoadRemoteModuleForEnvironment(id, this as LoadHookContext, loadOptions)
+          ) {
+            return;
+          }
+          if (command !== 'build' && id.includes(LOAD_SHARE_TAG)) {
+            id =
+              findCurrentLoadShareForStaleOwnerId(
+                id,
+                options.shared,
+                findSharedKey,
+                options
+              )?.getResolvedId() ?? id;
+            if (
+              refreshLoadShareModuleForEnvironment(id, this as LoadHookContext, loadOptions) ===
+              'not-owned'
+            )
+              return;
+          }
+          if (
+            id.includes(PREBUILD_TAG) &&
+            refreshPreBuildModuleForEnvironment(id, this as LoadHookContext, loadOptions) ===
+              'not-owned'
+          ) {
+            return;
+          }
+          if (id.includes(HOST_AUTO_INIT_TAG) && isOwnedHostAutoInitId(id, options)) {
+            refreshHostAutoInit(
+              options,
+              getLoadHookExportConditions(this as LoadHookContext, loadOptions)
+            );
+          }
+          if (id.includes(PENDING_SHARES_TAG) && isOwnedPendingSharesId(id, options)) return '';
+          const virtualModule = VirtualModule.findById(id);
+          if (!virtualModule) return;
+          if (
+            command === 'build' &&
+            (id.includes(LOAD_SHARE_TAG) || id.includes(LOAD_REMOTE_TAG))
+          ) {
+            return;
+          }
+          // In serve mode this hook answers before the esm-shims load hook (build
+          // only), so the server's local fallback edge has to be added here too.
+          // Without it a remote-only singleton's SSR branch reads an undeclared
+          // `__mfLocalShare` (#1419). Coalescing is build only, so unlike the
+          // build hook there is no wrapper to mark here. Vite 5 has no
+          // environment in dev and flags SSR through the load options instead.
+          const code = virtualModule.code;
+          if (code && id.includes(LOAD_SHARE_TAG)) {
+            if (isServerContext(this, loadOptions?.ssr === true)) {
+              return prependWorkspaceSingletonSsrImport(code);
+            }
+          }
+          return code;
+        },
+      },
+
+      transform: {
+        filter: { id: FEDERATION_ID_RE },
+        async handler(_code: string, id: string) {
+          if (!id.includes(PENDING_SHARES_TAG) || !isOwnedPendingSharesId(id, options)) return;
+
+          await moduleParseController.parsePromise;
+          refreshPendingShares(options);
+          return mapCodeToCodeWithSourcemap(VirtualModule.findById(id)?.code);
+        },
       },
     },
     ...(options.experiments.externalRuntime ? [pluginExternalRuntimeCore()] : []),
+    ...(options.experiments.rolldownNativeScan && (hasShared(options) || hasRemotes(options))
+      ? [createNativeEntryScanPlugin(options, nativeEntryScan)]
+      : []),
     // This plugin runs FIRST to register virtual modules before optimization
-    createEarlyVirtualModulesPlugin(options),
+    createEarlyVirtualModulesPlugin(options, nativeEntryScan),
     ...(isVinext
       ? [
           {
@@ -2115,6 +2247,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       virtualExposesId,
       getParsePromise: () => moduleParseController.parsePromise,
     }),
+    pluginSharePreloads(options),
     pluginProxyRemotes(options),
     pluginRemoteNamedExports(options),
     ...moduleParsePlugins,
@@ -2122,6 +2255,8 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       shared,
       federationOptions: options,
       getParsePromise: () => moduleParseController.parsePromise,
+      onConsumeOnlyRequire: (source) =>
+        getSharedRequireSignal(moduleParseController, source).resolve(),
     }),
     pluginLazyConsumeOnlyShares(options),
     {
@@ -2256,109 +2391,112 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
           };
         }
       },
-      load(id: string, loadOptions?: LoadHookOptions) {
-        const commonJsProxySuffix = '?commonjs-proxy';
-        if (id.includes(LOAD_SHARE_TAG) && id.endsWith(commonJsProxySuffix)) {
-          const target = id.slice(id.startsWith('\0') ? 1 : 0, -commonJsProxySuffix.length);
-          return `export { __moduleExports as default } from ${JSON.stringify(target)};`;
-        }
-
-        const loadVirtualModule = (
-          importFalseExportUsage?: ReturnType<typeof getSharedExportUsage>
-        ) => {
-          if (!id.includes(LOAD_SHARE_TAG) && !id.includes(LOAD_REMOTE_TAG)) return;
-          if (
-            id.includes(LOAD_REMOTE_TAG) &&
-            !refreshLoadRemoteModuleForEnvironment(id, this as LoadHookContext, loadOptions)
-          ) {
-            return;
+      load: {
+        filter: { id: FEDERATION_ID_RE },
+        handler(id: string, loadOptions?: LoadHookOptions) {
+          const commonJsProxySuffix = '?commonjs-proxy';
+          if (id.includes(LOAD_SHARE_TAG) && id.endsWith(commonJsProxySuffix)) {
+            const target = id.slice(id.startsWith('\0') ? 1 : 0, -commonJsProxySuffix.length);
+            return `export { __moduleExports as default } from ${JSON.stringify(target)};`;
           }
-          if (
-            id.includes(LOAD_SHARE_TAG) &&
-            refreshLoadShareModuleForEnvironment(
-              id,
-              this as LoadHookContext,
-              loadOptions,
-              importFalseExportUsage
-            ) === 'not-owned'
-          ) {
-            return;
-          }
-          const virtualModule = VirtualModule.findById(id);
-          if (!virtualModule?.code) return null;
-          let code = virtualModule.code;
 
-          // Vite 5 SSR builds have no `this.environment`, so fall back to root
-          // build.ssr to ensure SSR-only local fallback imports are still prepended.
-          if (isServerContext(this, isSsrBuild)) {
-            const withSsrImport = prependWorkspaceSingletonSsrImport(code);
-            if (withSsrImport !== code) {
-              const pkg = getCachedLoadSharePkg(id);
-              if (pkg) markLoadShareWrapperNotCoalescable(pkg, options, id);
-              code = withSsrImport;
+          const loadVirtualModule = (
+            importFalseExportUsage?: ReturnType<typeof getSharedExportUsage>
+          ) => {
+            if (!id.includes(LOAD_SHARE_TAG) && !id.includes(LOAD_REMOTE_TAG)) return;
+            if (
+              id.includes(LOAD_REMOTE_TAG) &&
+              !refreshLoadRemoteModuleForEnvironment(id, this as LoadHookContext, loadOptions)
+            ) {
+              return;
             }
+            if (
+              id.includes(LOAD_SHARE_TAG) &&
+              refreshLoadShareModuleForEnvironment(
+                id,
+                this as LoadHookContext,
+                loadOptions,
+                importFalseExportUsage
+              ) === 'not-owned'
+            ) {
+              return;
+            }
+            const virtualModule = VirtualModule.findById(id);
+            if (!virtualModule?.code) return null;
+            let code = virtualModule.code;
+
+            // Vite 5 SSR builds have no `this.environment`, so fall back to root
+            // build.ssr to ensure SSR-only local fallback imports are still prepended.
+            if (isServerContext(this, isSsrBuild)) {
+              const withSsrImport = prependWorkspaceSingletonSsrImport(code);
+              if (withSsrImport !== code) {
+                const pkg = getCachedLoadSharePkg(id);
+                if (pkg) markLoadShareWrapperNotCoalescable(pkg, options, id);
+                code = withSsrImport;
+              }
+            }
+
+            // Remove static imports/re-exports of prebuild modules to prevent
+            // Rollup from merging them into the loadShare chunk.  Without this,
+            // Rollup deduplicates and merges React code into the loadShare chunk,
+            // so get() in localSharedImportMap ends up dynamically importing the
+            // SAME chunk whose async init is already executing, causing deadlock.
+            // The prebuild modules remain reachable via the dynamic import() in
+            // localSharedImportMap's get() function, which naturally creates a
+            // separate chunk.
+            code = code.replace(/import\s+["'][^"']*__prebuild__[^"']*["']\s*;?/g, '');
+            code = code.replace(/export\s+\*\s+from\s+["'][^"']*__prebuild__[^"']*["']\s*;?/g, '');
+
+            /**
+             * Shared/remote shims only have `export default exportModule`.
+             *
+             * We add a second named export (__moduleExports) that holds the full
+             * module namespace and point syntheticNamedExports at it.  This lets
+             * Rollup resolve named imports (e.g. `import { useState } from 'react'`)
+             * from the namespace while still applying its normal default-export
+             * interop — which is needed for libraries like @emotion/styled where
+             * `import styled from '@emotion/styled'` must receive the .default
+             * function, not the raw namespace object.
+             *
+             * Using 'default' as the syntheticNamedExports key would skip the
+             * interop and break default imports.
+             *
+             * @see https://rollupjs.org/plugin-development/#synthetic-named-exports
+             */
+            const hasModuleExports =
+              /\b(?:var|let|const)\s+__moduleExports\b/.test(code) ||
+              /\bexport\s+const\s+__moduleExports\b/.test(code) ||
+              /\bexport\s*\{[^}]*__moduleExports/.test(code);
+
+            if (!hasModuleExports) {
+              const nextCode = code.replace(
+                'export default exportModule',
+                'export const __moduleExports = exportModule;\n' +
+                  'export default exportModule.__esModule ? exportModule.default : exportModule'
+              );
+              code =
+                nextCode === code
+                  ? `${code}\nexport const __moduleExports = exportModule;\n`
+                  : nextCode;
+            }
+            // Rollup supports syntheticNamedExports to resolve named imports
+            // from the __moduleExports namespace.  Rolldown (Vite 8+) does not
+            // support this — the pluginRemoteNamedExports transform handles
+            // named-export resolution on the consumer side instead.
+            if (getIsRolldown(this)) {
+              return { code };
+            }
+            return { code, syntheticNamedExports: '__moduleExports' };
+          };
+
+          const pendingImportFalseExportUsage = id.includes(LOAD_SHARE_TAG)
+            ? getCompleteImportFalseExportUsage(id)
+            : undefined;
+          if (pendingImportFalseExportUsage) {
+            return pendingImportFalseExportUsage.then(loadVirtualModule);
           }
-
-          // Remove static imports/re-exports of prebuild modules to prevent
-          // Rollup from merging them into the loadShare chunk.  Without this,
-          // Rollup deduplicates and merges React code into the loadShare chunk,
-          // so get() in localSharedImportMap ends up dynamically importing the
-          // SAME chunk whose async init is already executing, causing deadlock.
-          // The prebuild modules remain reachable via the dynamic import() in
-          // localSharedImportMap's get() function, which naturally creates a
-          // separate chunk.
-          code = code.replace(/import\s+["'][^"']*__prebuild__[^"']*["']\s*;?/g, '');
-          code = code.replace(/export\s+\*\s+from\s+["'][^"']*__prebuild__[^"']*["']\s*;?/g, '');
-
-          /**
-           * Shared/remote shims only have `export default exportModule`.
-           *
-           * We add a second named export (__moduleExports) that holds the full
-           * module namespace and point syntheticNamedExports at it.  This lets
-           * Rollup resolve named imports (e.g. `import { useState } from 'react'`)
-           * from the namespace while still applying its normal default-export
-           * interop — which is needed for libraries like @emotion/styled where
-           * `import styled from '@emotion/styled'` must receive the .default
-           * function, not the raw namespace object.
-           *
-           * Using 'default' as the syntheticNamedExports key would skip the
-           * interop and break default imports.
-           *
-           * @see https://rollupjs.org/plugin-development/#synthetic-named-exports
-           */
-          const hasModuleExports =
-            /\b(?:var|let|const)\s+__moduleExports\b/.test(code) ||
-            /\bexport\s+const\s+__moduleExports\b/.test(code) ||
-            /\bexport\s*\{[^}]*__moduleExports/.test(code);
-
-          if (!hasModuleExports) {
-            const nextCode = code.replace(
-              'export default exportModule',
-              'export const __moduleExports = exportModule;\n' +
-                'export default exportModule.__esModule ? exportModule.default : exportModule'
-            );
-            code =
-              nextCode === code
-                ? `${code}\nexport const __moduleExports = exportModule;\n`
-                : nextCode;
-          }
-          // Rollup supports syntheticNamedExports to resolve named imports
-          // from the __moduleExports namespace.  Rolldown (Vite 8+) does not
-          // support this — the pluginRemoteNamedExports transform handles
-          // named-export resolution on the consumer side instead.
-          if (getIsRolldown(this)) {
-            return { code };
-          }
-          return { code, syntheticNamedExports: '__moduleExports' };
-        };
-
-        const pendingImportFalseExportUsage = id.includes(LOAD_SHARE_TAG)
-          ? getCompleteImportFalseExportUsage(id)
-          : undefined;
-        if (pendingImportFalseExportUsage) {
-          return pendingImportFalseExportUsage.then(loadVirtualModule);
-        }
-        return loadVirtualModule();
+          return loadVirtualModule();
+        },
       },
       generateBundle(
         _outputOptions: NormalizedOutputOptionsLike,

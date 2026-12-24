@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NormalizedShared } from '../normalizeModuleFederationOptions';
 import {
   createSharedSourceResolver,
+  getSharedSourceFilter,
   isSharedEntryLookup,
   patchRolldownResolveOptionKeys,
   resolveInternally,
@@ -24,6 +25,36 @@ function makeShared(keys: string[], shareConfig: Record<string, unknown> = {}): 
     ])
   ) as unknown as NormalizedShared;
 }
+
+describe('getSharedSourceFilter', () => {
+  const passes = (shared: NormalizedShared, source: string) =>
+    getSharedSourceFilter(shared).some((pattern) => pattern.test(source));
+
+  it.each([
+    ['react', 'react'],
+    ['react', 'react/jsx-runtime'],
+    ['vue', 'vue/dist/vue.esm-bundler.js'],
+    ['@scope/ui/', '@scope/ui'],
+    ['@scope/ui/', '@scope/ui/button'],
+    ['./src/shared.js', './src/shared.js'],
+    ['react', '/app/node_modules/react/index.js?v=1'],
+    ['react', '../node_modules/react/index.js'],
+    ['react', 'C:\\app\\node_modules\\react\\index.js'],
+  ])('with %s shared, passes %s', (key, source) => {
+    expect(passes(makeShared([key]), source)).toBe(true);
+  });
+
+  it('passes the configured request of an aliased share', () => {
+    expect(passes(makeShared(['my-react'], { request: 'react' }), 'react')).toBe(true);
+  });
+
+  it.each(['./react', '../page.js', 'react-dom', 'lodash', '/app/src/react.js', '\0virtual:react'])(
+    'with react shared, skips %s',
+    (source) => {
+      expect(passes(makeShared(['react']), source)).toBe(false);
+    }
+  );
+});
 
 describe('createSharedSourceResolver', () => {
   const tempDirs: string[] = [];

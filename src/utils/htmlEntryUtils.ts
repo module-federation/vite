@@ -1,4 +1,5 @@
 import { createCodePositionMap } from './codePositionMap';
+import { type ModuleRecord, parseModuleRecord } from './moduleRecord';
 
 export interface ModuleImportDescriptor {
   kind: 'static' | 'dynamic';
@@ -87,17 +88,60 @@ function readSource(code: string, match: RegExpMatchArray): string | undefined {
   return source.length > 0 ? source : undefined;
 }
 
+type StaticDeclaration = ModuleRecord['imports' | 'reExports'][number];
+
+function getRecordedImportDescriptors(
+  code: string,
+  { imports, reExports, dynamicImports }: ModuleRecord
+): ModuleImportDescriptor[] {
+  const getClause = ({ start, moduleRequest }: StaticDeclaration) =>
+    code.slice(start, moduleRequest.start);
+  const isSideEffectImport = (declaration: StaticDeclaration) =>
+    declaration.entries.length === 0 && !getClause(declaration).includes('{');
+
+  const toStaticDescriptor = (declaration: StaticDeclaration): ModuleImportDescriptor => ({
+    kind: 'static',
+    syntax: 'import',
+    source: declaration.moduleRequest.value,
+    typeOnly:
+      declaration.entries.length > 0
+        ? declaration.entries.every(({ isType }) => isType)
+        : /^import\s+type\b/.test(getClause(declaration)),
+  });
+
+  const toDynamicDescriptor = ({
+    moduleRequest,
+  }: ModuleRecord['dynamicImports'][number]): ModuleImportDescriptor => ({
+    kind: 'dynamic',
+    syntax: 'import',
+    source:
+      code.slice(moduleRequest.start, moduleRequest.end).match(/^(["'])([^"'\r\n]*)\1$/)?.[2] ?? '',
+    typeOnly: false,
+  });
+
+  const bindings = [...imports.filter((entry) => !isSideEffectImport(entry)), ...reExports];
+
+  return [
+    ...bindings.sort((a, b) => a.start - b.start).map(toStaticDescriptor),
+    ...dynamicImports.map(toDynamicDescriptor),
+    ...imports.filter(isSideEffectImport).map(toStaticDescriptor),
+  ].filter(({ source }) => source.length > 0);
+}
+
 /**
  * Finds module imports while ignoring comments, strings, and regular expressions.
  * The descriptor keeps enough information for callers to distinguish runtime
- * static imports from type-only imports without introducing a parser dependency.
+ * static imports from type-only imports.
  *
- * Matching runs against a blanked copy of the code (see `blankNonCode`), so an
- * `import` inside a comment or string can never match, comments inside a
- * statement never change its classification, and a clause can never span
- * multiple statements.
+ * Without a module record, matching runs against a blanked copy of the code
+ * (see `blankNonCode`), so an `import` inside a comment or string can never
+ * match, comments inside a statement never change its classification, and a
+ * clause can never span multiple statements.
  */
 export function findModuleImportDescriptors(code: string): ModuleImportDescriptor[] {
+  const record = parseModuleRecord(code, 'tsx');
+  if (record) return getRecordedImportDescriptors(code, record);
+
   const blanked = blankNonCode(code);
   const descriptors: ModuleImportDescriptor[] = [];
 

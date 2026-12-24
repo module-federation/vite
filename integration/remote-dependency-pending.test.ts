@@ -2,7 +2,7 @@ import { resolve } from 'path';
 import { describe, expect, it } from 'vitest';
 import type { ModuleFederationOptions } from '../src/utils/normalizeModuleFederationOptions';
 import { buildFixture, FIXTURES } from './helpers/build';
-import { getAllChunkCode } from './helpers/matchers';
+import { findChunk, getAllChunkCode } from './helpers/matchers';
 
 const REMOTE_DEPENDENCY_MF_OPTIONS = {
   name: 'classRemote',
@@ -80,5 +80,20 @@ describe('remote dependency pending', () => {
     expect(allCode).toMatch(/\b(?:let|var)\s+helper\s*;/);
     expect(allCode).toContain('if ("helper" in exportModule)');
     expect(allCode).toContain('Promise.all([__mf_remote_pending]);');
+  });
+
+  it('lists the shares of the exposed modules for the loaded-first bootstrap', async () => {
+    const output = await buildFixture({
+      fixture: 'shared-remote',
+      mfOptions: {
+        name: 'sharedRemote',
+        exposes: { './exposed': './exposed-module.js' },
+        remotes: TRANSITIVE_REMOTE_DEPENDENCY_MF_OPTIONS.remotes,
+        shareStrategy: 'loaded-first',
+        shared: { 'mock-shared-dep': { singleton: true, requiredVersion: false } },
+      },
+    });
+
+    expect(findChunk(output, 'pendingShares')?.code).toContain('["mock-shared-dep"');
   });
 });

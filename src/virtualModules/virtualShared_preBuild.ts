@@ -547,35 +547,29 @@ function getAdditionalTopLevelDeclaratorNames(
 ): string[] | undefined {
   const names: string[] = [];
   let depth = 0;
+  // JSX text is not tokens: after a tag, a comma or a bracket may be text.
+  let sawJsx = false;
   // Whether the last token ended an operand, after which a line break ends the
   // statement unless the next line continues the expression (ASI).
   let afterOperand = false;
-  // The open JSX elements and the bracket depth each started at. At that depth
-  // the scan is in the element's text, where only tags and `{…}` are syntax.
-  const jsxElements: { name: string; depth: number }[] = [];
 
   for (let index = start; index < source.length; index++) {
     const char = source[index];
-    const inJsxText = depth === jsxElements.at(-1)?.depth;
     // Strings, templates (with their interpolations) and regex literals are
     // masked by the shared code map, and comments are blanked, so commas,
     // braces and `export` inside them never reach the declarator scan.
     if (!codePositions[index]) {
-      // JSX text has no literals, so a quote pair or regex in it may hide a tag.
-      if (inJsxText && (char === '<' || char === '{')) return undefined;
       if (!/\s/.test(char)) afterOperand = true;
-      continue;
-    }
-    if (inJsxText && char !== '<') {
-      if (char === '{') {
-        depth++;
-        afterOperand = false;
-      }
       continue;
     }
     if (char === '\n' || char === '\r' || char === '\u2028' || char === '\u2029') {
       // Semicolon-less code: `export let a = 1⏎x = 2, y = 3` declares only `a`.
-      if (depth === 0 && afterOperand && endsStatementAtLineBreak(source, index, codePositions)) {
+      if (
+        !sawJsx &&
+        depth === 0 &&
+        afterOperand &&
+        endsStatementAtLineBreak(source, index, codePositions)
+      ) {
         return names;
       }
       continue;
@@ -584,26 +578,13 @@ function getAdditionalTopLevelDeclaratorNames(
     if (char === '<' && source[index + 1] === '/') {
       const jsxClosingTag = source
         .slice(index)
-        .match(/^<\/\s*([$_\p{ID_Start}][$_\u200C\u200D\p{ID_Continue}.:-]*)?\s*>/u);
+        .match(/^<\/\s*(?:[$_\p{ID_Start}][$_\u200C\u200D\p{ID_Continue}.:-]*\s*)?>/u);
       if (jsxClosingTag) {
-        // Tags that do not pair up mean an opening tag was missed or misread.
-        const element = inJsxText ? jsxElements.pop() : undefined;
-        if (element?.name !== (jsxClosingTag[1] ?? '')) return undefined;
         index += jsxClosingTag[0].length - 1;
         afterOperand = true;
         continue;
       }
     }
-    if (char === '<' && mayContainJsx && (inJsxText || !afterOperand)) {
-      const jsxOpeningTag = findJsxOpeningTag(source, index, codePositions);
-      if (jsxOpeningTag) {
-        index = jsxOpeningTag.end;
-        afterOperand = jsxOpeningTag.selfClosing;
-        if (!jsxOpeningTag.selfClosing) jsxElements.push({ name: jsxOpeningTag.name, depth });
-        continue;
-      }
-    }
-    if (inJsxText) continue;
     if (/[$_\p{ID_Start}]/u.test(char)) {
       const tokenStart = index;
       while (/[$_\u200C\u200D\p{ID_Continue}]/u.test(source[index + 1] || '')) index++;
@@ -630,6 +611,9 @@ function getAdditionalTopLevelDeclaratorNames(
       continue;
     }
     if (char === '<') {
+      if (mayContainJsx && !afterOperand && /[$_>\p{ID_Start}]/u.test(source[index + 1] || '')) {
+        sawJsx = true;
+      }
       const typeArgumentEnd = findLikelyTypeArgumentEnd(source, index, codePositions);
       if (typeArgumentEnd !== undefined) {
         index = typeArgumentEnd;
@@ -655,9 +639,8 @@ function getAdditionalTopLevelDeclaratorNames(
         .match(new RegExp(`^(${JS_IDENTIFIER_PATTERN})`, 'u'));
       if (!binding || !isValidEsmExportName(binding[1])) return undefined;
       index = bindingStart + binding[1].length - 1;
-      // The comma was not a declarator separator (JSX text, unrecognized type
-      // arguments): the declaration's names are unknown.
-      if (!canFollowBindingName(source, index + 1)) return undefined;
+      // `<h1>Hello, world</h1>`: without an initializer this may be JSX text.
+      if (sawJsx && !/^\s*=(?![=>])/.test(source.slice(index + 1))) return undefined;
       names.push(binding[1]);
       afterOperand = true;
       continue;
@@ -671,74 +654,16 @@ function getAdditionalTopLevelDeclaratorNames(
     afterOperand = false;
   }
 
-  // An element left open is not JSX after all, or is not understood: either way
-  // the commas skipped as its text may have been declarator separators.
-  return jsxElements.length > 0 ? undefined : names;
+  // A bracket left open was JSX text and may have hidden a declarator.
+  return sawJsx && depth > 0 ? undefined : names;
 }
 
-/**
- * The JSX opening tag at `start` (`<div a="…" b={…}>`, `<List<Item, Key>>`, `<>`,
- * `<br />`), or `undefined` when the `<` does not open one. Type parameters with
- * a constraint or a comma (`<T extends object>(…) => …`, `<T,>(…) => …`) are not
- * a tag.
- */
-function findJsxOpeningTag(
-  source: string,
-  start: number,
-  codePositions: Uint8Array
-): { name: string; end: number; selfClosing: boolean } | undefined {
-  const [opening, name] = source
-    .slice(start)
-    .match(/^<\s*((?:[$_\p{ID_Start}][$_\u200C\u200D\p{ID_Continue}.:-]*)?)/u)!;
-  const nameEnd = start + opening.length;
-  if (!name && source[nameEnd] !== '>') return undefined;
-  if (/^<\s*(?:const\s+)?[^\s>]+\s+extends\s/.test(source.slice(start))) return undefined;
-
-  let braceDepth = 0;
-  let typeArgumentDepth = 0;
-  for (let index = nameEnd; index < source.length; index++) {
-    if (!codePositions[index]) continue;
-    const char = source[index];
-    if (char === '{') braceDepth++;
-    else if (char === '}') braceDepth--;
-    if (braceDepth < 0) return undefined;
-    if (braceDepth > 0) continue;
-    if (char === '<' && (index === nameEnd || typeArgumentDepth > 0)) {
-      typeArgumentDepth++;
-    } else if (typeArgumentDepth > 0) {
-      if (char === '>' && source[index - 1] !== '=') typeArgumentDepth--;
-    } else if (/[<;,()]/.test(char)) {
-      // None of these can appear in a tag outside an attribute value.
-      return undefined;
-    } else if (char === '>') {
-      return { name, end: index, selfClosing: source[index - 1] === '/' };
-    }
-  }
-  return undefined;
-}
-
-/**
- * Whether the text at `index` can follow a declarator's binding name: an
- * initializer, a type annotation, the next declarator, or the end of the
- * statement (explicit, or a line break).
- */
-function canFollowBindingName(source: string, index: number): boolean {
-  while (/[^\S\r\n\u2028\u2029]/.test(source[index] || '')) index++;
-  const char = source[index];
-  if (char === undefined || /[\r\n\u2028\u2029:,;!]/.test(char)) return true;
-  return char === '=' && source[index + 1] !== '=' && source[index + 1] !== '>';
-}
-
-// These keywords are not operands: what follows them starts or continues an
-// expression, even across a line break.
+// These keywords require more tokens, even across a line break.
 const OPERATOR_KEYWORDS = new Set([
   'as',
   'await',
-  'case',
   'class',
   'delete',
-  'do',
-  'else',
   'extends',
   'function',
   'implements',
@@ -749,7 +674,6 @@ const OPERATOR_KEYWORDS = new Set([
   'readonly',
   'return',
   'satisfies',
-  'throw',
   'typeof',
   'unique',
   'void',
@@ -825,9 +749,7 @@ function getNamedExportsViaRegex(
   exportConditions = DEFAULT_SHARED_EXPORT_CONDITIONS
 ): string[] {
   const names = new Set<string>();
-  // Only a source with a closing or self-closing tag can contain JSX, whose
-  // text the declarator scan must not read as JavaScript tokens. A `.ts` file
-  // never does: its `<T>(value: T) => …` is always a type parameter list.
+  // JSX needs a closing or self-closing tag, and a `.ts` file cannot contain it.
   const mayContainJsx =
     !/\.[cm]?ts$/.test(filePath || '') && (source.includes('</') || source.includes('/>'));
   const inspected = getSharedExportSource(source);
@@ -1008,7 +930,18 @@ function getNamedExportsViaRegex(
     'gu'
   );
   while ((match = exportKeywordRegex.exec(source)) !== null) {
-    if (recognizedExportStarts.has(match.index)) continue;
+    if (recognizedExportStarts.has(match.index)) {
+      // The lexer can expose text at the start of a regex after a block or
+      // just inside a JSX tag. Neither slash nor > can precede a declaration
+      // on the same line. Let the wrapper re-export the actual module instead.
+      let prev = match.index - 1;
+      while (prev >= 0 && /[^\S\r\n\u2028\u2029]/.test(source[prev])) prev--;
+      if (source[prev] === '/' || source[prev] === '>') {
+        scanState.complete = false;
+        break;
+      }
+      continue;
+    }
     // A member named `export` is not an export declaration.
     if (!isKeywordAt(source, match.index, codePositions, topLevel)) continue;
 
@@ -1151,16 +1084,21 @@ export function getSharedNamedExports(
   return getPackageNamedExports(pkg, exportConditions, resolveExtensions);
 }
 
-export function getLocalProviderImportPath(pkg: string): string | undefined {
+export function getLocalProviderImportPath(
+  pkg: string,
+  exportConditions = workspaceEntryConditions
+): string | undefined {
   try {
     const resolved = resolveWorkspaceEsmEntry(
       pkg,
-      resolveModulePath(pkg, path.join(getPackageDetectionCwd(), 'package.json'))
+      resolveModulePath(pkg, path.join(getPackageDetectionCwd(), 'package.json')),
+      undefined,
+      exportConditions
     );
     return isWorkspaceFilePath(resolved) ? resolved : undefined;
   } catch {
     const resolved = getInstalledPackageEntry(pkg, {
-      conditions: workspaceEntryConditions,
+      conditions: exportConditions,
       resolveSubpathWithRequire: false,
     });
     return isWorkspaceFilePath(resolved) ? resolved : undefined;
@@ -1204,12 +1142,13 @@ function isWorkspaceFilePath(resolved: string | undefined): resolved is string {
 function resolveWorkspaceEsmEntry(
   pkg: string,
   resolved: string,
-  cwd = getPackageDetectionCwd()
+  cwd = getPackageDetectionCwd(),
+  exportConditions = workspaceEntryConditions
 ): string {
   if (!isWorkspaceFilePath(resolved)) return resolved;
   const esmEntry = getInstalledPackageEntry(pkg, {
     cwd,
-    conditions: workspaceEntryConditions,
+    conditions: exportConditions,
     resolveSubpathWithRequire: false,
   });
   if (esmEntry && isWorkspaceFilePath(esmEntry)) return esmEntry;
@@ -1430,12 +1369,17 @@ function computeSharedSingletonConsumedByPeer(
   });
 }
 
-function tryResolveImportFromPackageRoot(pkg: string, root: string): string | undefined {
+function tryResolveImportFromPackageRoot(
+  pkg: string,
+  root: string,
+  exportConditions: string[]
+): string | undefined {
   try {
     return resolveWorkspaceEsmEntry(
       pkg,
       resolveModulePath(pkg, path.join(root, 'package.json')),
-      root
+      root,
+      exportConditions
     );
   } catch {
     return undefined;
@@ -1456,40 +1400,45 @@ export function resetConcreteSharedImportSourceCache() {
 
 export function getConcreteSharedImportSource(
   pkg: string,
-  shareItem?: ShareItem
+  shareItem?: ShareItem,
+  exportConditions = workspaceEntryConditions
 ): string | undefined {
   const configuredImport = shareItem?.shareConfig.import;
   if (typeof configuredImport === 'string') return configuredImport;
 
   const projectRoot = getPackageDetectionCwd();
-  const cacheKey = JSON.stringify([projectRoot, pkg]);
+  const cacheKey = JSON.stringify([projectRoot, pkg, exportConditions]);
   if (concreteSharedImportSourceCache.has(cacheKey)) {
     return concreteSharedImportSourceCache.get(cacheKey);
   }
-  const resolved = resolveConcreteSharedImportSource(pkg, projectRoot);
+  const resolved = resolveConcreteSharedImportSource(pkg, projectRoot, exportConditions);
   concreteSharedImportSourceCache.set(cacheKey, resolved);
   return resolved;
 }
 
-function resolveConcreteSharedImportSource(pkg: string, projectRoot: string): string | undefined {
-  if (tryResolveImportFromPackageRoot(pkg, projectRoot)) {
+function resolveConcreteSharedImportSource(
+  pkg: string,
+  projectRoot: string,
+  exportConditions: string[]
+): string | undefined {
+  if (tryResolveImportFromPackageRoot(pkg, projectRoot, exportConditions)) {
     return undefined;
   }
 
   let currentDir = path.dirname(projectRoot);
   while (currentDir !== path.dirname(currentDir)) {
-    const resolved = tryResolveImportFromPackageRoot(pkg, currentDir);
+    const resolved = tryResolveImportFromPackageRoot(pkg, currentDir, exportConditions);
     if (resolved) return resolved;
     currentDir = path.dirname(currentDir);
   }
 
   return (
-    tryResolveImportFromPackageRoot(pkg, currentDir) ??
+    tryResolveImportFromPackageRoot(pkg, currentDir, exportConditions) ??
     // pnpm keeps a transitive dependency inside its parent's `node_modules`,
     // out of reach of every `require.resolve` above. The installed lookup
     // reaches it through the dependents that link it.
     getInstalledPackageEntry(pkg, {
-      conditions: workspaceEntryConditions,
+      conditions: exportConditions,
       resolveSubpathWithRequire: false,
     })
   );
@@ -1651,7 +1600,8 @@ export function hasTreeShakingSharedProvider(
 export function writeTreeShakingSharedProvider(
   pkg: string,
   shareItem: ShareItem | undefined,
-  options: NormalizedModuleFederationOptions
+  options: NormalizedModuleFederationOptions,
+  exportConditions?: string[]
 ): void {
   const { materializedTreeShakingProviders, treeShakingProviderCacheMap } =
     getSharedVirtualModuleState(options);
@@ -1690,7 +1640,7 @@ export function writeTreeShakingSharedProvider(
   // optimized entry, hoists them into one shared chunk, and the "optimized"
   // entry downloads the complete dependency graph.
   const optimizedImportSource = addTreeShakingGraphQuery(
-    getConcreteSharedImportSource(pkg, shareItem) || pkg,
+    getConcreteSharedImportSource(pkg, shareItem, exportConditions) || pkg,
     pkg
   );
   const namedExports = usedExports.filter((name) => name !== 'default');
@@ -1750,7 +1700,7 @@ export function writePreBuildLibPath(
   }
   preBuildShareItemMap[pkg] = shareItem;
   const importSource = getConcreteSharedImportSource(pkg, shareItem) || pkg;
-  writeTreeShakingSharedProvider(pkg, shareItem, options);
+  writeTreeShakingSharedProvider(pkg, shareItem, options, exportConditions);
   if (pkg === 'react/compiler-runtime') {
     const reactShareItem =
       shareItem ??
@@ -1883,9 +1833,13 @@ export function getPreBuildShareItem(
 export function getSharedImportSource(
   pkg: string,
   shareItem: ShareItem | undefined,
-  options: NormalizedModuleFederationOptions
+  options: NormalizedModuleFederationOptions,
+  exportConditions?: string[]
 ): string {
-  return getConcreteSharedImportSource(pkg, shareItem) || getPreBuildLibImportId(pkg, options);
+  return (
+    getConcreteSharedImportSource(pkg, shareItem, exportConditions) ||
+    getPreBuildLibImportId(pkg, options)
+  );
 }
 
 // *** __loadShare__
@@ -2238,6 +2192,7 @@ function generateDeferredHostProvidedExports(
     ? ''
     : `__mfSubscribeSharedCache(__mfModuleCache.share, ${cacheDescriptor}, (mod) => {
         exportModule = mod;
+        __mfPromiseState.missingShares?.delete(${escapeGeneratedStringLiteral(pkg)});
         __mfApplyHostProvidedExports(mod);
       });
       `;
@@ -2259,6 +2214,8 @@ function generateDeferredHostProvidedExports(
         }
       }).then(() => {
         if (exportModule === undefined) {
+          // get() can miss this rejection, since a settled load leaves pendingShareLoads. Keep the name for it.
+          (__mfPromiseState.missingShares ||= new Set()).add(${escapeGeneratedStringLiteral(pkg)});
           throw new Error("[Module Federation] Shared module ${pkg} was imported before federation bootstrap finished.");
         }
         __mfApplyHostProvidedExports(exportModule);
@@ -2495,10 +2452,14 @@ export function writeLoadShareModule(
   }
 
   // Normal path: package is installed locally, create full loadShare with prebuild fallback.
-  const concreteSharedImportSource = getConcreteSharedImportSource(pkg, shareItem);
+  const concreteSharedImportSource = getConcreteSharedImportSource(
+    pkg,
+    shareItem,
+    exportConditions
+  );
   const sharedImportSource = concreteSharedImportSource || getPreBuildLibImportId(pkg, options);
   const devImportSource = concreteSharedImportSource || pkg;
-  const localProviderPath = getLocalProviderImportPath(pkg);
+  const localProviderPath = getLocalProviderImportPath(pkg, exportConditions);
   const coherentLocalSource = concreteSharedImportSource || localProviderPath || devImportSource;
   const isWorkspacePackage =
     isWorkspacePackageEntry(pkg, localProviderPath) ||

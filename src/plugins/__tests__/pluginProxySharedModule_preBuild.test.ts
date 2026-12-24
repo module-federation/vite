@@ -101,6 +101,7 @@ vi.mock('../../utils/packageUtils', async (importOriginal) => ({
   // The shared-cache key format must come from the real module; copies here drift from it.
   getSharedCacheDescriptor: (await importOriginal<PackageUtils>()).getSharedCacheDescriptor,
   sharedCacheHelperCode: (await importOriginal<PackageUtils>()).sharedCacheHelperCode,
+  isFile: (await importOriginal<PackageUtils>()).isFile,
   hasPackageDependency: hasPackageDependencyMock,
   getInstalledPackageEntry: getInstalledPackageEntryMock,
   isPackageExportAvailable: () => true,
@@ -2445,6 +2446,40 @@ describe('pluginProxySharedModule_preBuild', () => {
       { resolve: async (id: string) => ({ id: `/resolved/${id}` }) } as any,
       'vue',
       '/repo/apps/remotes/node_modules/vue/dist/sub/index.js',
+      { isEntry: false }
+    );
+
+    expect(resolution).toBeDefined();
+    expect(writeLoadShareModuleMock).toHaveBeenCalled();
+  });
+
+  it('proxies an internal file importing its own import: false package', async () => {
+    hasPackageDependencyMock.mockReturnValue(false);
+
+    const shared = makeShared();
+    shared.vue.shareConfig.import = false;
+    const plugins = proxySharedModule({
+      federationOptions: getNormalizeModuleFederationOptions(),
+      shared,
+    });
+    const proxyPlugin = getProxyPlugin(plugins);
+    const sharedResolvePlugin = getSharedResolvePlugin(plugins);
+
+    callHook(
+      proxyPlugin.config,
+      {
+        meta: createPluginMeta(),
+        resolve: async (id: string) => ({ id: `/resolved/${id}` }),
+      } as unknown as ConfigPluginContext,
+      { resolve: { alias: [] } },
+      { command: 'build', mode: 'production' } as ConfigEnv
+    );
+
+    const resolution = await callHook(
+      sharedResolvePlugin.resolveId,
+      { resolve: async (id: string) => ({ id: `/resolved/${id}` }) } as any,
+      'vue',
+      '/repo/apps/remote/node_modules/vue/cjs/internal.js',
       { isEntry: false }
     );
 

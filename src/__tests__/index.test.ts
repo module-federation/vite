@@ -59,6 +59,13 @@ vi.mock('../utils/packageUtils', async () => {
   };
 });
 
+vi.mock('../utils/nativeEntryScan', async () => {
+  const actual = await vi.importActual<typeof import('../utils/nativeEntryScan')>(
+    '../utils/nativeEntryScan'
+  );
+  return { ...actual, runEntryScan: actual.scanEntryImports };
+});
+
 vi.mock('../utils/logger', async () => {
   const actual = await vi.importActual<typeof import('../utils/logger')>('../utils/logger');
   return {
@@ -408,6 +415,24 @@ describe('virtual module resolution', () => {
     );
 
     expect(on.mock.calls.map(([event]) => event)).toEqual(['change', 'add', 'unlink']);
+  });
+
+  it.each([
+    { shared: [], holdsRequests: false },
+    { shared: ['react'], holdsRequests: true },
+  ])('holds dev requests for cached shares only when sharing: $holdsRequests', (testCase) => {
+    const use = vi.fn();
+    const plugin = (federation({ name: 'host', shared: testCase.shared }) as Plugin[]).find(
+      (entry) => entry.name === 'vite:module-federation-virtual-modules'
+    )!;
+
+    callHook(
+      plugin.configureServer,
+      {} as MinimalPluginContextWithoutEnvironment,
+      { config: {}, watcher: { on: vi.fn() }, middlewares: { use } } as any
+    );
+
+    expect(use).toHaveBeenCalledTimes(testCase.holdsRequests ? 1 : 0);
   });
 
   it('resolves the SSR entry loader from the plugin package', () => {
@@ -1155,6 +1180,19 @@ describe('module-federation-esm-shims', () => {
     expect(Array.isArray(config.build.rolldownOptions.output.codeSplitting.groups)).toBe(true);
     expect(config.build.rolldownOptions.output.manualChunks).toBeUndefined();
     expect(mfWarn).toHaveBeenCalledTimes(1);
+  });
+
+  it('groups only the configured runtime entry and helpers in a Rolldown build', () => {
+    const plugin = getEsmShimsPlugin({ react: {} });
+    const config: any = { build: {} };
+    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+
+    const name = federationNameFn(config.build.rolldownOptions.output);
+    const entry = getNormalizeModuleFederationOptions().implementation;
+    expect(name(entry)).toBe('mf-runtime');
+    expect(name(entry.replace(/index\.js$/, 'helpers.js'))).toBe('mf-runtime');
+    expect(name('/other/node_modules/@module-federation/runtime/dist/index.js')).toBeNull();
+    expect(name('/app/dist/helpers.js')).toBeNull();
   });
 
   it('leaves consume-only loadShare wrappers to the bundler instead of a chunk each', () => {
@@ -2442,6 +2480,68 @@ describe('vite:module-federation-early-init', () => {
     }
   });
 
+  it.each([
+    { viteVersion: '8.0.0', warns: false },
+    { viteVersion: '7.0.0', warns: true },
+  ] as const)(
+    'finds the same remotes with rolldownNativeScan on Vite $viteVersion',
+    async ({ viteVersion, warns }) => {
+      const root = mkdtempSync(path.join(tmpdir(), 'mf-native-entry-scan-'));
+      mkdirSync(path.join(root, 'src'));
+      writeFileSync(
+        path.join(root, 'index.html'),
+        '<script type="module" src="/src/main.ts"></script>'
+      );
+      writeFileSync(path.join(root, 'src/main.ts'), 'import "remote/static"; import("./lazy");');
+      writeFileSync(path.join(root, 'src/lazy.ts'), 'import "remote/lazy";');
+      mfWarn.mockClear();
+
+      try {
+        const plugins = federation({
+          name: 'native-entry-scan',
+          remotes: { remote: { name: 'remote', type: 'module', entry: '/remoteEntry.js' } },
+          experiments: { rolldownNativeScan: true },
+        }) as Plugin[];
+        const scan = plugins.find((p) => p.name === 'vite:module-federation-native-entry-scan')!;
+        const early = plugins.find((p) => p.name === 'vite:module-federation-early-init')!;
+        const owner = plugins.find((p) => p.name === 'module-federation-vite') as Plugin & {
+          _options: NormalizedModuleFederationOptions;
+        };
+        const context = { meta: { viteVersion } } as unknown as ConfigPluginContext;
+        const env = { command: 'serve', mode: 'test' } as const;
+
+        await callHook(scan.config, context, { root }, env);
+        await callHook(early.config, context, { root }, env);
+
+        expect(getStaticRemotes(owner._options)).toEqual(new Set(['remote/static']));
+        expect(mfWarn.mock.calls).toEqual(
+          warns ? [[expect.stringContaining('rolldownNativeScan requires Vite 8')]] : []
+        );
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  );
+
+  it('only scans natively in dev', () => {
+    const plugins = federation({
+      name: 'host',
+      shared: ['react'],
+      experiments: { rolldownNativeScan: true },
+    }) as Plugin[];
+    const scan = plugins.find((p) => p.name === 'vite:module-federation-native-entry-scan');
+
+    expect(scan?.apply).toBe('serve');
+  });
+
+  it('does not scan natively unless rolldownNativeScan is set', () => {
+    const plugins = federation({ name: 'host', shared: ['react'] }) as Plugin[];
+
+    expect(plugins.map((plugin) => plugin.name)).not.toContain(
+      'vite:module-federation-native-entry-scan'
+    );
+  });
+
   it('adds federation generated files to dev server watch ignores in serve', () => {
     const plugin = getEarlyInitPlugin();
     const customIgnored = '**/custom/**';
@@ -2718,6 +2818,65 @@ describe('vite:module-federation-early-init', () => {
       getLoadShareModulePath('react-dom', getNormalizeModuleFederationOptions())
     );
   });
+
+  it.each([
+    { importFallback: false as const, proxied: true },
+    { importFallback: undefined, proxied: false },
+  ])(
+    'proxies an internal require of its own package in dev only when import is false ($importFallback)',
+    ({ importFallback, proxied }) => {
+      const root = mkdtempSync(path.join(tmpdir(), 'mf-own-package-edge-'));
+      onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+      const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(root);
+      onTestFinished(() => cwdSpy.mockRestore());
+      const reactDir = path.join(root, 'node_modules/react');
+      mkdirSync(reactDir, { recursive: true });
+      writeFileSync(
+        path.join(reactDir, 'package.json'),
+        JSON.stringify({ name: 'react', version: '19.2.0', exports: { '.': './index.js' } })
+      );
+      writeFileSync(path.join(reactDir, 'index.js'), 'exports.version = "19.2.0";\n');
+      const importer = path.join(reactDir, 'cjs/react-compiler-runtime.development.js');
+      const shared = { react: { singleton: true, import: importFallback } };
+
+      const getConfig = (meta: Record<string, string>) => {
+        const plugin = (federation({ name: 'remote', shared }) as Plugin[]).find(
+          (entry) => entry.name === 'vite:module-federation-early-init'
+        );
+        if (!plugin) throw new Error('vite:module-federation-early-init plugin not found');
+        const config: any = { root, optimizeDeps: { include: [] } };
+        runConfig(plugin, { meta } as unknown as ConfigPluginContext, config, {
+          command: 'serve',
+          mode: 'test',
+        });
+        return config.optimizeDeps;
+      };
+
+      const rolldownResolver = getConfig({
+        viteVersion: '8.0.0',
+        rolldownVersion: '1.0.0',
+      }).rolldownOptions.plugins.find(
+        (entry: any) => entry.name === 'module-federation:optimize-shared-resolver'
+      );
+      expect(
+        rolldownResolver.resolveId('react', importer, { kind: 'require-call' }) !== undefined
+      ).toBe(proxied);
+
+      const onResolve: Array<(args: any) => unknown> = [];
+      getConfig({ viteVersion: '7.0.0' })
+        .esbuildOptions.plugins.find(
+          (entry: any) => entry.name === 'module-federation:optimize-shared-proxy'
+        )
+        .setup({
+          onStart() {},
+          onLoad() {},
+          onResolve: (_: unknown, callback: (args: any) => unknown) => onResolve.push(callback),
+        });
+      expect(onResolve[1]({ path: 'react', importer, kind: 'require-call' }) !== undefined).toBe(
+        proxied
+      );
+    }
+  );
 
   it('keeps a Rolldown edge from a public entry of a shared package dependency', () => {
     const root = mkdtempSync(path.join(tmpdir(), 'mf-shared-dep-cycle-'));

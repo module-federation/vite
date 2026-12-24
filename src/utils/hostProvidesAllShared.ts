@@ -160,7 +160,12 @@ const IGNORED_OPTIONS = [
   'disableShared',
   'disableSnapshot',
 ] as const;
-const IGNORED_EXPERIMENTS = ['externalRuntime', 'provideExternalRuntime', 'ssrMode'] as const;
+const IGNORED_EXPERIMENTS = [
+  'externalRuntime',
+  'provideExternalRuntime',
+  'ssrMode',
+  'rolldownNativeScan',
+] as const;
 /** Per-share options: version negotiation, aliasing and fallbacks do not exist in this mode. */
 const IGNORED_SHARE_OPTIONS = [
   'eager',

@@ -1,5 +1,7 @@
-import { resolve } from 'path';
-import { describe, expect, it, vi } from 'vitest';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
+import { tmpdir } from 'os';
+import { dirname, join, resolve } from 'path';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { ModuleFederationOptions } from '../src/utils/normalizeModuleFederationOptions';
 import { isRollupChunk } from './helpers/assertions';
 import { buildFixture, FIXTURES } from './helpers/build';
@@ -85,6 +87,51 @@ describe('shared dependencies', () => {
     // virtualRemoteEntry.ts:94 — shareConfig includes import: false
     // Vite minifies `false` to `!1`, so match either form
     expect(localSharedImportMap!.code).toContain('import: false');
+  });
+
+  it('does not bundle an import:false share through one of its unshared subpaths', async () => {
+    // Same shape as `react/compiler-runtime`: the public subpath only re-exports an internal
+    // file, and that file requires the package root.
+    const root = realpathSync(mkdtempSync(join(tmpdir(), 'mf-consume-only-subpath-')));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const files = {
+      'index.html': '',
+      'expose.js': "import { read } from 'host-lib/sub';\nexport const value = () => read();\n",
+      'node_modules/host-lib/package.json': JSON.stringify({
+        name: 'host-lib',
+        version: '1.0.0',
+        exports: { '.': './index.js', './sub': './sub.js' },
+      }),
+      'node_modules/host-lib/index.js': "exports.state = 'host-lib-root-source';\n",
+      'node_modules/host-lib/sub.js': "module.exports = require('./cjs/sub.js');\n",
+      'node_modules/host-lib/cjs/sub.js':
+        "const lib = require('host-lib');\nexports.read = () => lib.state;\n",
+    };
+    for (const [file, code] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), code);
+    }
+    const buildRemote = async (shareConfig: { import?: false }) =>
+      getAllChunkCode(
+        await buildFixture({
+          mfOptions: {
+            ...SHARED_BASE_MF_OPTIONS,
+            exposes: { './exposed': join(root, 'expose.js') },
+            shared: { 'host-lib': { singleton: true, ...shareConfig } },
+          },
+          viteConfig: { root },
+        })
+      );
+
+    expect(await buildRemote({})).toContain('host-lib-root-source');
+    expect(await buildRemote({ import: false })).not.toContain('host-lib-root-source');
+
+    // An ES import that already waits for the export analysis must not deadlock with the require.
+    writeFileSync(
+      join(root, 'expose.js'),
+      "import { state } from 'host-lib';\nimport { read } from 'host-lib/sub';\nexport const value = () => state + read();\n"
+    );
+    expect(await buildRemote({ import: false })).not.toContain('host-lib-root-source');
   });
 
   it('supports import:false named imports with runtime-registered host shares', async () => {

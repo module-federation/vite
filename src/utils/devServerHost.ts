@@ -1,7 +1,8 @@
 import { isIPv6 } from 'node:net';
 import type { ViteDevServer } from 'vite';
 
-const UNSPECIFIED_HOSTS = new Set(['0.0.0.0', '::']);
+// `''` is what Node's `listen` treats as "all interfaces" too.
+const UNSPECIFIED_HOSTS = new Set(['0.0.0.0', '::', '']);
 
 /**
  * Hostname for client-facing HTTP/WS origins built from Vite `server.host`.
