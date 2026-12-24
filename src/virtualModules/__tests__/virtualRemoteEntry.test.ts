@@ -1229,6 +1229,7 @@ describe('virtualRemoteEntry', () => {
       name: 'remote',
       filename: 'remoteEntry.js',
       remotes: {},
+      shared: { react: { shareConfig: {} } },
       runtimePlugins: [],
       shareScope: 'default',
       shareStrategy: 'version-first',
@@ -1265,6 +1266,7 @@ describe('virtualRemoteEntry', () => {
       name: 'remote',
       filename: 'remoteEntry.js',
       remotes: {},
+      shared: { react: { shareConfig: {} } },
       runtimePlugins: [],
       shareScope: 'default',
       shareStrategy: 'version-first',
@@ -2781,6 +2783,7 @@ describe('virtualRemoteEntry', () => {
         name: 'host',
         filename: 'remoteEntry.js',
         remotes: {},
+        shared: { react: { shareConfig: {} } },
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',
@@ -2809,6 +2812,33 @@ describe('virtualRemoteEntry', () => {
     expect(code).toContain('const factory = await initRes.loadShare(pkg');
     expect(code).not.toContain('import exposesMap from');
     expect(code).not.toContain('import {usedShared, usedRemotes} from');
+  });
+
+  it('finishes init() before the sharing code when nothing is shared', async () => {
+    const mod = await import('../virtualRemoteEntry');
+
+    const code = mod.generateRemoteEntry(
+      {
+        internalName: '__mfe_internal__remote',
+        name: 'remote',
+        filename: 'remoteEntry.js',
+        remotes: {},
+        shared: {},
+        runtimePlugins: [],
+        shareScope: 'default',
+        shareStrategy: 'version-first',
+      } as any,
+      'virtual:exposes',
+      'build'
+    );
+
+    const initializeSharing = code.indexOf('initRes.initializeSharing(');
+    const finishInit = code.indexOf('initResolve(initRes)');
+    const sharingCode = code.indexOf('const runtimeResolveShareHook');
+
+    expect(initializeSharing).toBeGreaterThan(-1);
+    expect(finishInit).toBeGreaterThan(initializeSharing);
+    expect(sharingCode).toBeGreaterThan(finishInit);
   });
 
   it('loads the local shared map dynamically when a local eager share is configured', async () => {
@@ -5240,7 +5270,7 @@ describe('virtualRemoteEntry', () => {
             entry: 'http://localhost:4174/remoteEntry.js',
           },
         },
-        shared: {},
+        shared: { react: { shareConfig: {} } },
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',
