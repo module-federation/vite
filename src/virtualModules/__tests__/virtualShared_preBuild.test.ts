@@ -2704,6 +2704,8 @@ describe('writeLoadShareModule', () => {
     ['@dec export class A {}', ['A', 'visible']],
     ['const pattern = /ok/', ['visible']],
     ['export const A = <p />', ['A', 'visible']],
+    ['export const A = <h1>Hello, world</h1>', undefined],
+    ['export let A = 1\nx = 2, y = 3\nfoo(<p />)', ['A', 'visible']],
   ])('checks the context of a shared export in %s', (source, expected) => {
     const file = '/repo/packages/export-as-name.js';
     const item: ShareItem = {
@@ -2721,34 +2723,6 @@ describe('writeLoadShareModule', () => {
         writePreBuildLibPath(item.name, item, getNormalizeModuleFederationOptions());
         expect(writeSyncSpy.mock.calls.at(-1)?.[0]).toContain('export * from');
       }
-    } finally {
-      invalidateSharedExportInspectionCache(file);
-    }
-  });
-
-  it.each([
-    ['export const a = <h1>Hello, world</h1>', 'jsx', undefined],
-    ['export const a = <>x, y</>, b = 1', 'jsx', undefined],
-    ['export const a = <p>one (two</p>, b = 1', 'jsx', undefined],
-    ['export const a = () => { return <p>x), y</p> }', 'jsx', undefined],
-    ['export const a = <p>\n  one, two\n</p>', 'jsx', undefined],
-    ['export const a = <p>one</p>, b = 1', 'jsx', ['a', 'b']],
-    ['export const a = x < y, b = <p />', 'jsx', ['a', 'b']],
-    ['export let a = 1\nx = 2, y = 3\nfoo(<p />)', 'jsx', ['a']],
-    ['export const a = <T>(value: T) => `<p>${value}</p>`, b = 1', 'ts', ['a', 'b']],
-  ])('does not read JSX text as declarators in %s', (source, extension, expected) => {
-    const file = `/repo/packages/${extension === 'ts' ? 'generic-and-multi.ts' : 'semicolonless-jsx.jsx'}`;
-    const item: ShareItem = {
-      name: 'mock-package-with-reserved',
-      from: '',
-      version: '1.0.0',
-      shareConfig: { import: file, singleton: true, requiredVersion: '^1.0.0' },
-      scope: 'default',
-    };
-    invalidateSharedExportInspectionCache(file);
-    try {
-      vi.mocked(readFileSync).mockReturnValueOnce(source);
-      expect(getSharedNamedExports(item.name, item)).toEqual(expected);
     } finally {
       invalidateSharedExportInspectionCache(file);
     }

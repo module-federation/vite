@@ -543,12 +543,10 @@ function getAdditionalTopLevelDeclaratorNames(
   source: string,
   start: number,
   codePositions: Uint8Array,
-  mayContainJsx: boolean
+  canInferStatementBoundary: boolean
 ): string[] | undefined {
   const names: string[] = [];
   let depth = 0;
-  // JSX text is not tokens: after a tag, a comma or a bracket may be text.
-  let sawJsx = false;
   // Whether the last token ended an operand, after which a line break ends the
   // statement unless the next line continues the expression (ASI).
   let afterOperand = false;
@@ -565,7 +563,7 @@ function getAdditionalTopLevelDeclaratorNames(
     if (char === '\n' || char === '\r' || char === '\u2028' || char === '\u2029') {
       // Semicolon-less code: `export let a = 1⏎x = 2, y = 3` declares only `a`.
       if (
-        !sawJsx &&
+        (canInferStatementBoundary || !/<[$_>\p{ID_Start}]/u.test(source.slice(start, index))) &&
         depth === 0 &&
         afterOperand &&
         endsStatementAtLineBreak(source, index, codePositions)
@@ -611,9 +609,6 @@ function getAdditionalTopLevelDeclaratorNames(
       continue;
     }
     if (char === '<') {
-      if (mayContainJsx && !afterOperand && /[$_>\p{ID_Start}]/u.test(source[index + 1] || '')) {
-        sawJsx = true;
-      }
       const typeArgumentEnd = findLikelyTypeArgumentEnd(source, index, codePositions);
       if (typeArgumentEnd !== undefined) {
         index = typeArgumentEnd;
@@ -639,8 +634,10 @@ function getAdditionalTopLevelDeclaratorNames(
         .match(new RegExp(`^(${JS_IDENTIFIER_PATTERN})`, 'u'));
       if (!binding || !isValidEsmExportName(binding[1])) return undefined;
       index = bindingStart + binding[1].length - 1;
-      // `<h1>Hello, world</h1>`: without an initializer this may be JSX text.
-      if (sawJsx && !/^\s*=(?![=>])/.test(source.slice(index + 1))) return undefined;
+      // Without an initializer, a name in a JSX file may be text: `<h1>Hello, world</h1>`.
+      if (!canInferStatementBoundary && !/^\s*=(?![=>])/.test(source.slice(index + 1))) {
+        return undefined;
+      }
       names.push(binding[1]);
       afterOperand = true;
       continue;
@@ -654,8 +651,7 @@ function getAdditionalTopLevelDeclaratorNames(
     afterOperand = false;
   }
 
-  // A bracket left open was JSX text and may have hidden a declarator.
-  return sawJsx && depth > 0 ? undefined : names;
+  return names;
 }
 
 // These keywords require more tokens, even across a line break.
@@ -672,7 +668,6 @@ const OPERATOR_KEYWORDS = new Set([
   'keyof',
   'new',
   'readonly',
-  'return',
   'satisfies',
   'typeof',
   'unique',
@@ -749,9 +744,9 @@ function getNamedExportsViaRegex(
   exportConditions = DEFAULT_SHARED_EXPORT_CONDITIONS
 ): string[] {
   const names = new Set<string>();
-  // JSX needs a closing or self-closing tag, and a `.ts` file cannot contain it.
-  const mayContainJsx =
-    !/\.[cm]?ts$/.test(filePath || '') && (source.includes('</') || source.includes('/>'));
+  // The token scan does not distinguish JSX text from JavaScript tokens.
+  // In a source that may contain JSX, preserve the pre-existing boundaries.
+  const canInferStatementBoundary = !source.includes('</') && !source.includes('/>');
   const inspected = getSharedExportSource(source);
   source = inspected.source;
   const { codePositions, topLevel } = inspected;
@@ -783,7 +778,7 @@ function getNamedExportsViaRegex(
       source,
       exportedVariableDeclarationRegex.lastIndex,
       codePositions,
-      mayContainJsx
+      canInferStatementBoundary
     );
     if (additionalNames === undefined) {
       scanState.complete = false;
