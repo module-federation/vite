@@ -16,11 +16,10 @@ import {
 } from './pathNormalization';
 import { escapeRegExp } from './regexEscape';
 import { findSharedKey, getSharedRequest } from './sharedKeyMatcher';
+import type { HookContext } from './viteTypes';
 
 type ResolveIdHook = HookHandler<NonNullable<Plugin['resolveId']>>;
-type ResolveContext = Pick<ThisParameterType<ResolveIdHook>, 'resolve'> & {
-  environment?: object;
-};
+type ResolveContext = Pick<ThisParameterType<ResolveIdHook>, 'resolve'> & HookContext;
 type ResolveOptions = Partial<Parameters<ResolveIdHook>[2]> & {
   // Hook metadata from older Vite versions still affects entry identity.
   scan?: boolean;
