@@ -333,19 +333,13 @@ export default function ({
           }
         > = {};
         const exposeEntries = Object.entries(options.exposes);
+        const exposePaths = exposeEntries.map(([, expose]) => path.resolve(root, expose.import));
         const allCssAssets = options.bundleAllCSS ? collectCssAssets(bundle) : new Set<string>();
 
         processModuleAssets(
           bundle,
           filesMap,
-          (modulePath) => {
-            const matchedExpose = exposeEntries.find(([_, exposeOptions]) => {
-              const exposePath = path.resolve(root, exposeOptions.import);
-              return modulePath === exposePath;
-            });
-
-            return matchedExpose?.[1].import;
-          },
+          (modulePath) => exposeEntries[exposePaths.indexOf(modulePath)]?.[1].import,
           { root, stripKnownJsExtensions: true }
         );
 
