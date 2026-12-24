@@ -36,6 +36,7 @@ import {
   getRuntimeInitStatusImportId,
   getRuntimeModuleCacheBootstrapCode,
   getRuntimeRemoteAlias,
+  MODULE_CACHE_SHARE_SCOPE_KEY,
 } from './virtualRuntimeInitStatus';
 import {
   getConcreteSharedImportSource,
@@ -2827,6 +2828,24 @@ function getHostAutoInitState(options: NormalizedModuleFederationOptions) {
   return state;
 }
 
+/** Loads what a browser build's `import('remote/x')` names, without a wrapper chunk per remote. */
+const remoteImportCode = `
+    export async function importRemote(cacheKey, runtimeId, registration) {
+      if (__mfModuleCache.remote[cacheKey] === undefined) {
+        const runtime = await hostInitPromise;
+        if (registration) runtime.registerRemotes([registration]);
+        const scopes = runtime.shareScopeMap;
+        for (const scope of [scopes, ...Object.values(scopes)])
+          scope[Symbol.for("${MODULE_CACHE_SHARE_SCOPE_KEY}")] = __mfModuleCache;
+        const mod = await runtime.loadRemote(runtimeId);
+        await mod?.__mf_remote_dependency_pending;
+        __mfModuleCache.remote[cacheKey] = mod;
+      }
+      // A runtime plugin can swallow a load error and leave no module: render nothing.
+      const mod = __mfModuleCache.remote[cacheKey] ?? { default: () => null };
+      return { default: mod, __moduleExports: mod };
+    }`;
+
 export function generateHostAutoInitCode(
   remoteEntryImport: string,
   _command = 'build',
@@ -3042,6 +3061,7 @@ export function generateHostAutoInitCode(
       return hostInitPromise;
     }
     hostInitPromise = initHost();
+    ${_command === 'build' && hasRemotes(resolvedOptions) ? remoteImportCode : ''}
     export { initHost, hostInitPromise };
     `;
 }
