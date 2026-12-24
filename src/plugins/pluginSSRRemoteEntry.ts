@@ -358,6 +358,9 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
       // Intentionally no `apply: 'build'` — resolveId/load must also run in
       // serve so Vite's dev server can respond to virtual SSR module requests
       // from ssrEntryLoader.
+      applyToEnvironment(environment) {
+        return isServe || isSsrRemoteEntryBuild(environment);
+      },
 
       configResolved(config) {
         isServe = config.command === 'serve';

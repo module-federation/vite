@@ -179,6 +179,12 @@ describe('pluginSSRRemoteEntry', () => {
     // apply is intentionally absent — resolveId/load must run in both serve and build
     // so the Vite dev server can respond to virtual SSR module requests.
     expect(plugins[0].apply).toBeUndefined();
+    callHook(
+      plugins[0].configResolved,
+      {} as Rollup.PluginContext,
+      { command: 'serve' } as ResolvedConfig
+    );
+    expect(plugins[0].applyToEnvironment!({ name: 'client' } as never)).toBe(true);
     expect(plugins[1].name).toBe('mf:ssr-remote-entry');
     expect(plugins[1].sharedDuringBuild).toBe(true);
     expect(plugins[1].apply).toBeUndefined();

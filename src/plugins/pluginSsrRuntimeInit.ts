@@ -33,6 +33,9 @@ export default function pluginSsrRuntimeInit(options: NormalizedModuleFederation
     {
       name: 'module-federation-ssr-runtime-init',
       enforce: 'post',
+      applyToEnvironment(environment) {
+        return server({ environment });
+      },
       config(_config, env) {
         command = env.command;
       },
