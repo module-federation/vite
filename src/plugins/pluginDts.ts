@@ -12,7 +12,7 @@ import {
 } from '@module-federation/dts-plugin';
 import { rpc, type DTSManagerOptions } from '@module-federation/dts-plugin/core';
 import * as path from 'node:path';
-import type { Plugin, ResolvedConfig, ViteDevServer } from 'vite';
+import type { Plugin } from 'vite';
 import { normalizePathForImport } from '../utils/buildPaths';
 import { getBasePathname } from '../utils/pathNormalization';
 import { watchFileEvents } from '../utils/devServerHost';
@@ -23,6 +23,7 @@ import type {
 } from '../utils/normalizeModuleFederationOptions';
 import { hasPackageDependency, resolveImportPath } from '../utils/packageUtils';
 import { createModuleFederationError, mfError } from '../utils/logger';
+import type { DevServer, ViteConfig } from '../utils/viteTypes';
 
 type DevOptions = Omit<PluginDevOptions, 'remoteHmr'>;
 
@@ -142,7 +143,7 @@ const buildDtsModuleFederationConfig = (
   };
 };
 
-const resolveOutputDir = (config: ResolvedConfig): string => {
+const resolveOutputDir = (config: ViteConfig): string => {
   const { outDir } = config.build;
   if (path.isAbsolute(outDir)) {
     return normalizePathForImport(path.relative(config.root, outDir));
@@ -329,7 +330,7 @@ export default function pluginDts(options: NormalizedModuleFederationOptions): P
     ...baseDtsModuleFederationConfig,
     dts: resolveDtsPluginOptions(options.dts, options, context),
   });
-  let resolvedConfig: ResolvedConfig | undefined;
+  let resolvedConfig: ViteConfig | undefined;
   let devWorker: DevWorker | undefined;
   let normalizedDevOptions: DevOptions | false | undefined;
   let hasGeneratedBundle = false;
@@ -357,7 +358,7 @@ export default function pluginDts(options: NormalizedModuleFederationOptions): P
     configResolved(config) {
       resolvedConfig = config;
     },
-    configureServer(server: ViteDevServer) {
+    configureServer(server: DevServer) {
       if (!normalizedDevOptions || !resolvedConfig) {
         return;
       }

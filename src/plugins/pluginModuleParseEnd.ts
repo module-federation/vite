@@ -8,6 +8,7 @@ import type { Plugin, Rollup } from 'vite';
 import { resolveExposeImport } from '../utils/buildPaths';
 import { mfWarn } from '../utils/logger';
 import { resolveInternally } from '../utils/sharedSource';
+import type { ModuleInfo, ModuleResolution } from '../utils/viteTypes';
 
 export type ParseCompletion =
   | { complete: true; reason: 'graph-complete' }
@@ -166,10 +167,6 @@ interface ModuleParseOptions {
   exposedModuleImports?: string[];
 }
 
-type ModuleResolutions = Array<
-  Pick<Rollup.ResolvedId, 'id'> & Partial<Pick<Rollup.ResolvedId, 'external'>>
->;
-
 function matchesExternal(
   external: Rollup.ExternalOption | undefined,
   id: string,
@@ -255,7 +252,7 @@ export default function (
       enforce: 'post',
       name: 'parseEnd',
       apply: 'build',
-      moduleParsed(module) {
+      moduleParsed(module: ModuleInfo) {
         clearSettleTimeout(controller);
         const id = module.id;
         controller.lastParsedModule = id;
@@ -268,11 +265,7 @@ export default function (
         // the resolved graph now; otherwise an entry can make start/end sizes
         // equal and resolve parsePromise before child modules contribute shared
         // export usage.
-        const parsedModule = module as typeof module & {
-          importedIdResolutions?: ModuleResolutions;
-          dynamicallyImportedIdResolutions?: ModuleResolutions;
-        };
-        const addPendingResolutions = (resolutions: ModuleResolutions | undefined) => {
+        const addPendingResolutions = (resolutions: ModuleResolution[] | undefined) => {
           for (const resolution of resolutions || []) {
             if (resolution.external) continue;
             if (excludeFn(resolution.id)) reach(resolution.id);
@@ -326,10 +319,7 @@ export default function (
             if (!controller.parseEndSet.has(pendingId)) probeExternal(pendingId);
           }
         };
-        const seedImports = (
-          resolutions: typeof parsedModule.importedIdResolutions,
-          ids: string[]
-        ) => {
+        const seedImports = (resolutions: ModuleResolution[] | undefined, ids: string[]) => {
           if (resolutions === undefined) addPendingIds(ids);
           else addPendingResolutions(resolutions);
         };
@@ -347,8 +337,8 @@ export default function (
           reach(pendingId);
         };
         const seedAllImports = () => {
-          seedImports(parsedModule.importedIdResolutions, module.importedIds);
-          seedImports(parsedModule.dynamicallyImportedIdResolutions, module.dynamicallyImportedIds);
+          seedImports(module.importedIdResolutions, module.importedIds);
+          seedImports(module.dynamicallyImportedIdResolutions, module.dynamicallyImportedIds);
         };
         // `isEntry` is only false on a real ModuleInfo; nothing reached imports
         // this module yet, so it was parsed by `this.load` alone.

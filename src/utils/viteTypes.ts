@@ -1,4 +1,12 @@
-import type { Environment, Rollup } from 'vite';
+import type {
+  ESBuildOptions,
+  Environment,
+  OxcOptions,
+  ResolvedConfig,
+  Rolldown,
+  Rollup,
+  ViteDevServer,
+} from 'vite';
 
 interface ConfigHook {
   environment?: undefined;
@@ -61,10 +69,56 @@ export type Vite7OutputFile = AnyOutputFile & {
 };
 export type OutputFile = Vite8OutputFile | Vite7OutputFile;
 
-type AnyModuleInfo = Partial<Pick<Rollup.ModuleInfo, 'isEntry' | 'importers' | 'dynamicImporters'>>;
-export type Vite8ModuleInfo = AnyModuleInfo & { implicitlyLoadedAfterOneOf?: undefined };
-// Vite 5-7 compatibility: only Rollup reports this.
-export type Vite7ModuleInfo = AnyModuleInfo & { implicitlyLoadedAfterOneOf: readonly string[] };
+type AnyModuleInfo = Pick<
+  Rollup.ModuleInfo,
+  'id' | 'isEntry' | 'importers' | 'dynamicImporters' | 'importedIds' | 'dynamicallyImportedIds'
+>;
+export type Vite8ModuleInfo = AnyModuleInfo & {
+  implicitlyLoadedAfterOneOf?: undefined;
+  importedIdResolutions?: undefined;
+  dynamicallyImportedIdResolutions?: undefined;
+};
+// Vite 5-7 compatibility: only Rollup reports these.
+export type Vite7ModuleInfo = AnyModuleInfo & {
+  implicitlyLoadedAfterOneOf: readonly string[];
+  importedIdResolutions: ModuleResolution[];
+  dynamicallyImportedIdResolutions: ModuleResolution[];
+};
 export type ModuleInfo = Vite8ModuleInfo | Vite7ModuleInfo;
+export type ModuleResolution = Pick<Rollup.ResolvedId, 'id' | 'external'>;
+
+export type ChunkingContext = { getModuleInfo(id: string): ModuleInfo | null };
+
+export type Vite8OutputOptions = Rolldown.OutputOptions;
+// Vite 5-7 compatibility: Rollup rejects `codeSplitting` and also takes an object as `manualChunks`.
+export type Vite7OutputOptions = Omit<Vite8OutputOptions, 'codeSplitting' | 'manualChunks'> & {
+  readonly codeSplitting?: Vite8OutputOptions['codeSplitting'];
+  manualChunks?: Vite8OutputOptions['manualChunks'] | Record<string, string[]>;
+};
+export type CodeSplittingGroup = NonNullable<
+  Extract<Vite8OutputOptions['codeSplitting'], object>['groups']
+>[number];
+
+export type Vite8JsxOptions = Pick<OxcOptions, 'jsx'> & {
+  jsxImportSource?: undefined;
+  jsxDev?: undefined;
+};
+// Vite 5-7 compatibility: esbuild transforms JSX instead of Oxc.
+export type Vite7JsxOptions = Pick<ESBuildOptions, 'jsx' | 'jsxImportSource' | 'jsxDev'>;
+export type JsxOptions = Vite8JsxOptions | Vite7JsxOptions;
+
+export type Vite8Config = ResolvedConfig;
+// Vite 5-7 compatibility: the build has no `rolldownOptions`.
+export type Vite7Config = Omit<ResolvedConfig, 'build'> & {
+  build: Omit<ResolvedConfig['build'], 'rolldownOptions'> & { rolldownOptions?: undefined };
+};
+// Vite 5 compatibility: there are no environments.
+export type Vite5Config = Omit<Vite7Config, 'environments'> & { environments?: undefined };
+export type ViteConfig = Vite8Config | Vite7Config | Vite5Config;
+
+export type Vite8DevServer = ViteDevServer;
+// Vite 5 compatibility: there are no environments.
+export type Vite5DevServer = Omit<ViteDevServer, 'environments'> & { environments?: undefined };
+export type DevServer = Vite8DevServer | Vite5DevServer;
 
 export type RunnerInvokeResult = { result: unknown } | { error: { message: string } };

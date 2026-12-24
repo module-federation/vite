@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as path from 'node:path';
 import { version as viteVersion } from 'vite';
-import type { EnvironmentOptions, Plugin, ResolvedConfig } from 'vite';
+import type { EnvironmentOptions, Plugin } from 'vite';
 import {
   isRemoteContainer,
   hasRemotes,
@@ -33,13 +33,13 @@ import {
   getSsrHostInitId,
   getSsrRemoteEntryFileName,
 } from '../virtualModules/virtualRemoteEntrySSR';
-import type { CodeBundle, HookContext, OutputFile, RunnerInvokeResult } from '../utils/viteTypes';
-
-// `rolldownOptions` is Vite 8's name for `rollupOptions`; both may be present.
-type BuildInputOptions = NonNullable<EnvironmentOptions['build']> & {
-  rolldownOptions?: { input?: unknown };
-  rollupOptions?: { input?: unknown };
-};
+import type {
+  CodeBundle,
+  DevServer,
+  HookContext,
+  OutputFile,
+  ViteConfig,
+} from '../utils/viteTypes';
 
 const MAX_RUNNER_BODY_BYTES = 1024 * 1024;
 const MAX_RUNNER_START_OFFSET = 1024 * 1024;
@@ -286,7 +286,7 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
   // resolve it from its own module cache at runtime).
   const resolvedAbsToPackage = new Map<string, string>();
   let isServe = false;
-  let viteConfig: ResolvedConfig | undefined;
+  let viteConfig: ViteConfig | undefined;
   let isNuxtProject = false;
   let reactIslandExposes: ReadonlySet<string> = new Set();
   let ssrEnvironmentOptions: EnvironmentOptions | undefined;
@@ -432,7 +432,7 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
         // for each environment, and user and framework settings must win.
         projectRoot = path.resolve(config.root ?? process.cwd());
         const userEnvironment = config.environments?.[dedicatedEnvironment];
-        const build = userEnvironment?.build as BuildInputOptions | undefined;
+        const build = userEnvironment?.build;
         hasDedicatedOutDir = build?.outDir !== undefined;
         hasDedicatedInput =
           build?.rollupOptions?.input !== undefined || build?.rolldownOptions?.input !== undefined;
@@ -555,7 +555,7 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
         },
       },
 
-      configureServer(server) {
+      configureServer(server: DevServer) {
         const base = '/__mf_ssr__';
         const basePath = getBasePath(viteConfig?.base);
         const ssrEntryFileName = getSsrRemoteEntryFileName(options);
@@ -580,18 +580,8 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
         // Vite versions fall back to the build-mode SSR entry path.
         // `fetchModule` lives on `DevEnvironment`, not on `ViteDevServer` directly.
         // Check via `environments.client` — present on Vite 8+.
-        type EnvWithRunnerInvoke = {
-          fetchModule?: unknown;
-          hot?: {
-            handleInvoke?: (payload: unknown) => Promise<RunnerInvokeResult>;
-          };
-        };
-        const ssrEnv = (
-          server.environments as Record<string, EnvWithRunnerInvoke | undefined> | undefined
-        )?.ssr;
-        const clientEnv = (
-          server.environments as Record<string, EnvWithRunnerInvoke | undefined> | undefined
-        )?.client;
+        const ssrEnv = server.environments?.ssr;
+        const clientEnv = server.environments?.client;
         const runnerEnv =
           typeof ssrEnv?.hot?.handleInvoke === 'function'
             ? ssrEnv
@@ -624,7 +614,7 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
                 return;
               }
 
-              let result = await runnerEnv.hot!.handleInvoke!(body);
+              let result = await runnerEnv.hot.handleInvoke(body);
               if ('error' in result && body.data.name === 'fetchModule') {
                 const id = body.data.data[0];
                 const bareId = typeof id === 'string' ? decodeViteId(id).replace(/^\0/, '') : '';

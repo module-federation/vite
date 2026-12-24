@@ -2690,6 +2690,26 @@ describe('vite:module-federation-early-init', () => {
     );
   });
 
+  it('keeps a single Rolldown optimizer plugin that is not wrapped in an array', () => {
+    const userPlugin = { name: 'user-optimizer-plugin' };
+    const config: UserConfig = {
+      root: process.cwd(),
+      optimizeDeps: { rolldownOptions: { plugins: userPlugin } },
+    };
+
+    runConfig(
+      getEarlyInitPlugin(),
+      { meta: { viteVersion: '8.0.0', rolldownVersion: '1.0.0' } } as ConfigPluginContext,
+      config,
+      { command: 'serve', mode: 'test' }
+    );
+
+    expect(config.optimizeDeps?.rolldownOptions?.plugins).toEqual([
+      userPlugin,
+      expect.objectContaining({ name: 'module-federation:optimize-shared-resolver' }),
+    ]);
+  });
+
   it('generates shared wrappers once per optimization pass and refreshes the next pass', () => {
     const plugin = getEarlyInitPluginWithReactShared();
     const config: any = { root: process.cwd(), optimizeDeps: { include: [] } };

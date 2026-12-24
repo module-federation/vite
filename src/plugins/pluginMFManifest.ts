@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { Plugin, ResolvedConfig } from 'vite';
+import type { Plugin } from 'vite';
 import packageJson from '../../package.json' with { type: 'json' };
 import {
   getNormalizeModuleFederationOptions,
@@ -40,7 +40,7 @@ import { normalizeVirtualModuleId } from '../utils/VirtualModule';
 import { getVirtualExposesId } from '../virtualModules/virtualExposes';
 import { getSsrRemoteEntryFileName } from '../virtualModules/virtualRemoteEntrySSR';
 import { getPluginEnvironmentName, isDedicatedSsrEnvironment } from '../utils/remoteConsumerTarget';
-import type { OutputBundle, OutputChunk, OutputFile } from '../utils/viteTypes';
+import type { OutputBundle, OutputChunk, OutputFile, ViteConfig } from '../utils/viteTypes';
 import type { MfCommand } from '../utils/ssrCapabilities';
 
 /**
@@ -266,7 +266,7 @@ const Manifest = (providedOptions?: NormalizedModuleFederationOptions): Plugin[]
   let publicPath: string;
   let _command: MfCommand;
   let _originalConfigBase: string | undefined;
-  let viteConfig: ResolvedConfig;
+  let viteConfig: ViteConfig;
 
   return [
     {

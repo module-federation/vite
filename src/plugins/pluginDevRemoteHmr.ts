@@ -1,4 +1,4 @@
-import type { HtmlTagDescriptor, Plugin, ViteDevServer } from 'vite';
+import type { HtmlTagDescriptor, Plugin } from 'vite';
 import {
   hasRemotes,
   isRemoteContainer,
@@ -11,6 +11,7 @@ import {
   setupRemoteBroadcast,
   setupRemoteMetadataEndpoint,
 } from './hmr/fullReload';
+import type { DevServer } from '../utils/viteTypes';
 
 /**
  * Clears the federation runtime's `moduleCache` on every Vite `vite:beforeUpdate`
@@ -38,7 +39,7 @@ type HmrStrategy = 'full-reload' | 'native';
 type VitePluginLike = Pick<Plugin, 'name'>;
 
 export interface AdapterContext {
-  server: ViteDevServer;
+  server: DevServer;
   options: NormalizedModuleFederationOptions;
 }
 
@@ -140,7 +141,7 @@ export function shouldIgnoreFile(file: string, options: NormalizedModuleFederati
 }
 
 function collectHostTags(
-  server: ViteDevServer,
+  server: DevServer,
   options: NormalizedModuleFederationOptions,
   adapters: readonly HmrAdapter[]
 ) {
@@ -175,7 +176,7 @@ export default function pluginDevRemoteHmr(options: NormalizedModuleFederationOp
   let adapters: readonly HmrAdapter[] = [];
   let strategy: HmrStrategy = 'full-reload';
   let root: string | undefined;
-  let devServer: ViteDevServer | undefined;
+  let devServer: DevServer | undefined;
 
   return {
     name: 'module-federation-dev-remote-hmr',

@@ -2,15 +2,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'f
 import type { Dirent } from 'fs';
 import { isBuiltin } from 'module';
 import * as path from 'node:path';
-import type {
-  Environment,
-  Plugin,
-  ResolvedConfig,
-  Rollup,
-  UserConfig,
-  ViteDevServer,
-  SSRTarget,
-} from 'vite';
+import type { Environment, Plugin, Rollup, UserConfig, SSRTarget } from 'vite';
 import { normalizePathForImport } from '../utils/buildPaths';
 import { findModuleImportDescriptors } from '../utils/htmlEntryUtils';
 import { mfWarn } from '../utils/logger';
@@ -95,7 +87,7 @@ import {
 } from '../virtualModules';
 import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
 import type { MfCommand } from '../utils/ssrCapabilities';
-import type { HookContext } from '../utils/viteTypes';
+import type { DevServer, HookContext, ViteConfig } from '../utils/viteTypes';
 import type { ParseCompletion } from './pluginModuleParseEnd';
 
 export { findSharedKey, matchesSharedSource };
@@ -601,7 +593,7 @@ export function isSharedPackageRuntimeDependency(
 // Only the first federation instance of a build resolves a shared import, so it hands the share to
 // the remote containers built next to it: they materialize what is imported, as it does (#1586).
 type SharedImportObserver = (shareSource: string, aliasedImport: string | undefined) => void;
-const sharedImportObservers = new WeakMap<ResolvedConfig, Set<SharedImportObserver>>();
+const sharedImportObservers = new WeakMap<ViteConfig, Set<SharedImportObserver>>();
 
 export function proxySharedModule(options: {
   shared?: NormalizedShared;
@@ -615,7 +607,7 @@ export function proxySharedModule(options: {
     getParsePromise = () => Promise.resolve(undefined),
     onConsumeOnlyRequire,
   } = options;
-  let _config: ResolvedConfig | undefined;
+  let _config: ViteConfig | undefined;
   // Vite 5 has no environment object; its instances share the resolved config.
   const getBuildImportAnalysis = (environment?: Environment) =>
     getImportAnalysis(environment ?? _config ?? options);
@@ -628,7 +620,7 @@ export function proxySharedModule(options: {
   let ssrResolveConditions: string[] | undefined;
   let ssrTarget: SSRTarget = 'node';
   const savePrebuild = new PromiseStore<string>();
-  let devServer: ViteDevServer | undefined;
+  let devServer: DevServer | undefined;
   // resolveId fires once per importing module. The loadShare virtual module,
   // prebuild path, import map, and host-auto-init are a pure function of the
   // shared source, so regenerating them on every resolution is redundant — a

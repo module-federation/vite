@@ -51,7 +51,8 @@ const TS_MODULE_RE = /\.[cm]?tsx?$/;
  */
 async function withoutTypeOnlyImports(id: string, code: string): Promise<string> {
   if (!TS_MODULE_RE.test(id)) return code;
-  const { transformWithOxc } = vite as { transformWithOxc?: typeof vite.transformWithOxc };
+  // Vite 5-7 compatibility: only Vite 8 exports `transformWithOxc`.
+  const { transformWithOxc }: Partial<typeof vite> = vite;
   try {
     const result = transformWithOxc
       ? await transformWithOxc(code, id, { jsx: 'preserve' })

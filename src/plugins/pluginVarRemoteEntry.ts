@@ -1,4 +1,4 @@
-import type { Plugin, ResolvedConfig } from 'vite';
+import type { Plugin } from 'vite';
 import { findRemoteEntryFile } from '../utils/bundleHelpers';
 import { createModuleFederationError, mfWarn } from '../utils/logger';
 import { isValidJsIdentifier, toSafeJsLiteral } from '../utils/serializeRuntimeOptions';
@@ -6,12 +6,13 @@ import {
   getNormalizeModuleFederationOptions,
   type NormalizedModuleFederationOptions,
 } from '../utils/normalizeModuleFederationOptions';
+import type { ViteConfig } from '../utils/viteTypes';
 
 const VarRemoteEntry = (providedOptions?: NormalizedModuleFederationOptions): Plugin[] => {
   const mfOptions = providedOptions ?? getNormalizeModuleFederationOptions();
   const { name, varFilename, filename } = mfOptions;
 
-  let viteConfig: ResolvedConfig;
+  let viteConfig: ViteConfig;
 
   return [
     {

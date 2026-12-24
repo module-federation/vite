@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import { fileURLToPath } from 'url';
-import type { Plugin, ResolvedConfig } from 'vite';
+import type { Plugin } from 'vite';
 import {
   normalizePathForImport,
   resolveExposeImport,
@@ -39,7 +39,7 @@ import {
 import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
 import { isOwnedHostAutoInitId } from '../virtualModules/virtualRemoteEntry';
 import type { ParseCompletion } from './pluginModuleParseEnd';
-import type { HookContext } from '../utils/viteTypes';
+import type { HookContext, ViteConfig } from '../utils/viteTypes';
 import type { MfCommand } from '../utils/ssrCapabilities';
 
 interface ProxyRemoteEntryParams {
@@ -109,7 +109,7 @@ export default function ({
   virtualExposesId,
   getParsePromise = () => Promise.resolve({ complete: false, reason: 'initial' }),
 }: ProxyRemoteEntryParams): Plugin {
-  let viteConfig: ResolvedConfig,
+  let viteConfig: ViteConfig,
     _command: MfCommand,
     root: string,
     originalConfigBase: string | undefined;

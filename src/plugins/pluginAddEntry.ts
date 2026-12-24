@@ -2,7 +2,7 @@ import { stripQueryAndHash, toRelativeImport } from '../utils/pathNormalization'
 import * as fs from 'fs';
 import { createHash } from 'node:crypto';
 import * as path from 'node:path';
-import type { Environment, Plugin, ResolvedConfig, Rollup, UserConfig, ViteDevServer } from 'vite';
+import type { Environment, Plugin, Rolldown, Rollup, UserConfig } from 'vite';
 import {
   normalizePathForImport,
   rebaseImport,
@@ -66,7 +66,7 @@ import {
   getRuntimeModuleCacheBootstrapCode,
   getRuntimeRemoteCachePrefix,
 } from '../virtualModules/virtualRuntimeInitStatus';
-import type { HookContext } from '../utils/viteTypes';
+import type { DevServer, HookContext, Vite8OutputOptions, ViteConfig } from '../utils/viteTypes';
 import type { MfCommand } from '../utils/ssrCapabilities';
 import type { ShareStrategy } from '@module-federation/runtime/types';
 
@@ -323,17 +323,17 @@ export function getBuildInput(config: {
 }
 
 function patchHashEntryFileName(
-  output: any,
+  output: Vite8OutputOptions,
   entryName: string,
   fileName: string,
   defaultFileNames: string
 ) {
-  for (const option of ['entryFileNames', 'chunkFileNames']) {
+  for (const option of ['entryFileNames', 'chunkFileNames'] as const) {
     const originalFileNames = output[option];
-    output[option] = (chunkInfo: { name?: string }, ...args: unknown[]) => {
+    output[option] = (chunkInfo: Rolldown.PreRenderedChunk) => {
       if (chunkInfo?.name === entryName) return fileName;
       if (typeof originalFileNames === 'function') {
-        return originalFileNames(chunkInfo, ...args);
+        return originalFileNames(chunkInfo);
       }
       return originalFileNames || defaultFileNames;
     };
@@ -349,15 +349,15 @@ function patchHashEntryFileNames(config: UserConfig, entryName: string, fileName
   const assetsDir = config.build.assetsDir ?? 'assets';
   const defaultFileNames = `${assetsDir ? `${assetsDir}/` : ''}[name]-[hash].js`;
 
-  const patchOutput = (output: any) =>
+  const patchOutput = (output: Vite8OutputOptions) =>
     patchHashEntryFileName(output, entryName, fileName, defaultFileNames);
-  const patchBundlerOutput = (bundlerOptions: any) => {
+  const patchBundlerOutput = (bundlerOptions: Pick<Rolldown.RolldownOptions, 'output'>) => {
     const output = bundlerOptions.output;
     if (Array.isArray(output)) {
       output.forEach(patchOutput);
       return;
     }
-    patchOutput((bundlerOptions.output ??= {}));
+    patchOutput((bundlerOptions.output = output ?? {}));
   };
 
   patchBundlerOutput(config.build.rollupOptions);
@@ -418,8 +418,8 @@ const addEntry = ({
   let _command: MfCommand;
   let emitFileId: string;
   let pendingSharesEmitId: string | undefined;
-  let viteConfig: ResolvedConfig;
-  let devServer: ViteDevServer | undefined;
+  let viteConfig: ViteConfig;
+  let devServer: DevServer | undefined;
   // Producer remotes are consumed via federation entry URLs, not their index.html.
   // Skip only the broad dev HTML fallback — not isHydrationEntryFallback, which
   // SSR producer apps without index.html still need when hostInitInjectLocation is 'entry'.
