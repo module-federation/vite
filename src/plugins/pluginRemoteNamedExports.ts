@@ -22,18 +22,20 @@
  * statically resolve the set of exported names from a federated remote at
  * build time.  Use explicit named re-exports instead.
  */
-import type { Plugin } from 'vite';
+import type { Plugin, ResolvedConfig } from 'vite';
 import { createCodePositionMap } from '../utils/codePositionMap';
 import { CodeRewriter, type SourceMapLike } from '../utils/codeRewriter';
 import { findModuleImportDescriptors } from '../utils/htmlEntryUtils';
 import { isRemoteSpecifier } from '../utils/hostProvidesAllShared';
 import { getInstalledPackageEntry } from '../utils/packageUtils';
 import { isNodeModulePath } from '../utils/pathNormalization';
+import { isServerBuildContext } from '../utils/remoteConsumerTarget';
 import { collectRemoteDependencies, type RemoteDependencyCache } from '../utils/remoteDependencies';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import {
   LOAD_REMOTE_TAG,
   LOAD_SHARE_TAG,
+  getRemoteImportCode,
   markDynamicRemote,
   markStaticRemote,
 } from '../virtualModules';
@@ -206,7 +208,8 @@ function wrapDynamicImport(original: string): string {
 function applyRewrites(
   code: string,
   imports: ImportInfo[],
-  id: string
+  id: string,
+  getImportCode?: (source: string) => string
 ): { code: string; map: SourceMapLike } | undefined {
   if (imports.length === 0) return;
 
@@ -304,7 +307,15 @@ function applyRewrites(
       }
 
       case 'dynamic': {
-        ms.overwrite(imp.start, imp.end, wrapDynamicImport(imp.originalText));
+        ms.overwrite(
+          imp.start,
+          imp.end,
+          wrapDynamicImport(
+            getImportCode && !imp.source.includes(LOAD_REMOTE_TAG)
+              ? getImportCode(imp.source)
+              : imp.originalText
+          )
+        );
         changed = true;
         break;
       }
@@ -585,6 +596,7 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
   const waitsAtDynamicImports = options.shareStrategy === 'loaded-first';
   let remoteDependencyCache: RemoteDependencyCache = new Map();
   let root = process.cwd();
+  let viteConfig: ResolvedConfig;
 
   function isRemoteImport(source: string, importerId: string): boolean {
     return (
@@ -602,6 +614,7 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
     name: 'module-federation-remote-named-exports',
     enforce: 'post',
     configResolved(config) {
+      viteConfig = config;
       root = config.root || process.cwd();
     },
     watchChange() {
@@ -671,7 +684,15 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
         for (const remoteImport of imports) {
           if (remoteImport.kind === 'dynamic') markDynamicRemote(remoteImport.source, options);
         }
-        return applyRewrites(code, imports, id);
+        // Server and dev wrappers have recovery and HMR paths of their own.
+        const isBrowserBuild =
+          viteConfig?.command === 'build' && !isServerBuildContext(this, viteConfig);
+        return applyRewrites(
+          code,
+          imports,
+          id,
+          isBrowserBuild ? (source) => getRemoteImportCode(source, options) : undefined
+        );
       },
     },
   };
