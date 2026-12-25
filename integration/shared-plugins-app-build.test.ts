@@ -42,6 +42,8 @@ describe.runIf(Number(viteVersion.split('.')[0]) >= 8)(
         name: 'basicRemote',
         filename: 'remoteEntry.js',
         exposes: { './exposed': resolve(FIXTURES, 'basic-remote', 'exposed-module.js') },
+        // Keeps the shared import map in a chunk of its own.
+        shared: { react: { import: false } },
       });
 
       expect(findChunk(client, 'remoteEntry')?.code).toContain('__mfWarmupPath');

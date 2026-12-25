@@ -3239,7 +3239,7 @@ describe('virtualRemoteEntry', () => {
     );
 
     expect(code).toContain(
-      `const {usedShared, shareBatches} = await import("${mod.getLocalSharedImportMapPath(normalizedOptionsMock)}")`
+      'const {usedShared, shareBatches} = await remoteEntry.getLocalSharedImportMap()'
     );
     // The map is generated after the build has resolved every share, hostInit before (#1630).
     expect(code).toContain('const __mfHostInitShareBatches = [...shareBatches];');

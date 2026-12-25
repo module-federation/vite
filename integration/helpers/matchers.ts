@@ -5,13 +5,15 @@ export function getChunkNames(output: Rollup.RollupOutput) {
   return output.output.filter(isRollupChunk).map((c) => c.fileName);
 }
 
+/** Finds a chunk by its file name, or else by a module that it bundles. */
 export function findChunk(
   output: Rollup.RollupOutput,
   test: string | RegExp
 ): Rollup.OutputChunk | undefined {
-  return output.output
-    .filter(isRollupChunk)
-    .find((o) => (typeof test === 'string' ? o.fileName.includes(test) : test.test(o.fileName)));
+  const matches = (name: string) =>
+    typeof test === 'string' ? name.includes(test) : test.test(name);
+  const chunks = output.output.filter(isRollupChunk);
+  return chunks.find((o) => matches(o.fileName)) ?? chunks.find((o) => o.moduleIds.some(matches));
 }
 
 export function findAsset(
