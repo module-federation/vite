@@ -132,8 +132,11 @@ type VersionedArg<T> = T extends ViteDevServer
     : T extends Rollup.ModuleInfo
       ? ModuleInfo
       : T;
-type VersionedThis<T> = T extends { environment: unknown }
-  ? Omit<T, 'environment'> & (Pick<T, 'environment'> | ConfigHook)
+type VersionedThis<T> = T extends { meta: infer Meta }
+  ? Omit<T, 'environment' | 'meta'> &
+      HookContext & { meta: Omit<Meta, keyof HookMeta> } & (T extends { environment: unknown }
+        ? Pick<T, 'environment'> | ConfigHook
+        : unknown)
   : T;
 type VersionedHook<T> = T extends (this: infer This, ...args: infer Args) => infer Result
   ? (this: VersionedThis<This>, ...args: { [K in keyof Args]: VersionedArg<Args[K]> }) => Result
