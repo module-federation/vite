@@ -132,25 +132,16 @@ function normalizeRemoteItem(
     };
   }
 
-  const typeOmitted = remote.type === undefined || remote.type === null || remote.type === '';
-  if (typeOmitted) {
-    warnOmittedObjectRemoteType(key);
-  }
+  if (!remote.type) warnOmittedObjectRemoteType(key);
 
-  return Object.assign(
-    {
-      type: 'var',
-      name: key,
-      internalName: toInternalModuleFederationName(key),
-      entryGlobalName: key,
-    },
-    {
-      ...remote,
-      type: typeOmitted ? 'var' : remote.type,
-      shareScope: remote.shareScope ?? defaultShareScope,
-      internalName: toInternalModuleFederationName(remote.name || key),
-    }
-  );
+  return {
+    ...remote,
+    type: remote.type || 'var',
+    name: remote.name ?? key,
+    internalName: toInternalModuleFederationName(remote.name || key),
+    shareScope: remote.shareScope ?? defaultShareScope,
+    entryGlobalName: remote.entryGlobalName ?? key,
+  };
 }
 
 export interface ShareItem {
