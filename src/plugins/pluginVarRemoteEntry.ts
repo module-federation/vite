@@ -6,6 +6,7 @@ import {
   getNormalizeModuleFederationOptions,
   type NormalizedModuleFederationOptions,
 } from '../utils/normalizeModuleFederationOptions';
+import { isServerBuildContext } from '../utils/remoteConsumerTarget';
 import type { ViteConfig } from '../utils/viteTypes';
 
 const VarRemoteEntry = (providedOptions?: NormalizedModuleFederationOptions): Plugin[] => {
@@ -74,6 +75,9 @@ const VarRemoteEntry = (providedOptions?: NormalizedModuleFederationOptions): Pl
         // Vite bundledDev generates bundles in serve too; the dev middleware
         // above already serves the var entry.
         if (viteConfig?.command === 'serve') return;
+        // The var entry locates itself through `document.currentScript`, and a
+        // server build has no browser remoteEntry chunk for it to wrap.
+        if (isServerBuildContext(this, viteConfig)) return;
 
         const isValidName = isValidVarName(name);
 
