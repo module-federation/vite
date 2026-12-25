@@ -1857,29 +1857,34 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         test: PRELOAD_HELPER_TEST,
         priority: MF_GROUP_PRIORITY + 1,
       };
-      // Keep the stock runtime and its helpers in one cacheable chunk. Otherwise
-      // Rolldown can emit a separate request for each tiny runtime entry point.
+      // Keep the stock runtime, its helpers and the preload helper in one cacheable
+      // chunk. Otherwise Rolldown can emit a separate request for each tiny file.
       const runtimeHelpers = getRuntimeHelpersImplementation(options.implementation);
       const groupRuntime =
         snapshotOutput &&
         options.implementation.endsWith('/@module-federation/runtime/dist/index.js');
+      const mfRuntimeGroup = {
+        name: 'mf-runtime',
+        test: (id: string) =>
+          id === options.implementation || id === runtimeHelpers || PRELOAD_HELPER_TEST.test(id),
+        priority: MF_GROUP_PRIORITY + 2,
+      };
       const mfNameGroup = {
         name: isolateFederationDeps
           ? (id: string, ctx?: ChunkingContext) =>
               mfChunkName(id) ??
               getFederationDependencyChunkName(id, ctx, runtimeInitId, federationReachability)
-          : groupRuntime
-            ? (id: string) =>
-                id === options.implementation || id === runtimeHelpers
-                  ? 'mf-runtime'
-                  : mfChunkName(id)
-            : mfChunkName,
+          : mfChunkName,
         priority: MF_GROUP_PRIORITY,
         ...federationGroupDebugName,
       };
       federationGroups.add(mfPreloadGroup);
       federationGroups.add(mfNameGroup);
       const groups: CodeSplittingGroup[] = [mfPreloadGroup, mfNameGroup];
+      if (groupRuntime) {
+        federationGroups.add(mfRuntimeGroup);
+        groups.push(mfRuntimeGroup);
+      }
       if (!snapshotOutput) {
         // bundledDev: framework dev preambles (`/@react-refresh`) are imported by
         // index.html inline scripts and by exposed modules. Left in the html
