@@ -80,6 +80,48 @@ describe('pluginVarRemoteEntry', () => {
     });
   });
 
+  it.each([
+    ['a server environment', { environment: { name: 'ssr', config: { consumer: 'server' } } }, {}],
+    ['build.ssr without environments', {}, { build: { ssr: true } }],
+  ])('emits nothing and does not fail for %s', async (_label, context, config) => {
+    const [, buildPlugin] = pluginVarRemoteEntry();
+    const emitFile = vi.fn();
+    await callHook(
+      buildPlugin.configResolved as unknown as (config: unknown) => void,
+      {} as PluginContext,
+      config
+    );
+
+    await callHook(
+      buildPlugin.generateBundle as unknown as GenerateBundleHook | { handler: GenerateBundleHook },
+      { emitFile, ...context } as unknown as PluginContext,
+      {} as NormalizedOutputOptions,
+      { 'remoteEntry.ssr.js': chunk('remoteEntry.ssr.js', 'remoteEntry') } as OutputBundle,
+      false
+    );
+
+    expect(emitFile).not.toHaveBeenCalled();
+  });
+
+  it('still fails a client build that has no remoteEntry chunk', async () => {
+    const [, buildPlugin] = pluginVarRemoteEntry();
+
+    await expect(async () =>
+      callHook(
+        buildPlugin.generateBundle as unknown as
+          | GenerateBundleHook
+          | { handler: GenerateBundleHook },
+        {
+          emitFile: vi.fn(),
+          environment: { name: 'client', config: { consumer: 'client' } },
+        } as unknown as PluginContext,
+        {} as NormalizedOutputOptions,
+        {} as OutputBundle,
+        false
+      )
+    ).rejects.toThrow("Couldn't find a remoteEntry chunk file");
+  });
+
   it('wraps the container remoteEntry, not a same-named expose chunk', async () => {
     const [, buildPlugin] = pluginVarRemoteEntry();
     const emitted: Record<string, string> = {};
