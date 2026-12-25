@@ -81,7 +81,7 @@ export function getSharedChunkName(id: string): string {
 
 // Matched on the name, not the file name: a share called `shared-lib` produces
 // a wrapper file name that also contains `__loadShare__shared`.
-export function isSharedChunk(chunk: Pick<OutputFile, 'name'>): boolean {
+function isSharedChunk(chunk: Pick<OutputFile, 'name'>): boolean {
   return chunk.name?.endsWith(SHARED_CHUNK_SUFFIX) ?? false;
 }
 

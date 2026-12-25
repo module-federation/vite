@@ -16,7 +16,7 @@ vi.mock('../../utils/packageUtils', () => ({
 
 import { getHookHandler } from '../../utils/__tests__/viteHookHelpers';
 import { pluginRemoteNamedExports } from '../pluginRemoteNamedExports';
-import { getStaticRemotes } from '../../virtualModules/virtualRemotes';
+import { filterStaticRemotes } from '../../virtualModules/__tests__/staticRemotes';
 
 const OPTIONS = {
   remotes: {
@@ -504,7 +504,13 @@ describe('pluginRemoteNamedExports', () => {
         options
       );
 
-      expect(getStaticRemotes(options)).toEqual(new Set(['remoteApp/runtime']));
+      const candidates = [
+        'remoteApp/comment',
+        'remoteApp/string',
+        'remoteApp/type',
+        'remoteApp/runtime',
+      ];
+      expect(filterStaticRemotes(candidates, options)).toEqual(['remoteApp/runtime']);
     });
 
     it('skips default-only import via fallback', async () => {

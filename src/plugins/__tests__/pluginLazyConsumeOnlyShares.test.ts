@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { NormalizedModuleFederationOptions } from '../../utils/normalizeModuleFederationOptions';
-import { pluginLazyConsumeOnlyShares } from '../pluginLazyConsumeOnlyShares';
+import pluginLazyConsumeOnlyShares from '../pluginLazyConsumeOnlyShares';
 
 const { getNormalizeShareItem, getUsedShares } = vi.hoisted(() => ({
   getNormalizeShareItem: vi.fn(),

@@ -7,16 +7,9 @@ import type {
 } from 'rollup';
 import { createContext, runInContext } from 'node:vm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getDefaultMockOptions } from '../../utils/__tests__/helpers';
 import { callHook } from '../../utils/__tests__/viteHookHelpers';
 import pluginVarRemoteEntry from '../pluginVarRemoteEntry';
-
-const { getNormalizeModuleFederationOptions } = vi.hoisted(() => ({
-  getNormalizeModuleFederationOptions: vi.fn(),
-}));
-
-vi.mock('../../utils/normalizeModuleFederationOptions', () => ({
-  getNormalizeModuleFederationOptions,
-}));
 
 type TestPluginContext = Pick<PluginContext, 'emitFile'>;
 type GenerateBundleHook = (
@@ -49,12 +42,12 @@ const chunk = (fileName: string, name: string): OutputChunk => ({
 });
 
 async function generateSource(name = 'basicRemote', filename = 'remoteEntry.js') {
-  getNormalizeModuleFederationOptions.mockReturnValue({
+  const mfOptions = getDefaultMockOptions({
     name,
     filename,
     varFilename: 'remoteEntry.var.js',
   });
-  const [, plugin] = pluginVarRemoteEntry();
+  const [, plugin] = pluginVarRemoteEntry(mfOptions);
   let source = '';
   const emitFile: EmitFile = (asset) => {
     if ('source' in asset) source = String(asset.source);
@@ -73,18 +66,19 @@ async function generateSource(name = 'basicRemote', filename = 'remoteEntry.js')
 describe('pluginVarRemoteEntry', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    getNormalizeModuleFederationOptions.mockReturnValue({
-      name: 'basicRemote',
-      filename: 'remoteEntry.js',
-      varFilename: 'remoteEntry.var.js',
-    });
   });
 
   it.each([
     ['a server environment', { environment: { name: 'ssr', config: { consumer: 'server' } } }, {}],
     ['build.ssr without environments', {}, { build: { ssr: true } }],
   ])('emits nothing and does not fail for %s', async (_label, context, config) => {
-    const [, buildPlugin] = pluginVarRemoteEntry();
+    const [, buildPlugin] = pluginVarRemoteEntry(
+      getDefaultMockOptions({
+        name: 'basicRemote',
+        filename: 'remoteEntry.js',
+        varFilename: 'remoteEntry.var.js',
+      })
+    );
     const emitFile = vi.fn();
     await callHook(
       buildPlugin.configResolved as unknown as (config: unknown) => void,
@@ -104,7 +98,13 @@ describe('pluginVarRemoteEntry', () => {
   });
 
   it('still fails a client build that has no remoteEntry chunk', async () => {
-    const [, buildPlugin] = pluginVarRemoteEntry();
+    const [, buildPlugin] = pluginVarRemoteEntry(
+      getDefaultMockOptions({
+        name: 'basicRemote',
+        filename: 'remoteEntry.js',
+        varFilename: 'remoteEntry.var.js',
+      })
+    );
 
     await expect(async () =>
       callHook(
@@ -123,7 +123,13 @@ describe('pluginVarRemoteEntry', () => {
   });
 
   it('wraps the container remoteEntry, not a same-named expose chunk', async () => {
-    const [, buildPlugin] = pluginVarRemoteEntry();
+    const [, buildPlugin] = pluginVarRemoteEntry(
+      getDefaultMockOptions({
+        name: 'basicRemote',
+        filename: 'remoteEntry.js',
+        varFilename: 'remoteEntry.var.js',
+      })
+    );
     const emitted: Record<string, string> = {};
     const emitFile: EmitFile = (asset) => {
       if ('fileName' in asset && typeof asset.fileName === 'string' && 'source' in asset) {
@@ -167,11 +173,6 @@ describe('pluginVarRemoteEntry', () => {
     } as never;
     const [, buildPluginA] = pluginVarRemoteEntry(optionsA);
     const [, buildPluginB] = pluginVarRemoteEntry(optionsB);
-    getNormalizeModuleFederationOptions.mockReturnValue({
-      name: 'wrongGlobal',
-      filename: 'wrong.js',
-      varFilename: 'wrong.var.js',
-    });
     const emitted: Record<string, string> = {};
     const emitFile: EmitFile = (asset) => {
       if ('fileName' in asset && typeof asset.fileName === 'string' && 'source' in asset) {

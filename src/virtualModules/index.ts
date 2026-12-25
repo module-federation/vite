@@ -4,10 +4,7 @@ import {
   writeLocalSharedImportMap,
 } from './virtualRemoteEntry';
 import { getSsrRuntimeRemotes, writeRuntimeInitStatus } from './virtualRuntimeInitStatus';
-import {
-  getNormalizeModuleFederationOptions,
-  type NormalizedModuleFederationOptions,
-} from '../utils/normalizeModuleFederationOptions';
+import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import type { MfCommand } from '../utils/ssrCapabilities';
 
 export {
@@ -25,19 +22,14 @@ export {
   REMOTE_ENTRY_ID,
   refreshHostAutoInit,
   refreshPendingShares,
-  getPendingSharesPath,
   isOwnedPendingSharesId,
   PENDING_SHARES_TAG,
-  generatePendingSharesCode,
-  writePendingShares,
   setLocalSharedImportMapInvalidator,
-  writeHostAutoInit,
   writeLocalSharedImportMap,
 } from './virtualRemoteEntry';
 
 export {
   addUsedRemote,
-  ensureUsedRemote,
   getRemoteImportCode,
   getRemoteVirtualModule,
   getUsedRemotesMap,
@@ -52,8 +44,6 @@ export {
   getLoadShareModulePath,
   getPreBuildLibImportId,
   getPreBuildShareItem,
-  getProjectResolvedImportPath,
-  getSharedImportSource,
   setWorkspaceEntryConditions,
   addTreeShakingGraphQuery,
   getTreeShakingGraphToken,
@@ -67,35 +57,24 @@ export {
   stripTreeShakingGraphQuery,
   writeLoadShareModule,
   writePreBuildLibPath,
-  writeTreeShakingSharedProvider,
   refreshTreeShakingModules,
 } from './virtualShared_preBuild';
 
-export {
-  markTreeShakingPackageUnsafe,
-  recordTreeShakingExports,
-  resetTreeShakingExports,
-  setTreeShakingBuildMode,
-} from '../utils/treeShaking';
-
 export { generateExposes, getExposesCssMapPlaceholder } from './virtualExposes';
-
-export { setSsrRemotes } from './virtualRuntimeInitStatus';
 
 export function initVirtualModules(
   command: MfCommand,
-  remoteEntryId?: string,
-  enableSsrInit = false,
-  options?: NormalizedModuleFederationOptions
+  remoteEntryId: string,
+  enableSsrInit: boolean,
+  options: NormalizedModuleFederationOptions
 ) {
-  const resolvedOptions = options ?? getNormalizeModuleFederationOptions();
-  writeLocalSharedImportMap(resolvedOptions);
-  writeHostAutoInit(remoteEntryId, command, resolvedOptions);
+  writeLocalSharedImportMap(options);
+  writeHostAutoInit(remoteEntryId, command, options);
   writeRuntimeInitStatus(
     command,
     enableSsrInit,
-    getHostAutoInitPath(resolvedOptions),
+    getHostAutoInitPath(options),
     options,
-    options ? getSsrRuntimeRemotes(options.remotes, options) : undefined
+    getSsrRuntimeRemotes(options.remotes, options)
   );
 }

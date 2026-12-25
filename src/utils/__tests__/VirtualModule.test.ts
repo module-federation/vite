@@ -60,11 +60,7 @@ describe('assertModuleFound', () => {
 
 describe('VirtualModule writeSync', () => {
   it('stores generated code in memory behind a virtual id', () => {
-    normalizeModuleFederationOptions({
-      name: 'analytics',
-    });
-
-    const vm = new VirtualModule('mui/styles', '__loadShare__', '.js');
+    const vm = new VirtualModule('mui/styles', '__loadShare__', '.js', 'analytics');
     vm.writeSync('export default 1;');
 
     expect(vm.getImportId()).toMatch(/^virtual:mf:/);
@@ -79,12 +75,8 @@ describe('VirtualModule writeSync', () => {
   });
 
   it('keeps the import id well below NAME_MAX for a deeply-scoped/overlong package name', () => {
-    normalizeModuleFederationOptions({
-      name: 'analytics',
-    });
-
     const longName = `@some-very-long-scope/${'x'.repeat(200)}`;
-    const vm = new VirtualModule(longName, '__loadShare__', '.js');
+    const vm = new VirtualModule(longName, '__loadShare__', '.js', 'analytics');
     vm.writeSync('export default 1;');
 
     const importId = vm.getImportId();

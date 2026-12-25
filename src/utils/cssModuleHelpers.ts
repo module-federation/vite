@@ -5,7 +5,7 @@ import type { OutputBundle, OutputChunk } from './viteTypes';
 
 export const ASSET_TYPES = ['js', 'css'] as const;
 export const LOAD_TIMINGS = ['sync', 'async'] as const;
-export const JS_EXTENSIONS = ['.ts', '.tsx', '.jsx', '.mjs', '.cjs'] as const;
+const JS_EXTENSIONS = ['.ts', '.tsx', '.jsx', '.mjs', '.cjs'] as const;
 
 /** A module path without its JS extension, so `./src/App` matches `/root/src/App.tsx`. */
 export const stripKnownJsExtension = (file: string) => {

@@ -10,7 +10,7 @@ export const RUNTIME_CORE_PACKAGE = '@module-federation/runtime-core';
  * Already depended on via `@module-federation/runtime`. Prefer this for Node
  * introspection so we do not need a direct `runtime-core` dependency.
  */
-export const RUNTIME_CORE_INTROSPECT_PACKAGE = '@module-federation/runtime/core';
+const RUNTIME_CORE_INTROSPECT_PACKAGE = '@module-federation/runtime/core';
 
 function isRuntimeCoreId(id: string): boolean {
   return id === RUNTIME_CORE_PACKAGE || id === `${RUNTIME_CORE_PACKAGE}/`;
@@ -190,7 +190,7 @@ async function importRuntimeCoreForIntrospection(
   }
 }
 
-export async function resolveRuntimeCoreExportShapes(): Promise<RuntimeCoreExportShape[]> {
+async function resolveRuntimeCoreExportShapes(): Promise<RuntimeCoreExportShape[]> {
   if (cachedExportShapes) return cachedExportShapes;
   try {
     const runtimeCore = await importRuntimeCoreForIntrospection(RUNTIME_CORE_INTROSPECT_PACKAGE);

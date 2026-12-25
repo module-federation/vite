@@ -17,21 +17,23 @@ import type {
   ResolvedConfig,
   Rollup,
 } from 'vite';
+import { getDefaultMockOptions } from '../../utils/__tests__/helpers';
 import { callHook } from '../../utils/__tests__/viteHookHelpers';
-import { normalizeRemotes } from '../../utils/normalizeModuleFederationOptions';
+import {
+  normalizeRemotes,
+  type NormalizedModuleFederationOptions,
+} from '../../utils/normalizeModuleFederationOptions';
 import packageJson from '../../../package.json' with { type: 'json' };
 
 import manifestPlugin, { getBuildVersion } from '../pluginMFManifest';
 
 const {
-  getNormalizeModuleFederationOptions,
   getUsedRemotesMap,
   getUsedShares,
   getNormalizeShareItem,
   getTreeShakingExportUsage,
   getPreBuildLibImportId,
 } = vi.hoisted(() => ({
-  getNormalizeModuleFederationOptions: vi.fn(),
   getUsedRemotesMap: vi.fn(),
   getUsedShares: vi.fn(),
   getNormalizeShareItem: vi.fn(),
@@ -43,7 +45,6 @@ vi.mock('../../utils/normalizeModuleFederationOptions', async () => ({
   ...(await vi.importActual<typeof import('../../utils/normalizeModuleFederationOptions')>(
     '../../utils/normalizeModuleFederationOptions'
   )),
-  getNormalizeModuleFederationOptions,
   getNormalizeShareItem,
 }));
 
@@ -172,7 +173,7 @@ function runGenerateBundle(
 }
 
 async function runGenerateBundleWithManifest(
-  manifestOptions: unknown,
+  manifestOptions: NormalizedModuleFederationOptions['manifest'],
   runtime: {
     usedShares?: Set<string>;
     usedRemotes?: Map<string, Set<string>> | Record<string, Set<string>>;
@@ -190,20 +191,17 @@ async function runGenerateBundleWithManifest(
             eager?: boolean;
             import?: false;
             treeShaking?: {
-              mode?: 'server-calc' | 'runtime-infer';
+              mode: 'server-calc' | 'runtime-infer';
               usedExports?: string[];
             };
           };
         }
       | undefined
     >;
-    dts?: unknown;
+    dts?: NormalizedModuleFederationOptions['dts'];
     filename?: string;
     varFilename?: string;
-    remotes?: Record<
-      string,
-      { name: string; entry: string; entryGlobalName?: string; type?: string }
-    >;
+    remotes?: NormalizedModuleFederationOptions['remotes'];
     bundle?: OutputBundle;
     environmentName?: string;
     treeShakingSharedPlugins?: string[];
@@ -212,7 +210,7 @@ async function runGenerateBundleWithManifest(
   command: 'serve' | 'build' = 'build',
   base = '/'
 ): Promise<Record<string, string>> {
-  getNormalizeModuleFederationOptions.mockReturnValue({
+  const mfOptions = getDefaultMockOptions({
     name: 'basicRemote',
     internalName: 'basicRemote',
     filename: runtime.filename || 'remoteEntry.js',
@@ -223,7 +221,9 @@ async function runGenerateBundleWithManifest(
     exposes: runtime.exposePaths || {},
     remotes: runtime.remotes || {},
     shared: Object.fromEntries(
-      Object.entries(runtime.shareItems || {}).filter((entry) => entry[1] !== undefined)
+      Object.entries(runtime.shareItems || {}).flatMap(([name, item]) =>
+        item ? [[name, { name, from: '', scope: 'default', ...item }]] : []
+      )
     ),
     bundleAllCSS: false,
     treeShakingSharedPlugins: runtime.treeShakingSharedPlugins,
@@ -248,7 +248,7 @@ async function runGenerateBundleWithManifest(
     };
   });
 
-  const [, buildPlugin] = manifestPlugin();
+  const [, buildPlugin] = manifestPlugin(mfOptions);
   const emitted: Record<string, string> = {};
 
   callHook(buildPlugin.config, {} as ConfigPluginContext, base === '/' ? {} : { base }, {
@@ -552,9 +552,6 @@ describe('pluginMFManifest', () => {
 
     const [, buildA] = manifestPlugin(optionsA);
     const [, buildB] = manifestPlugin(optionsB);
-    // Simulate another plugin becoming the process-global last writer before
-    // either original instance emits its manifest.
-    getNormalizeModuleFederationOptions.mockReturnValue(optionsB);
     const manifestA = await render(buildA);
     const manifestB = await render(buildB);
 
@@ -727,7 +724,7 @@ describe('pluginMFManifest', () => {
   });
 
   it('serves the stable hash-pattern entry and configured dependency entry in dev', async () => {
-    getNormalizeModuleFederationOptions.mockReturnValue({
+    const mfOptions = getDefaultMockOptions({
       name: 'basicRemote',
       filename: 'remoteEntry-[hash]',
       getPublicPath: undefined,
@@ -751,7 +748,7 @@ describe('pluginMFManifest', () => {
     getUsedRemotesMap.mockReturnValue({ catalog: new Set(['catalog/Product']) });
     getUsedShares.mockReturnValue(new Set());
 
-    const [servePlugin, buildPlugin] = manifestPlugin();
+    const [servePlugin, buildPlugin] = manifestPlugin(mfOptions);
     const handlers: Function[] = [];
 
     callHook(buildPlugin.config, {} as ConfigPluginContext, {}, { command: 'serve', mode: 'test' });
@@ -813,7 +810,7 @@ describe('pluginMFManifest', () => {
   });
 
   it('serves hash-pattern dev remoteEntry through stable filename without manifest', () => {
-    getNormalizeModuleFederationOptions.mockReturnValue({
+    const mfOptions = getDefaultMockOptions({
       name: 'basicRemote',
       filename: 'remoteEntry-[hash]',
       getPublicPath: undefined,
@@ -833,7 +830,7 @@ describe('pluginMFManifest', () => {
       ignoreOrigin: false,
     });
 
-    const [servePlugin, buildPlugin] = manifestPlugin();
+    const [servePlugin, buildPlugin] = manifestPlugin(mfOptions);
     const handlers: Function[] = [];
 
     callHook(buildPlugin.config, {} as ConfigPluginContext, {}, { command: 'serve', mode: 'test' });
@@ -1369,16 +1366,16 @@ describe('pluginMFManifest', () => {
     write('mf-stats.json', 'remoteEntry.ssr.js');
 
     const makePlugin = (filename: string, build: Record<string, unknown> = {}) => {
-      getNormalizeModuleFederationOptions.mockReturnValue({
+      const mfOptions = getDefaultMockOptions({
         name: 'remote',
         filename,
         manifest: true,
-        exposes: { './App': { import: './src/App.tsx', name: 'App' } },
+        exposes: { './App': { import: './src/App.tsx' } },
         remotes: {},
         shared: {},
         dts: false,
       });
-      const [, buildPlugin] = manifestPlugin();
+      const [, buildPlugin] = manifestPlugin(mfOptions);
       callHook(
         buildPlugin.config,
         {} as ConfigPluginContext,
@@ -1444,7 +1441,7 @@ describe('pluginMFManifest', () => {
   });
 
   it('preserves publicPath "auto" in manifest metaData', async () => {
-    getNormalizeModuleFederationOptions.mockReturnValue({
+    const mfOptions = getDefaultMockOptions({
       name: 'basicRemote',
       filename: 'remoteEntry.js',
       getPublicPath: undefined,
@@ -1466,7 +1463,7 @@ describe('pluginMFManifest', () => {
     getUsedRemotesMap.mockReturnValue(new Map());
     getUsedShares.mockReturnValue(new Set());
 
-    const [, buildPlugin] = manifestPlugin();
+    const [, buildPlugin] = manifestPlugin(mfOptions);
     const emitted: Record<string, string> = {};
 
     callHook(buildPlugin.config, {} as ConfigPluginContext, {}, { command: 'build', mode: 'test' });
@@ -1510,7 +1507,7 @@ describe('pluginMFManifest', () => {
 describe('pluginMFManifest dev middleware', () => {
   it('advertises getPublicPath in the dev manifest like the build manifest does', async () => {
     const getPublicPath = 'return "https://cdn.example/remote/"';
-    getNormalizeModuleFederationOptions.mockReturnValue({
+    const mfOptions = getDefaultMockOptions({
       name: 'basicRemote',
       filename: 'remoteEntry.js',
       getPublicPath,
@@ -1532,7 +1529,7 @@ describe('pluginMFManifest dev middleware', () => {
     getUsedRemotesMap.mockReturnValue(new Map());
     getUsedShares.mockReturnValue(new Set());
 
-    const [servePlugin, buildPlugin] = manifestPlugin();
+    const [servePlugin, buildPlugin] = manifestPlugin(mfOptions);
     const handlers: Function[] = [];
 
     callHook(buildPlugin.config, {} as ConfigPluginContext, {}, { command: 'serve', mode: 'test' });

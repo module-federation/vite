@@ -39,7 +39,7 @@ export interface RemoteObjectConfig {
 
 const INTERNAL_NAME_PREFIX = '__mfe_internal__';
 
-export function toInternalModuleFederationName(name: string) {
+function toInternalModuleFederationName(name: string) {
   return name.startsWith(INTERNAL_NAME_PREFIX) ? name : `${INTERNAL_NAME_PREFIX}${name}`;
 }
 
@@ -915,7 +915,6 @@ type PluginDtsOptions = Omit<moduleFederationPlugin.PluginDtsOptions, 'generateT
   generateTypes?: boolean | Omit<moduleFederationPlugin.DtsRemoteOptions, 'outputDir'>;
 };
 
-let config: NormalizedModuleFederationOptions;
 let explicitSharedKeys: Set<string> = new Set();
 const explicitSharedKeysByOptions = new WeakMap<NormalizedModuleFederationOptions, Set<string>>();
 
@@ -951,49 +950,33 @@ function resolveRuntimeImplementation(): string {
   return fallback;
 }
 
-export function getNormalizeModuleFederationOptions() {
-  return config;
-}
-
-export function hasRemotes(
-  options: NormalizedModuleFederationOptions = getNormalizeModuleFederationOptions()
-) {
+export function hasRemotes(options: NormalizedModuleFederationOptions) {
   return Object.keys(options.remotes || {}).length > 0;
 }
 
-export function hasShared(
-  options: NormalizedModuleFederationOptions = getNormalizeModuleFederationOptions()
-) {
+export function hasShared(options: NormalizedModuleFederationOptions) {
   return Object.keys(options.shared || {}).length > 0;
 }
 
-export function isRemoteContainer(
-  options: NormalizedModuleFederationOptions = getNormalizeModuleFederationOptions()
-) {
+export function isRemoteContainer(options: NormalizedModuleFederationOptions) {
   return Object.keys(options.exposes || {}).length > 0;
 }
 
-export function isRemoteOnlyContainer(
-  options: NormalizedModuleFederationOptions = getNormalizeModuleFederationOptions()
-) {
+export function isRemoteOnlyContainer(options: NormalizedModuleFederationOptions) {
   return isRemoteContainer(options) && !hasRemotes(options);
 }
 
-export function isLocalOnlyContainer(
-  options: NormalizedModuleFederationOptions = getNormalizeModuleFederationOptions()
-) {
+export function isLocalOnlyContainer(options: NormalizedModuleFederationOptions) {
   return !isRemoteContainer(options) && !hasRemotes(options);
 }
 
-export function isExplicitSharedKey(key: string, options?: NormalizedModuleFederationOptions) {
-  return (
-    (options ? explicitSharedKeysByOptions.get(options) : explicitSharedKeys)?.has(key) ?? false
-  );
+export function isExplicitSharedKey(key: string, options: NormalizedModuleFederationOptions) {
+  return explicitSharedKeysByOptions.get(options)?.has(key) ?? false;
 }
 
 export function getNormalizeShareItem(
   key: string,
-  options: NormalizedModuleFederationOptions = getNormalizeModuleFederationOptions()
+  options: NormalizedModuleFederationOptions
 ): ShareItem | undefined {
   // Registration must reuse the same prefix match as import interception.
   const matchedKey = findSharedKey(key, options.shared);
@@ -1083,5 +1066,5 @@ export function normalizeModuleFederationOptions(
     );
   }
   explicitSharedKeysByOptions.set(normalized, new Set(explicitSharedKeys));
-  return (config = normalized);
+  return normalized;
 }

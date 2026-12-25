@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { getDefaultMockOptions } from '../../utils/__tests__/helpers';
 
 const { writeSyncSpy } = vi.hoisted(() => ({
   writeSyncSpy: vi.fn(),
@@ -18,6 +19,8 @@ function runCode<T>(code: string, returnStatement: string): T {
   return Function(`${code}\n${returnStatement}`)() as T;
 }
 
+const options = getDefaultMockOptions();
+
 describe('virtualRuntimeInitStatus', () => {
   beforeEach(() => {
     writeSyncSpy.mockClear();
@@ -29,7 +32,7 @@ describe('virtualRuntimeInitStatus', () => {
   it('uses a deterministic runtime init global key scoped by virtual import id', async () => {
     const { getRuntimeInitGlobalKey } = await import('../virtualRuntimeInitStatus');
 
-    expect(getRuntimeInitGlobalKey()).toBe('__mf_init__virtual:runtimeInit__');
+    expect(getRuntimeInitGlobalKey('virtual:runtimeInit')).toBe('__mf_init__virtual:runtimeInit__');
   });
 
   it('initializes module cache bootstrap without replacing existing share and remote maps', async () => {
@@ -192,7 +195,10 @@ describe('virtualRuntimeInitStatus', () => {
     const { getRuntimeInitPromiseBootstrapCode } = await import('../virtualRuntimeInitStatus');
 
     const result = runCode<{ initPromise: Promise<{ loadRemote: Function; loadShare: Function }> }>(
-      getRuntimeInitPromiseBootstrapCode(true).replaceAll('import.meta.env.SSR', 'true'),
+      getRuntimeInitPromiseBootstrapCode(true, 'virtual:runtimeInit').replaceAll(
+        'import.meta.env.SSR',
+        'true'
+      ),
       'return { initPromise, hasInitResolve: typeof initResolve !== "undefined" };'
     );
 
@@ -209,7 +215,7 @@ describe('virtualRuntimeInitStatus', () => {
     const { getRuntimeInitPromiseBootstrapCode } = await import('../virtualRuntimeInitStatus');
 
     const result = runCode<{ initPromise: Promise<unknown> }>(
-      getRuntimeInitPromiseBootstrapCode(),
+      getRuntimeInitPromiseBootstrapCode(false, 'virtual:runtimeInit'),
       'return { initPromise };'
     );
 
@@ -226,9 +232,12 @@ describe('virtualRuntimeInitStatus', () => {
     const { getRuntimeInitPromiseBootstrapCode, getRuntimeInitResolveBootstrapCode } =
       await import('../virtualRuntimeInitStatus');
 
-    runCode(getRuntimeInitPromiseBootstrapCode(), 'return initPromise;');
+    runCode(
+      getRuntimeInitPromiseBootstrapCode(false, 'virtual:runtimeInit'),
+      'return initPromise;'
+    );
     const initResolve = runCode<Function>(
-      getRuntimeInitResolveBootstrapCode(),
+      getRuntimeInitResolveBootstrapCode(false, 'virtual:runtimeInit'),
       'return initResolve;'
     );
 
@@ -239,8 +248,8 @@ describe('virtualRuntimeInitStatus', () => {
     const { getRuntimeInitPromiseBootstrapCode, getRuntimeInitResolveBootstrapCode } =
       await import('../virtualRuntimeInitStatus');
 
-    const promiseCode = getRuntimeInitPromiseBootstrapCode();
-    const resolveCode = getRuntimeInitResolveBootstrapCode();
+    const promiseCode = getRuntimeInitPromiseBootstrapCode(false, 'virtual:runtimeInit');
+    const resolveCode = getRuntimeInitResolveBootstrapCode(false, 'virtual:runtimeInit');
 
     expect(promiseCode).toContain('__mfPromiseGlobalKey');
     expect(promiseCode).toContain('const initPromise = __mfPromiseState.initPromise;');
@@ -252,24 +261,23 @@ describe('virtualRuntimeInitStatus', () => {
   it('writes ESM exports for build and CommonJS exports for serve', async () => {
     const { writeRuntimeInitStatus } = await import('../virtualRuntimeInitStatus');
 
-    writeRuntimeInitStatus('build');
+    writeRuntimeInitStatus('build', false, 'virtual:hostInit', options, []);
     expect(writeSyncSpy.mock.calls.at(-1)?.[0]).toContain(
       'export { initPromise, initResolve, initReject, moduleCache };'
     );
 
-    writeRuntimeInitStatus('serve');
+    writeRuntimeInitStatus('serve', false, 'virtual:hostInit', options, []);
     expect(writeSyncSpy.mock.calls.at(-1)?.[0]).toContain(
       'module.exports = globalThis[globalKey];'
     );
   });
 
   it('serializes SSR remotes into build init code', async () => {
-    const { setSsrRemotes, writeRuntimeInitStatus } = await import('../virtualRuntimeInitStatus');
+    const { writeRuntimeInitStatus } = await import('../virtualRuntimeInitStatus');
 
-    setSsrRemotes([
+    writeRuntimeInitStatus('build', true, 'virtual:hostInit', options, [
       { name: 'remote', entry: 'http://localhost:4174/remoteEntry.js', type: 'module' },
     ]);
-    writeRuntimeInitStatus('build', true);
 
     const code = writeSyncSpy.mock.calls.at(-1)?.[0] ?? '';
     expect(code).toContain('"name":"remote"');

@@ -15,7 +15,7 @@ import {
 import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { callHook } from '../utils/__tests__/viteHookHelpers';
 import {
-  getNormalizeModuleFederationOptions,
+  normalizeModuleFederationOptions,
   type ModuleFederationOptions,
   type NormalizedModuleFederationOptions,
   type PluginManifestOptions,
@@ -66,6 +66,8 @@ vi.mock('../utils/nativeEntryScan', async () => {
   return { ...actual, runEntryScan: actual.scanEntryImports };
 });
 
+vi.mock('../utils/normalizeModuleFederationOptions', { spy: true });
+
 vi.mock('../utils/logger', async () => {
   const actual = await vi.importActual<typeof import('../utils/logger')>('../utils/logger');
   return {
@@ -89,12 +91,9 @@ import {
   getResolvedLocalSharedImportMapId,
   getUsedShares,
 } from '../virtualModules/virtualRemoteEntry';
-import {
-  getPreloadRemotes,
-  getStaticRemotes,
-  getUsedRemotesMap,
-} from '../virtualModules/virtualRemotes';
-import { virtualRuntimeInitStatus } from '../virtualModules/virtualRuntimeInitStatus';
+import { getPreloadRemotes, getUsedRemotesMap } from '../virtualModules/virtualRemotes';
+import { getRuntimeInitStatusImportId } from '../virtualModules/virtualRuntimeInitStatus';
+import { filterStaticRemotes } from '../virtualModules/__tests__/staticRemotes';
 
 const REACT_EXAMPLE_ROOT = path.join(process.cwd(), 'examples/vite-vite/vite-host');
 
@@ -117,6 +116,10 @@ function createChunk(fileName: string, code: string): Rollup.OutputBundle[string
     dynamicImports: [],
     imports: [],
   } as unknown as Rollup.OutputBundle[string];
+}
+
+function getNormalizeModuleFederationOptions(): NormalizedModuleFederationOptions {
+  return vi.mocked(normalizeModuleFederationOptions).mock.results.at(-1)!.value;
 }
 
 function getEsmShimsPlugin(shared?: ModuleFederationOptions['shared']): FederationPlugin {
@@ -980,7 +983,12 @@ describe('module-federation-esm-shims', () => {
       };
       runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
 
-      const virtualModule = new VirtualModule('legacy-workspace-singleton', LOAD_SHARE_TAG, '.js');
+      const virtualModule = new VirtualModule(
+        'legacy-workspace-singleton',
+        LOAD_SHARE_TAG,
+        '.js',
+        'host'
+      );
       virtualModule.write(`
       let __mf_default;
       const __mfApplyLazyShareExports = (mod) => {
@@ -1017,7 +1025,8 @@ describe('module-federation-esm-shims', () => {
     const virtualModule = new VirtualModule(
       'custom-environment-workspace-singleton',
       LOAD_SHARE_TAG,
-      '.js'
+      '.js',
+      'host'
     );
     virtualModule.write(`
       if (import.meta.env.SSR) __mfNormalizeShareModule(__mfLocalShare);
@@ -1159,7 +1168,7 @@ describe('module-federation-esm-shims', () => {
 
   it('removes codeSplitting false, warns once, and installs bundler-appropriate isolation', () => {
     const plugin = getEsmShimsPlugin();
-    const runtimeInitId = virtualRuntimeInitStatus.getImportId();
+    const runtimeInitId = getRuntimeInitStatusImportId(getNormalizeModuleFederationOptions());
     const config: any = {
       build: {
         rollupOptions: { output: { codeSplitting: false } },
@@ -1254,7 +1263,7 @@ describe('module-federation-esm-shims', () => {
 
   it('keeps user codeSplitting groups below the federation groups', () => {
     const plugin = getEsmShimsPlugin();
-    const runtimeInitId = virtualRuntimeInitStatus.getImportId();
+    const runtimeInitId = getRuntimeInitStatusImportId(getNormalizeModuleFederationOptions());
     const userGroup = {
       test: /resource-bindings/,
       name: 'resource-bindings',
@@ -1411,7 +1420,7 @@ describe('module-federation-esm-shims', () => {
 
   it('composes user manualChunks behind federation chunks, keeps federation chunks isolated', () => {
     const plugin = getEsmShimsPlugin();
-    const runtimeInitId = virtualRuntimeInitStatus.getImportId();
+    const runtimeInitId = getRuntimeInitStatusImportId(getNormalizeModuleFederationOptions());
     const userManualChunks = vi.fn((_id: string) => 'existing-fn-chunk');
     const functionOutput: any = {
       manualChunks: userManualChunks,
@@ -1634,7 +1643,7 @@ describe('module-federation-esm-shims', () => {
 
   it('ignores the object form of manualChunks on the rollup path and warns', () => {
     const plugin = getEsmShimsPlugin();
-    const runtimeInitId = virtualRuntimeInitStatus.getImportId();
+    const runtimeInitId = getRuntimeInitStatusImportId(getNormalizeModuleFederationOptions());
     const output: any = {
       manualChunks: { vendor: ['react'] },
     };
@@ -1654,7 +1663,7 @@ describe('module-federation-esm-shims', () => {
 
   it('installs federation groups, keeps user groups, and removes manualChunks for rolldown output arrays', () => {
     const plugin = getEsmShimsPlugin();
-    const runtimeInitId = virtualRuntimeInitStatus.getImportId();
+    const runtimeInitId = getRuntimeInitStatusImportId(getNormalizeModuleFederationOptions());
     const config: any = {
       build: {
         rolldownOptions: {
@@ -2474,7 +2483,15 @@ describe('vite:module-federation-early-init', () => {
       );
       (early.buildStart as () => void).call({});
 
-      expect(getStaticRemotes(owner._options)).toEqual(new Set(['remote/runtime']));
+      const candidates = [
+        'remote/only-in-index-html',
+        'remote/comment',
+        'remote/string',
+        'remote/type',
+        'remote/runtime',
+        'remote/commonjs',
+      ];
+      expect(filterStaticRemotes(candidates, owner._options)).toEqual(['remote/runtime']);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -2513,7 +2530,9 @@ describe('vite:module-federation-early-init', () => {
         await callHook(scan.config, context, { root }, env);
         await callHook(early.config, context, { root }, env);
 
-        expect(getStaticRemotes(owner._options)).toEqual(new Set(['remote/static']));
+        expect(filterStaticRemotes(['remote/static', 'remote/lazy'], owner._options)).toEqual([
+          'remote/static',
+        ]);
         expect(mfWarn.mock.calls).toEqual(
           warns ? [[expect.stringContaining('rolldownNativeScan requires Vite 8')]] : []
         );
@@ -2649,7 +2668,9 @@ describe('vite:module-federation-early-init', () => {
       { command: 'serve', mode: 'test' }
     );
 
-    expect(config.optimizeDeps.include).not.toContain(virtualRuntimeInitStatus.getImportId());
+    expect(config.optimizeDeps.include).not.toContain(
+      getRuntimeInitStatusImportId(getNormalizeModuleFederationOptions())
+    );
     expect(config.optimizeDeps.include).not.toContain(
       getPreBuildLibImportId('vue', getNormalizeModuleFederationOptions())
     );
@@ -4729,7 +4750,9 @@ describe('vite:module-federation-early-init with import: false', () => {
     const includeStr = config.optimizeDeps.include.join(',');
     expect(includeStr).not.toContain('vue');
     expect(includeStr).not.toContain('pinia');
-    expect(config.optimizeDeps.include).not.toContain(virtualRuntimeInitStatus.getImportId());
+    expect(config.optimizeDeps.include).not.toContain(
+      getRuntimeInitStatusImportId(getNormalizeModuleFederationOptions())
+    );
   });
 });
 

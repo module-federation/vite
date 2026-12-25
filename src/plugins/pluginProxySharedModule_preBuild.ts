@@ -90,7 +90,7 @@ import type { MfCommand } from '../utils/ssrCapabilities';
 import type { DevServer, HookContext, ViteConfig, VitePlugin } from '../utils/viteTypes';
 import type { ParseCompletion } from './pluginModuleParseEnd';
 
-export { findSharedKey, matchesSharedSource };
+export { findSharedKey };
 
 const ABSOLUTE_PATH_RE = /^(?:[/\\]|[A-Za-z]:[/\\])/;
 
@@ -365,8 +365,8 @@ function shouldKeepSharedImportLocal(
   importer: string | undefined,
   sharedKey: string,
   shared: NormalizedShared,
-  importerPackage?: string,
-  federationOptions?: NormalizedModuleFederationOptions
+  importerPackage: string | undefined,
+  federationOptions: NormalizedModuleFederationOptions
 ): boolean {
   if (!importer || shared[sharedKey]?.shareConfig.import === false) return false;
   // A container that consumes remotes must let React dependencies participate

@@ -2,10 +2,12 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { createServer, version as viteVersion, type ViteDevServer } from 'vite';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { federation } from '../src';
-import { getNormalizeModuleFederationOptions } from '../src/utils/normalizeModuleFederationOptions';
+import { normalizeModuleFederationOptions } from '../src/utils/normalizeModuleFederationOptions';
 import { getResolvedLocalSharedImportMapId } from '../src/virtualModules/virtualRemoteEntry';
+
+vi.mock('../src/utils/normalizeModuleFederationOptions', { spy: true });
 
 const roots: string[] = [];
 const servers: ViteDevServer[] = [];
@@ -51,7 +53,9 @@ async function linkRuntimeDeps(root: string, includeReactDom: boolean) {
 }
 
 function sharedMapId(): string {
-  return getResolvedLocalSharedImportMapId(getNormalizeModuleFederationOptions());
+  return getResolvedLocalSharedImportMapId(
+    vi.mocked(normalizeModuleFederationOptions).mock.results.at(-1)!.value
+  );
 }
 
 describe.skipIf(!hasEnvironmentModuleGraphs)('dev SSR shared import map invalidation', () => {

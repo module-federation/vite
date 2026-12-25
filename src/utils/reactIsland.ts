@@ -155,9 +155,9 @@ export function generateReactIslandSSRDefinition(enabled: boolean): string {
           }`;
 }
 
-export const REACT_ISLAND_IMPORT_QUERY = 'mf-island';
-export const REACT_ISLAND_CLIENT_ID_PREFIX = 'virtual:mf-react-island-client:';
-export const REACT_ISLAND_SERVER_ID_PREFIX = 'virtual:mf-react-island-server:';
+const REACT_ISLAND_IMPORT_QUERY = 'mf-island';
+const REACT_ISLAND_CLIENT_ID_PREFIX = 'virtual:mf-react-island-client:';
+const REACT_ISLAND_SERVER_ID_PREFIX = 'virtual:mf-react-island-server:';
 
 const RESOLVED_REACT_ISLAND_CLIENT_ID_PREFIX = `\0${REACT_ISLAND_CLIENT_ID_PREFIX}`;
 const RESOLVED_REACT_ISLAND_SERVER_ID_PREFIX = `\0${REACT_ISLAND_SERVER_ID_PREFIX}`;

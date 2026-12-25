@@ -241,7 +241,7 @@ describe('shared virtual module instance isolation', () => {
       },
     });
 
-    initVirtualModules('serve', undefined, true, options);
+    initVirtualModules('serve', 'virtual:remoteEntry', true, options);
     const initCode = VirtualModule.findById(getRuntimeInitStatusImportId(options))?.code ?? '';
     const remoteCode = generateRemotes('remote/App', 'serve', true, 'server', options);
     const aliased = getRuntimeRemoteAlias('remote', options);
