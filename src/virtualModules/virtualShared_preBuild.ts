@@ -1593,7 +1593,7 @@ export function hasTreeShakingSharedProvider(
  * perform its normal usedExports compatibility check and safely choose the full
  * provider when the optimized one is insufficient.
  */
-export function writeTreeShakingSharedProvider(
+function writeTreeShakingSharedProvider(
   pkg: string,
   shareItem: ShareItem | undefined,
   options: NormalizedModuleFederationOptions,

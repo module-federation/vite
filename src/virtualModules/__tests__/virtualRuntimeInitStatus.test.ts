@@ -264,12 +264,11 @@ describe('virtualRuntimeInitStatus', () => {
   });
 
   it('serializes SSR remotes into build init code', async () => {
-    const { setSsrRemotes, writeRuntimeInitStatus } = await import('../virtualRuntimeInitStatus');
+    const { writeRuntimeInitStatus } = await import('../virtualRuntimeInitStatus');
 
-    setSsrRemotes([
+    writeRuntimeInitStatus('build', true, undefined, undefined, [
       { name: 'remote', entry: 'http://localhost:4174/remoteEntry.js', type: 'module' },
     ]);
-    writeRuntimeInitStatus('build', true);
 
     const code = writeSyncSpy.mock.calls.at(-1)?.[0] ?? '';
     expect(code).toContain('"name":"remote"');

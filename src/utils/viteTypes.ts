@@ -16,31 +16,31 @@ interface EnvironmentHook {
   environment: Pick<Environment, 'name'> & { config: Partial<Environment['config']> };
 }
 
-export interface Vite8HookMeta {
+interface Vite8HookMeta {
   viteVersion: string;
   rolldownVersion: string;
 }
-export type Vite8HookContext = (ConfigHook | EnvironmentHook) & { meta?: Vite8HookMeta };
+type Vite8HookContext = (ConfigHook | EnvironmentHook) & { meta?: Vite8HookMeta };
 
 // Vite 7 compatibility: Rollup instead of Rolldown.
-export interface Vite7HookMeta {
+interface Vite7HookMeta {
   viteVersion: string;
   rolldownVersion?: undefined;
 }
-export type Vite7HookContext = (ConfigHook | EnvironmentHook) & { meta?: Vite7HookMeta };
+type Vite7HookContext = (ConfigHook | EnvironmentHook) & { meta?: Vite7HookMeta };
 
 // Vite 6 compatibility: hooks do not report any version.
-export interface Vite6HookMeta {
+interface Vite6HookMeta {
   viteVersion?: undefined;
   rolldownVersion?: undefined;
 }
-export type Vite6HookContext = (ConfigHook | EnvironmentHook) & { meta?: Vite6HookMeta };
+type Vite6HookContext = (ConfigHook | EnvironmentHook) & { meta?: Vite6HookMeta };
 
 // Vite 5 compatibility: like Vite 6, but no hook has an environment.
-export type Vite5HookMeta = Vite6HookMeta;
-export type Vite5HookContext = ConfigHook & { meta?: Vite5HookMeta };
+type Vite5HookMeta = Vite6HookMeta;
+type Vite5HookContext = ConfigHook & { meta?: Vite5HookMeta };
 
-export type HookMeta = Vite8HookMeta | Vite7HookMeta | Vite6HookMeta | Vite5HookMeta;
+type HookMeta = Vite8HookMeta | Vite7HookMeta | Vite6HookMeta | Vite5HookMeta;
 export type HookContext = Vite8HookContext | Vite7HookContext | Vite6HookContext | Vite5HookContext;
 
 type AtLeast<T, K extends keyof T> = Pick<T, K> & Partial<Omit<T, 'modules' | 'viteMetadata'>>;
@@ -59,12 +59,12 @@ export type CodeBundle = Record<string, OutputAsset | CodeChunk>;
 type AnyOutputFile = Partial<Omit<OutputAsset, 'type'> & Omit<CodeChunk, 'type'>> & {
   type?: string;
 };
-export type Vite8OutputFile = AnyOutputFile & {
+type Vite8OutputFile = AnyOutputFile & {
   implicitlyLoadedBefore?: undefined;
   referencedFiles?: undefined;
 };
 // Vite 5-7 compatibility: only Rollup reports these.
-export type Vite7OutputFile = AnyOutputFile & {
+type Vite7OutputFile = AnyOutputFile & {
   implicitlyLoadedBefore: string[];
   referencedFiles: string[];
 };
@@ -74,13 +74,13 @@ type AnyModuleInfo = Pick<
   Rollup.ModuleInfo,
   'id' | 'isEntry' | 'importers' | 'dynamicImporters' | 'importedIds' | 'dynamicallyImportedIds'
 >;
-export type Vite8ModuleInfo = AnyModuleInfo & {
+type Vite8ModuleInfo = AnyModuleInfo & {
   implicitlyLoadedAfterOneOf?: undefined;
   importedIdResolutions?: undefined;
   dynamicallyImportedIdResolutions?: undefined;
 };
 // Vite 5-7 compatibility: only Rollup reports these.
-export type Vite7ModuleInfo = AnyModuleInfo & {
+type Vite7ModuleInfo = AnyModuleInfo & {
   implicitlyLoadedAfterOneOf: readonly string[];
   importedIdResolutions: ModuleResolution[];
   dynamicallyImportedIdResolutions: ModuleResolution[];
@@ -100,26 +100,26 @@ export type CodeSplittingGroup = NonNullable<
   Extract<Vite8OutputOptions['codeSplitting'], object>['groups']
 >[number];
 
-export type Vite8JsxOptions = Pick<OxcOptions, 'jsx'> & {
+type Vite8JsxOptions = Pick<OxcOptions, 'jsx'> & {
   jsxImportSource?: undefined;
   jsxDev?: undefined;
 };
 // Vite 5-7 compatibility: esbuild transforms JSX instead of Oxc.
-export type Vite7JsxOptions = Pick<ESBuildOptions, 'jsx' | 'jsxImportSource' | 'jsxDev'>;
+type Vite7JsxOptions = Pick<ESBuildOptions, 'jsx' | 'jsxImportSource' | 'jsxDev'>;
 export type JsxOptions = Vite8JsxOptions | Vite7JsxOptions;
 
-export type Vite8Config = ResolvedConfig;
+type Vite8Config = ResolvedConfig;
 // Vite 5-7 compatibility: the build has no `rolldownOptions`.
-export type Vite7Config = Omit<ResolvedConfig, 'build'> & {
+type Vite7Config = Omit<ResolvedConfig, 'build'> & {
   build: Omit<ResolvedConfig['build'], 'rolldownOptions'> & { rolldownOptions?: undefined };
 };
 // Vite 5 compatibility: there are no environments.
-export type Vite5Config = Omit<Vite7Config, 'environments'> & { environments?: undefined };
+type Vite5Config = Omit<Vite7Config, 'environments'> & { environments?: undefined };
 export type ViteConfig = Vite8Config | Vite7Config | Vite5Config;
 
-export type Vite8DevServer = ViteDevServer;
+type Vite8DevServer = ViteDevServer;
 // Vite 5 compatibility: there are no environments.
-export type Vite5DevServer = Omit<ViteDevServer, 'environments'> & { environments?: undefined };
+type Vite5DevServer = Omit<ViteDevServer, 'environments'> & { environments?: undefined };
 export type DevServer = Vite8DevServer | Vite5DevServer;
 
 export type RunnerInvokeResult = { result: unknown } | { error: { message: string } };

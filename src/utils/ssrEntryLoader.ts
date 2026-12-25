@@ -1303,8 +1303,8 @@ function isRelativeSpecifier(specifier: string): boolean {
 
 /**
  * Module specifiers used by the import/export syntax of `code`. Import-like
- * text inside comments and string literals (JSDoc such as
- * `@type {import('./x')}`, docs, error messages) is skipped, and a comment
+ * text inside comments and string literals (JSDoc type imports, docs, error
+ * messages) is skipped, and a comment
  * between `import(` and the specifier (webpack-style magic comments) does not
  * hide a real dynamic import. Discovery and rewriting both read this list, so
  * they always agree on which specifiers exist.

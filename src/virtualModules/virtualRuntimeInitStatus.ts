@@ -80,14 +80,6 @@ function getDeferredInitPromiseCode() {
   });`;
 }
 
-// Serialised remotes config for the SSR runtime — populated by writeRuntimeInitStatus
-// from the host's remotes option so loadRemote knows where to find each remote.
-let _ssrRemotes: SsrRuntimeRemote[] = [];
-
-export function setSsrRemotes(remotes: SsrRuntimeRemote[]) {
-  _ssrRemotes = remotes;
-}
-
 // enableSsrInit controls whether the server-side MF runtime initialisation block
 // is emitted in dev remote wrappers. Gating is centralized in getSsrCapabilities()
 // (Vite 8+ dev ModuleRunner; build/preview uses HTTP fetch via ssrEntryLoader).
@@ -95,7 +87,7 @@ function getSsrNoopResolveCode(
   enableSsrInit: boolean,
   hostInitImportId?: string,
   initResolveExpression = 'initResolve',
-  ssrRemotes = _ssrRemotes
+  ssrRemotes: SsrRuntimeRemote[] = []
 ) {
   if (!enableSsrInit) return '';
 
@@ -264,7 +256,7 @@ export function writeRuntimeInitStatus(
   enableSsrInit = false,
   hostInitImportId?: string,
   options?: NormalizedModuleFederationOptions,
-  ssrRemotes = _ssrRemotes
+  ssrRemotes?: SsrRuntimeRemote[]
 ) {
   const exportStatement =
     command === 'build'

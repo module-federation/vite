@@ -101,7 +101,7 @@ const QUOTES = ['"', "'", '`'];
  * other async boundary in an ESM graph without top-level await, so a wrapper
  * reached statically from an entry or an expose keeps loading during `init()`.
  */
-export function pluginLazyConsumeOnlyShares(
+export default function pluginLazyConsumeOnlyShares(
   options: NormalizedModuleFederationOptions
 ): VitePlugin {
   let viteConfig: ViteConfig | undefined;
@@ -210,5 +210,3 @@ function ${helperName}(names) {
     },
   };
 }
-
-export default pluginLazyConsumeOnlyShares;

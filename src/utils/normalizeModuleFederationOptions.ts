@@ -39,7 +39,7 @@ export interface RemoteObjectConfig {
 
 const INTERNAL_NAME_PREFIX = '__mfe_internal__';
 
-export function toInternalModuleFederationName(name: string) {
+function toInternalModuleFederationName(name: string) {
   return name.startsWith(INTERNAL_NAME_PREFIX) ? name : `${INTERNAL_NAME_PREFIX}${name}`;
 }
 

@@ -6,7 +6,6 @@ import {
   ensureUsedRemote,
   generateRemotes,
   getRemoteVirtualModule,
-  getStaticRemotes,
   getUsedRemotesMap,
   isDynamicOnlyRemote,
   markDynamicRemote,
@@ -14,6 +13,7 @@ import {
   refreshRemoteModuleForEnvironment,
   resolveRemoteInitMode,
 } from '../virtualRemotes';
+import { filterStaticRemotes } from './staticRemotes';
 
 it('classifies an expose as dynamic-only until a static import is seen', () => {
   const options = {} as never;
@@ -33,9 +33,9 @@ it('scopes static remote registry by federation options', () => {
   markStaticRemote('remote/Both', first);
   markStaticRemote('remote/Other', second);
 
-  expect(getStaticRemotes(first)).toEqual(new Set(['remote/Static', 'remote/Both']));
-  expect(getStaticRemotes(second)).toEqual(new Set(['remote/Other']));
-  expect(getStaticRemotes(first)).not.toBe(getStaticRemotes(second));
+  const candidates = ['remote/Static', 'remote/Both', 'remote/Other'];
+  expect(filterStaticRemotes(candidates, first)).toEqual(['remote/Static', 'remote/Both']);
+  expect(filterStaticRemotes(candidates, second)).toEqual(['remote/Other']);
 });
 
 const mockOptions = vi.hoisted(() => ({

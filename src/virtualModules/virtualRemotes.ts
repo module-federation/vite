@@ -159,10 +159,6 @@ export function markStaticRemote(remote: string, options: NormalizedModuleFedera
   remotes.add(remote);
 }
 
-export function getStaticRemotes(options: NormalizedModuleFederationOptions): ReadonlySet<string> {
-  return staticRemotesByOptions.get(options) ?? EMPTY_STATIC_REMOTES;
-}
-
 export function markPreloadRemote(remote: string, options: NormalizedModuleFederationOptions) {
   let remotes = preloadRemotesByOptions.get(options);
   if (!remotes) {

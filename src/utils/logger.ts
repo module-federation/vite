@@ -1,6 +1,6 @@
 const MODULE_FEDERATION_LOG_PREFIX = '[Module Federation]';
 
-export function formatModuleFederationMessage(message: string) {
+function formatModuleFederationMessage(message: string) {
   return `${MODULE_FEDERATION_LOG_PREFIX} ${message}`;
 }
 
@@ -20,7 +20,7 @@ function toConsoleArgs(message?: unknown, rest: unknown[] = []) {
   return [MODULE_FEDERATION_LOG_PREFIX, message, ...rest];
 }
 
-export const moduleFederationConsole = {
+const moduleFederationConsole = {
   log(message?: unknown, ...rest: unknown[]) {
     console.log(...toConsoleArgs(message, rest));
   },

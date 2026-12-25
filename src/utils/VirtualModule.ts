@@ -5,7 +5,7 @@ import { getNormalizeModuleFederationOptions } from './normalizeModuleFederation
 import { escapeRegExp } from './regexEscape';
 import { decodeViteId, VITE_ID_PREFIX, VITE_NULL_BYTE_PLACEHOLDER } from './buildPaths';
 
-export { decodeViteId, VITE_ID_PREFIX, VITE_NULL_BYTE_PLACEHOLDER };
+export { decodeViteId, VITE_ID_PREFIX };
 
 export function getSuffix(name: string): string {
   const base = basename(name);

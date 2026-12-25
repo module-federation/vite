@@ -90,7 +90,7 @@ import type { MfCommand } from '../utils/ssrCapabilities';
 import type { DevServer, HookContext, ViteConfig, VitePlugin } from '../utils/viteTypes';
 import type { ParseCompletion } from './pluginModuleParseEnd';
 
-export { findSharedKey, matchesSharedSource };
+export { findSharedKey };
 
 const ABSOLUTE_PATH_RE = /^(?:[/\\]|[A-Za-z]:[/\\])/;
 

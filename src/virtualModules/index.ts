@@ -25,19 +25,14 @@ export {
   REMOTE_ENTRY_ID,
   refreshHostAutoInit,
   refreshPendingShares,
-  getPendingSharesPath,
   isOwnedPendingSharesId,
   PENDING_SHARES_TAG,
-  generatePendingSharesCode,
-  writePendingShares,
   setLocalSharedImportMapInvalidator,
-  writeHostAutoInit,
   writeLocalSharedImportMap,
 } from './virtualRemoteEntry';
 
 export {
   addUsedRemote,
-  ensureUsedRemote,
   getRemoteImportCode,
   getRemoteVirtualModule,
   getUsedRemotesMap,
@@ -52,8 +47,6 @@ export {
   getLoadShareModulePath,
   getPreBuildLibImportId,
   getPreBuildShareItem,
-  getProjectResolvedImportPath,
-  getSharedImportSource,
   setWorkspaceEntryConditions,
   addTreeShakingGraphQuery,
   getTreeShakingGraphToken,
@@ -67,20 +60,10 @@ export {
   stripTreeShakingGraphQuery,
   writeLoadShareModule,
   writePreBuildLibPath,
-  writeTreeShakingSharedProvider,
   refreshTreeShakingModules,
 } from './virtualShared_preBuild';
 
-export {
-  markTreeShakingPackageUnsafe,
-  recordTreeShakingExports,
-  resetTreeShakingExports,
-  setTreeShakingBuildMode,
-} from '../utils/treeShaking';
-
 export { generateExposes, getExposesCssMapPlaceholder } from './virtualExposes';
-
-export { setSsrRemotes } from './virtualRuntimeInitStatus';
 
 export function initVirtualModules(
   command: MfCommand,

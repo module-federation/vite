@@ -6,7 +6,7 @@ import { shouldIgnoreFile } from '../pluginDevRemoteHmr';
 import type { DevServer } from '../../utils/viteTypes';
 
 const REMOTE_HMR_ENDPOINT = '__mf_hmr';
-export const REMOTE_HMR_EVENT = 'mf:remote-update';
+const REMOTE_HMR_EVENT = 'mf:remote-update';
 const REMOTE_HMR_CONNECT_RETRY_DELAY_MS = 1000;
 const REMOTE_HMR_CONNECT_MAX_RETRIES = 10;
 

@@ -89,12 +89,9 @@ import {
   getResolvedLocalSharedImportMapId,
   getUsedShares,
 } from '../virtualModules/virtualRemoteEntry';
-import {
-  getPreloadRemotes,
-  getStaticRemotes,
-  getUsedRemotesMap,
-} from '../virtualModules/virtualRemotes';
+import { getPreloadRemotes, getUsedRemotesMap } from '../virtualModules/virtualRemotes';
 import { virtualRuntimeInitStatus } from '../virtualModules/virtualRuntimeInitStatus';
+import { filterStaticRemotes } from '../virtualModules/__tests__/staticRemotes';
 
 const REACT_EXAMPLE_ROOT = path.join(process.cwd(), 'examples/vite-vite/vite-host');
 
@@ -2474,7 +2471,15 @@ describe('vite:module-federation-early-init', () => {
       );
       (early.buildStart as () => void).call({});
 
-      expect(getStaticRemotes(owner._options)).toEqual(new Set(['remote/runtime']));
+      const candidates = [
+        'remote/only-in-index-html',
+        'remote/comment',
+        'remote/string',
+        'remote/type',
+        'remote/runtime',
+        'remote/commonjs',
+      ];
+      expect(filterStaticRemotes(candidates, owner._options)).toEqual(['remote/runtime']);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -2513,7 +2518,9 @@ describe('vite:module-federation-early-init', () => {
         await callHook(scan.config, context, { root }, env);
         await callHook(early.config, context, { root }, env);
 
-        expect(getStaticRemotes(owner._options)).toEqual(new Set(['remote/static']));
+        expect(filterStaticRemotes(['remote/static', 'remote/lazy'], owner._options)).toEqual([
+          'remote/static',
+        ]);
         expect(mfWarn.mock.calls).toEqual(
           warns ? [[expect.stringContaining('rolldownNativeScan requires Vite 8')]] : []
         );
