@@ -1,3 +1,4 @@
+import { isBuiltin } from 'node:module';
 import * as path from 'node:path';
 import type { HookHandler, Plugin } from 'vite';
 import type { NormalizedShared } from './normalizeModuleFederationOptions';
@@ -261,7 +262,10 @@ export function createSharedSourceResolver(
           // Cache completed results only: see the re-entrancy note below.
           cache?.set(source, resolvable);
         }
-        return resolvable ? source : undefined;
+        if (!resolvable) return;
+        // `lib/` is the root of `lib`, but `buffer/` selects the npm package over the Node builtin.
+        const root = removeTrailingSlash(source);
+        return isBuiltin(root) ? source : root;
       }
       const suffix = getNodeModulesSuffix(source);
       if (!suffix) return;
