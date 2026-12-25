@@ -11,7 +11,7 @@ import {
   setupRemoteBroadcast,
   setupRemoteMetadataEndpoint,
 } from './hmr/fullReload';
-import type { DevServer } from '../utils/viteTypes';
+import type { DevServer, VitePlugin } from '../utils/viteTypes';
 
 /**
  * Clears the federation runtime's `moduleCache` on every Vite `vite:beforeUpdate`
@@ -166,7 +166,7 @@ function collectHostTags(
   return tags;
 }
 
-export default function pluginDevRemoteHmr(options: NormalizedModuleFederationOptions): Plugin {
+export default function pluginDevRemoteHmr(options: NormalizedModuleFederationOptions): VitePlugin {
   const isHost = hasRemotes(options);
   const isRemote = isRemoteContainer(options);
 

@@ -3,6 +3,7 @@ import { escapeRegExp } from './regexEscape';
 import type { CodeBundle, CodeChunk, OutputBundle } from './viteTypes';
 
 type ProxyChunkInfo = Pick<CodeChunk, 'code' | 'fileName'>;
+type ImportBinding = { imported: string; local: string };
 type SystemProxyInfo = {
   loadShareDep: string;
   exportMap: Record<
@@ -83,12 +84,12 @@ function declaresModuleScopeName(code: string, name: string): boolean {
  * in the code body, fall back to proxyLocal so they stay in sync.
  */
 export function resolveProxyAlias(
-  binding: { imported: string; local: string },
+  binding: ImportBinding,
   proxyLocal: string,
   code: string,
   fullImport: string,
   claimedLocals: Set<string> = new Set()
-): { imported: string; local: string } {
+): ImportBinding {
   const codeWithoutImport = code.replace(fullImport, '');
   const localUsedInCode = isIdentifierReferenced(binding.local, codeWithoutImport);
   const claimedImportLocals = new Set<string>();
@@ -218,7 +219,7 @@ export function rewriteEsmProxyConsumers(
     }
 
     const inlineable: Array<{ local: string; funcBody: string }> = [];
-    const nonInlineable: Array<{ imported: string; local: string }> = [];
+    const nonInlineable: ImportBinding[] = [];
     const pendingLocals = new Set(bindings.map((binding) => binding.local));
 
     for (const b of bindings) {

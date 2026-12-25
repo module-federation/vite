@@ -1,8 +1,8 @@
-import type { UserConfig } from 'vite';
+import type { VitePlugin } from './viteTypes';
 
 export default {
   name: 'alias-transform-plugin',
-  config: (config: UserConfig) => {
+  config: (config) => {
     if (!config.resolve) config.resolve = {};
     if (!config.resolve.alias) config.resolve.alias = [];
     const { alias } = config.resolve;
@@ -13,4 +13,4 @@ export default {
       }));
     }
   },
-};
+} satisfies VitePlugin;

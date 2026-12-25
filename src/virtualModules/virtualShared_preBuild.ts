@@ -50,7 +50,11 @@ import {
 import { normalizeNodeModulePath } from '../utils/pathNormalization';
 import { getTreeShakingExportUsage, type TreeShakingExportUsage } from '../utils/treeShaking';
 import { findLikelyTypeArgumentEnd } from '../utils/typeArgumentScanner';
-import VirtualModule, { MF_OWNER_INFIX, normalizeVirtualModuleId } from '../utils/VirtualModule';
+import VirtualModule, {
+  MF_OWNER_INFIX,
+  normalizeVirtualModuleId,
+  type VirtualModuleTag,
+} from '../utils/VirtualModule';
 import {
   getModuleCacheGlobalKey,
   getRuntimeInitPromiseBootstrapCode,
@@ -125,10 +129,7 @@ function getPackageEsmEntryPath(pkg: string): string | undefined {
   );
 }
 
-type SharedExportInspection = {
-  namedExports: string[] | undefined;
-  commonJs: boolean;
-};
+type SharedExportInspection = { kind: 'cjs' } | { kind: 'esm'; namedExports: string[] | undefined };
 
 type CachedNamedExports = { value: string[] | undefined };
 
@@ -336,13 +337,11 @@ function inspectSharedExportsFromFile(
       scanState,
       exportConditions
     );
-    const commonJs = hasCommonJsExports(source);
-    const inspection = {
-      // A complete empty ESM scan is a known default-only export surface. Keep
-      // unresolved re-exports and CommonJS sources conservative instead.
-      namedExports: scanState.complete && !commonJs ? namedExports : undefined,
-      commonJs,
-    };
+    const inspection: SharedExportInspection = hasCommonJsExports(source)
+      ? { kind: 'cjs' }
+      : // A complete empty ESM scan is a known default-only export surface. Keep
+        // unresolved re-exports conservative instead.
+        { kind: 'esm', namedExports: scanState.complete ? namedExports : undefined };
     sharedExportInspectionCache.set(cacheKey, inspection);
     return inspection;
   } catch {
@@ -1044,7 +1043,7 @@ function getPackageNamedExports(
     // The selected Vite entry may itself be CommonJS. Requiring that exact file
     // gives us its runtime namespace without substituting a different condition.
     const value =
-      !inspection || inspection.commonJs || path.extname(esmEntryPath) === '.cjs'
+      inspection?.kind !== 'esm' || path.extname(esmEntryPath) === '.cjs'
         ? getRequiredNamedExports(esmEntryPath)
         : inspection.namedExports;
     if (cacheKey) packageNamedExportsCache.set(cacheKey, { value });
@@ -1071,12 +1070,11 @@ export function getSharedNamedExports(
     const inspection = inspectSharedExportsFromFile(configuredImportPath, exportConditions);
     if (
       configuredImportPath &&
-      (inspection?.commonJs || path.extname(configuredImportPath) === '.cjs')
+      (inspection?.kind === 'cjs' || path.extname(configuredImportPath) === '.cjs')
     ) {
       return getRequiredNamedExports(configuredImportPath);
     }
-    if (inspection?.namedExports !== undefined) return inspection.namedExports;
-    return undefined;
+    return inspection?.kind === 'esm' ? inspection.namedExports : undefined;
   }
 
   return getPackageNamedExports(pkg, exportConditions, resolveExtensions);
@@ -1500,7 +1498,7 @@ function getSharedVirtualModuleStateForId(
 
 function createScopedSharedVirtualModule(
   pkg: string,
-  tag: string,
+  tag: VirtualModuleTag,
   options: NormalizedModuleFederationOptions
 ) {
   return new VirtualModule(pkg, tag, '.js', getSharedVirtualModuleState(options).ownerKey);
@@ -1852,7 +1850,7 @@ export function getLoadShareModulePath(
   return loadShareCacheMap[pkg].getImportId();
 }
 
-function getCachedSharedVirtualPkg(id: string, tag: string): string | undefined {
+function getCachedSharedVirtualPkg(id: string, tag: VirtualModuleTag): string | undefined {
   // Most resolved ids are not shared virtual ids. Fast reject before
   // normalization/decoding work on the resolveId hot path.
   if (!id.includes(tag)) return;
@@ -1893,7 +1891,7 @@ export function materializeCachedLoadShareModule(options: {
 
   const shareItem = options.shared[key];
   writeLoadShareModule(pkg, shareItem, options.command, options.federationOptions);
-  if (shareItem.shareConfig?.import !== false) {
+  if (shareItem.shareConfig.import !== false) {
     writePreBuildLibPath(pkg, shareItem, options.federationOptions);
   }
   options.addUsedShares(pkg);

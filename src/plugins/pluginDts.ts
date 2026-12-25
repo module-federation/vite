@@ -12,7 +12,6 @@ import {
 } from '@module-federation/dts-plugin';
 import { rpc, type DTSManagerOptions } from '@module-federation/dts-plugin/core';
 import * as path from 'node:path';
-import type { Plugin } from 'vite';
 import { normalizePathForImport } from '../utils/buildPaths';
 import { getBasePathname } from '../utils/pathNormalization';
 import { watchFileEvents } from '../utils/devServerHost';
@@ -23,7 +22,7 @@ import type {
 } from '../utils/normalizeModuleFederationOptions';
 import { hasPackageDependency, resolveImportPath } from '../utils/packageUtils';
 import { createModuleFederationError, mfError } from '../utils/logger';
-import type { DevServer, ViteConfig } from '../utils/viteTypes';
+import type { ViteConfig, VitePlugin } from '../utils/viteTypes';
 
 type DevOptions = Omit<PluginDevOptions, 'remoteHmr'>;
 
@@ -318,7 +317,7 @@ const logDtsError = (error: unknown, dtsOptions?: NormalizedModuleFederationOpti
   mfError(error);
 };
 
-export default function pluginDts(options: NormalizedModuleFederationOptions): Plugin[] {
+export default function pluginDts(options: NormalizedModuleFederationOptions): VitePlugin[] {
   if (options.dts === false) {
     return [];
   }
@@ -358,7 +357,7 @@ export default function pluginDts(options: NormalizedModuleFederationOptions): P
     configResolved(config) {
       resolvedConfig = config;
     },
-    configureServer(server: DevServer) {
+    configureServer(server) {
       if (!normalizedDevOptions || !resolvedConfig) {
         return;
       }
@@ -497,7 +496,7 @@ export default function pluginDts(options: NormalizedModuleFederationOptions): P
         logDtsError(error, normalizedDtsOptions);
       });
     },
-  } satisfies Plugin;
+  } satisfies VitePlugin;
 
   const buildPlugin = {
     name: 'module-federation-dts-build',
@@ -574,7 +573,7 @@ export default function pluginDts(options: NormalizedModuleFederationOptions): P
         logDtsError(error, normalizedDtsOptions);
       }
     },
-  } satisfies Plugin;
+  } satisfies VitePlugin;
 
   return [devPlugin, buildPlugin];
 }

@@ -47,7 +47,7 @@ describe('getSuffix', () => {
 
 describe('assertModuleFound', () => {
   it('throws an error when module is not found', () => {
-    const tag = '__test_tag__';
+    const tag = '__prebuild__';
     const str = 'non-existent-module';
 
     expect(() => {

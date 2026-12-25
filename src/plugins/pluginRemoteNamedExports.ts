@@ -22,7 +22,7 @@
  * statically resolve the set of exported names from a federated remote at
  * build time.  Use explicit named re-exports instead.
  */
-import type { Plugin, ResolvedConfig } from 'vite';
+import type { ViteConfig, VitePlugin } from '../utils/viteTypes';
 import { createCodePositionMap } from '../utils/codePositionMap';
 import { CodeRewriter, type SourceMapLike } from '../utils/codeRewriter';
 import { findModuleImportDescriptors } from '../utils/htmlEntryUtils';
@@ -30,7 +30,11 @@ import { isRemoteSpecifier } from '../utils/hostProvidesAllShared';
 import { getInstalledPackageEntry } from '../utils/packageUtils';
 import { isNodeModulePath } from '../utils/pathNormalization';
 import { isServerBuildContext } from '../utils/remoteConsumerTarget';
-import { collectRemoteDependencies, type RemoteDependencyCache } from '../utils/remoteDependencies';
+import {
+  collectRemoteDependencies,
+  type RemoteDependencyCache,
+  type ResolveContext,
+} from '../utils/remoteDependencies';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import {
   LOAD_REMOTE_TAG,
@@ -144,9 +148,9 @@ function parseNamedSpecifiers<T extends NamedSpecifierKind>(
 ): Array<ParsedNamedSpecifier<T>> {
   return specifiersRaw
     .split(',')
-    .map((s: string) => s.trim())
-    .filter((s: string) => s.length > 0 && !s.startsWith('type '))
-    .map((s: string) => {
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && !s.startsWith('type '))
+    .map((s) => {
       const asMatch = s.match(/^(\w+)\s+as\s+(\w+)$/);
       const sourceName = asMatch ? asMatch[1] : s;
       const targetName = asMatch ? asMatch[2] : s;
@@ -492,7 +496,7 @@ function collectFromRegex(
   );
   for (const match of code.matchAll(staticRe)) {
     const [full, specifiersPartRaw, , source] = match;
-    if (!codePositions[match.index!]) continue;
+    if (!codePositions[match.index]) continue;
     if (!isRemoteImport(source)) continue;
 
     const specifiersPart = specifiersPartRaw.trim();
@@ -503,8 +507,8 @@ function collectFromRegex(
       result.push({
         kind: 'static',
         source,
-        start: match.index!,
-        end: match.index! + full.length,
+        start: match.index,
+        end: match.index + full.length,
         named: [],
         namespaceLocal: nsMatch[1],
       });
@@ -522,8 +526,8 @@ function collectFromRegex(
     result.push({
       kind: 'static',
       source,
-      start: match.index!,
-      end: match.index! + full.length,
+      start: match.index,
+      end: match.index + full.length,
       named,
       defaultLocal: defaultMatch?.[1],
     });
@@ -535,7 +539,7 @@ function collectFromRegex(
   );
   for (const match of code.matchAll(reexportRe)) {
     const [full, specifiersRaw, , source] = match;
-    if (!codePositions[match.index!]) continue;
+    if (!codePositions[match.index]) continue;
     if (!isRemoteImport(source)) continue;
 
     const specifiers = parseNamedSpecifiers(specifiersRaw, 'export');
@@ -544,8 +548,8 @@ function collectFromRegex(
     result.push({
       kind: 'reexport',
       source,
-      start: match.index!,
-      end: match.index! + full.length,
+      start: match.index,
+      end: match.index + full.length,
       specifiers,
     });
   }
@@ -556,22 +560,22 @@ function collectFromRegex(
   );
   for (const match of code.matchAll(exportAllRe)) {
     const [full, , source] = match;
-    if (!codePositions[match.index!]) continue;
+    if (!codePositions[match.index]) continue;
     if (!isRemoteImport(source)) continue;
 
     result.push({
       kind: 'export-all',
       source,
-      start: match.index!,
-      end: match.index! + full.length,
+      start: match.index,
+      end: match.index + full.length,
     });
   }
 
   const dynamicRe = /import\(\s*(?:\/\*[\s\S]*?\*\/\s*)?(['"])([^'"]+)\1\s*\)/g;
   for (const match of code.matchAll(dynamicRe)) {
     const [full, , source] = match;
-    if (!codePositions[match.index!]) continue;
-    const position = { source, start: match.index!, end: match.index! + full.length };
+    if (!codePositions[match.index]) continue;
+    const position = { source, start: match.index, end: match.index + full.length };
     if (isRemoteImport(source)) {
       result.push({ kind: 'dynamic', ...position, originalText: full });
     } else if (collectLocalDynamic) {
@@ -584,12 +588,12 @@ function collectFromRegex(
 
 // ── Plugin factory ────────────────────────────────────────────────
 
-export function pluginRemoteNamedExports(options: NormalizedModuleFederationOptions): Plugin {
+export function pluginRemoteNamedExports(options: NormalizedModuleFederationOptions): VitePlugin {
   const remoteNames = Object.keys(options.remotes);
   const waitsAtDynamicImports = options.shareStrategy === 'loaded-first';
   let remoteDependencyCache: RemoteDependencyCache = new Map();
   let root = process.cwd();
-  let viteConfig: ResolvedConfig;
+  let viteConfig: ViteConfig;
 
   function isRemoteImport(source: string, importerId: string): boolean {
     return (
@@ -618,7 +622,7 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
         id: JS_EXTENSIONS_RE,
         code: waitsAtDynamicImports ? [...remoteNames, DYNAMIC_IMPORT_RE] : remoteNames,
       },
-      async handler(code: string, id: string) {
+      async handler(code, id) {
         if (remoteNames.length === 0) return;
         // Skip federation internal modules
         if (id.includes(LOAD_REMOTE_TAG) || id.includes(LOAD_SHARE_TAG)) return;
@@ -660,7 +664,7 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
         if (!imports) return;
         for (const localImport of imports) {
           if (localImport.kind !== 'local-dynamic') continue;
-          let resolved: { id?: string } | null | undefined;
+          let resolved: Awaited<ReturnType<ResolveContext['resolve']>>;
           try {
             resolved = await this.resolve(localImport.source, id);
           } catch {

@@ -143,12 +143,9 @@ function getSsrNoopResolveCode(
 function getRuntimeInitStateBootstrapCode(options: {
   globalKeyVar: string;
   stateVar: string;
-  exposedConst: string;
   exposedProperty: 'initPromise' | 'initResolve';
   enableSsrInit: boolean;
   ownerImportId?: string;
-  hostInitImportId?: string;
-  ssrRemotes?: SsrRuntimeRemote[];
 }) {
   return `
 const ${options.globalKeyVar} = ${toSafeJsLiteral(getRuntimeInitGlobalKey(options.ownerImportId))};
@@ -160,14 +157,9 @@ if (!${options.stateVar}) {
     initResolve,
     initReject,
   };
-  ${getSsrNoopResolveCode(
-    options.enableSsrInit,
-    options.hostInitImportId,
-    'initResolve',
-    options.ssrRemotes
-  )}
+  ${getSsrNoopResolveCode(options.enableSsrInit, options.ownerImportId)}
 }
-const ${options.exposedConst} = ${options.stateVar}.${options.exposedProperty};
+const ${options.exposedProperty} = ${options.stateVar}.${options.exposedProperty};
 `;
 }
 
@@ -244,42 +236,26 @@ for (const __mfShareKey of Object.keys(__mfModuleCache.share)) {
 // Build-time shared/remotes shims only need initPromise.
 // Keep this bootstrap text distinct from remoteEntry's initResolve bootstrap,
 // otherwise Rolldown can dedupe them and recreate the loadShare deadlock.
-export function getRuntimeInitPromiseBootstrapCode(
-  enableSsrInit = false,
-  ownerImportId?: string,
-  ssrRemotes?: SsrRuntimeRemote[],
-  hostInitImportId = ownerImportId
-) {
+export function getRuntimeInitPromiseBootstrapCode(enableSsrInit = false, ownerImportId?: string) {
   return getRuntimeInitStateBootstrapCode({
     globalKeyVar: '__mfPromiseGlobalKey',
     stateVar: '__mfPromiseState',
-    exposedConst: 'initPromise',
     exposedProperty: 'initPromise',
     enableSsrInit,
     ownerImportId,
-    hostInitImportId,
-    ssrRemotes,
   });
 }
 
 // Build-time remoteEntry only needs initResolve.
 // It intentionally differs from the initPromise bootstrap so bundlers don't
 // merge remoteEntry and loadShare onto the same shared runtime snippet.
-export function getRuntimeInitResolveBootstrapCode(
-  enableSsrInit = false,
-  ownerImportId?: string,
-  ssrRemotes?: SsrRuntimeRemote[],
-  hostInitImportId = ownerImportId
-) {
+export function getRuntimeInitResolveBootstrapCode(enableSsrInit = false, ownerImportId?: string) {
   return getRuntimeInitStateBootstrapCode({
     globalKeyVar: '__mfResolveGlobalKey',
     stateVar: '__mfResolveState',
-    exposedConst: 'initResolve',
     exposedProperty: 'initResolve',
     enableSsrInit,
     ownerImportId,
-    hostInitImportId,
-    ssrRemotes,
   });
 }
 

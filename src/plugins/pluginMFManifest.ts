@@ -1,6 +1,5 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { Plugin } from 'vite';
 import packageJson from '../../package.json' with { type: 'json' };
 import {
   getNormalizeModuleFederationOptions,
@@ -40,7 +39,13 @@ import { normalizeVirtualModuleId } from '../utils/VirtualModule';
 import { getVirtualExposesId } from '../virtualModules/virtualExposes';
 import { getSsrRemoteEntryFileName } from '../virtualModules/virtualRemoteEntrySSR';
 import { getPluginEnvironmentName, isDedicatedSsrEnvironment } from '../utils/remoteConsumerTarget';
-import type { OutputBundle, OutputChunk, OutputFile, ViteConfig } from '../utils/viteTypes';
+import type {
+  OutputBundle,
+  OutputChunk,
+  OutputFile,
+  ViteConfig,
+  VitePlugin,
+} from '../utils/viteTypes';
 import type { MfCommand } from '../utils/ssrCapabilities';
 
 /**
@@ -240,7 +245,7 @@ function getRemoteContainerName(remoteKey: string, remote: NormalizedRemote) {
   return remote.name;
 }
 
-const Manifest = (providedOptions?: NormalizedModuleFederationOptions): Plugin[] => {
+const Manifest = (providedOptions?: NormalizedModuleFederationOptions): VitePlugin[] => {
   const mfOptions = providedOptions ?? getNormalizeModuleFederationOptions();
   const { filename, getPublicPath, manifest: manifestOptions } = mfOptions;
 

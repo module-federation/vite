@@ -80,6 +80,8 @@ export function matchesSharedSource(
   return source === keyBase;
 }
 
+type WildcardKey = { key: string; base: string };
+
 type SharedKeyMatcher = {
   find(source: string): string | undefined;
 };
@@ -101,11 +103,8 @@ export function findSharedKey(
   return getSharedKeyMatcher(shared).find(source);
 }
 
-function pickLongestWildcardKey(
-  wildcardKeys: Array<{ key: string; base: string }>,
-  source: string
-): string | undefined {
-  let best: { key: string; base: string } | undefined;
+function pickLongestWildcardKey(wildcardKeys: WildcardKey[], source: string): string | undefined {
+  let best: WildcardKey | undefined;
   for (const wildcard of wildcardKeys) {
     if (source !== wildcard.base && !source.startsWith(`${wildcard.base}/`)) continue;
     if (
@@ -130,7 +129,7 @@ function getSharedKeyMatcher(shared: SharedKeyLookup | undefined): SharedKeyMatc
   const keys = Object.keys(shared);
   const exactKeys = new Map<string, string>();
   const commonSubpathKeys = new Map<string, string>();
-  const wildcardKeys: Array<{ key: string; base: string }> = [];
+  const wildcardKeys: WildcardKey[] = [];
   let vueKey: string | undefined;
 
   for (const key of keys) {

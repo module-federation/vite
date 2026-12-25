@@ -1,7 +1,7 @@
 import { pathToFileURL } from 'node:url';
-import type { Plugin } from 'vite';
 import { createModuleFederationError } from '../utils/logger';
 import { resolveImportPath } from '../utils/packageUtils';
+import type { VitePlugin } from '../utils/viteTypes';
 
 export const EXTERNAL_RUNTIME_CORE_VIRTUAL_ID = '\0virtual:mf-external-runtime-core';
 /** Package remotes import — rewritten to the host global shim. */
@@ -211,7 +211,7 @@ export async function resolveRuntimeCoreExportShapes(): Promise<RuntimeCoreExpor
  * Replaces `@module-federation/runtime-core` with a virtual module that reads
  * `globalThis._FEDERATION_RUNTIME_CORE` (webpack/Rspack `externalRuntime` parity).
  */
-export default function pluginExternalRuntimeCore(): Plugin {
+export default function pluginExternalRuntimeCore(): VitePlugin {
   let shimCodePromise: Promise<string> | undefined;
 
   const getShimCode = () => {

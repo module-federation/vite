@@ -1497,6 +1497,7 @@ describe('virtualRemoteEntry', () => {
           from: '',
           version: '1.0.0',
           scope: 'default',
+          shareConfig: {},
         },
       },
       shareScope: 'default',
@@ -1531,6 +1532,7 @@ describe('virtualRemoteEntry', () => {
           from: '',
           version: '1.0.0',
           scope: 'default',
+          shareConfig: {},
         },
       },
       shareScope: 'default',
@@ -3482,7 +3484,7 @@ describe('virtualRemoteEntry', () => {
     expect(JSON.parse(batchesMatch![1])).toEqual([peerKeys, ['@repro/aaa-optional-peer']]);
   });
 
-  it.each(['serve', 'build'])(
+  it.each(['serve', 'build'] as const)(
     'rejects initPromise when a local seed fails (%s)',
     async (command) => {
       normalizedSharedMock.mockReturnValue({

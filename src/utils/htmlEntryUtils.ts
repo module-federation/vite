@@ -1,12 +1,10 @@
 import { createCodePositionMap } from './codePositionMap';
 import { type ModuleRecord, parseModuleRecord } from './moduleRecord';
 
-interface ModuleImportDescriptor {
-  kind: 'static' | 'dynamic';
-  syntax: 'import' | 'require';
-  source: string;
-  typeOnly: boolean;
-}
+type ModuleImportDescriptor = { source: string } & (
+  | { kind: 'static'; syntax: 'import'; typeOnly: boolean }
+  | { kind: 'dynamic'; syntax: 'import' | 'require'; typeOnly: false }
+);
 
 const IDENTIFIER = String.raw`[$_\p{ID_Start}][$_\u200C\u200D\p{ID_Continue}]*`;
 const NAMED_SPECIFIERS = String.raw`\{[^{}]*\}`;

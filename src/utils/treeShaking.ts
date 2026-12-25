@@ -13,8 +13,7 @@ type SharedSourceMatcher = (
 ) => string | undefined | Promise<string | undefined>;
 
 type TreeShakingExportRecord = {
-  requiresFullBundle: boolean;
-  usedExports: Set<string>;
+  usedExports: 'full' | Set<string>;
 };
 
 /**
@@ -89,7 +88,7 @@ function getOrCreateExportRecord(
 
   let record = byRequest.get(request);
   if (!record) {
-    record = { requiresFullBundle: false, usedExports: new Set<string>() };
+    record = { usedExports: new Set() };
     byRequest.set(request, record);
   }
   return record;
@@ -101,8 +100,8 @@ export function recordTreeShakingExports(
   request = sharedKey,
   options: NormalizedModuleFederationOptions
 ) {
-  const record = getOrCreateExportRecord(sharedKey, request, options);
-  exports.forEach((name) => record.usedExports.add(name));
+  const { usedExports } = getOrCreateExportRecord(sharedKey, request, options);
+  if (usedExports !== 'full') exports.forEach((name) => usedExports.add(name));
 }
 
 export function markTreeShakingPackageUnsafe(
@@ -110,7 +109,7 @@ export function markTreeShakingPackageUnsafe(
   request = sharedKey,
   options: NormalizedModuleFederationOptions
 ) {
-  getOrCreateExportRecord(sharedKey, request, options).requiresFullBundle = true;
+  getOrCreateExportRecord(sharedKey, request, options).usedExports = 'full';
 }
 
 function getExportRecords(
@@ -162,11 +161,11 @@ export function getSharedExportUsage(
   }
 
   const records = getExportRecords(sharedKey, request, options);
-  if (records.some((record) => record.requiresFullBundle)) return { kind: 'full' };
-
-  const configured = treeShaking?.usedExports ?? [];
-  const result = new Set(configured);
-  records.forEach((record) => record.usedExports.forEach((name) => result.add(name)));
+  const result = new Set(treeShaking?.usedExports);
+  for (const { usedExports } of records) {
+    if (usedExports === 'full') return { kind: 'full' };
+    usedExports.forEach((name) => result.add(name));
+  }
 
   if (result.size > 0) {
     return { kind: 'exports', usedExports: [...result].sort() };

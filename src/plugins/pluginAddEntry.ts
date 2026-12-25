@@ -2,7 +2,7 @@ import { stripQueryAndHash, toRelativeImport } from '../utils/pathNormalization'
 import * as fs from 'fs';
 import { createHash } from 'node:crypto';
 import * as path from 'node:path';
-import type { Environment, Plugin, Rolldown, Rollup, UserConfig } from 'vite';
+import type { Environment, Rolldown, Rollup, UserConfig } from 'vite';
 import {
   normalizePathForImport,
   rebaseImport,
@@ -66,20 +66,35 @@ import {
   getRuntimeModuleCacheBootstrapCode,
   getRuntimeRemoteCachePrefix,
 } from '../virtualModules/virtualRuntimeInitStatus';
-import type { DevServer, HookContext, Vite8OutputOptions, ViteConfig } from '../utils/viteTypes';
+import type {
+  DevServer,
+  HookContext,
+  Vite8OutputOptions,
+  ViteConfig,
+  VitePlugin,
+} from '../utils/viteTypes';
 import type { MfCommand } from '../utils/ssrCapabilities';
 import type { ShareStrategy } from '@module-federation/runtime/types';
 
-interface AddEntryOptions {
-  entryName: string;
-  entryPath: string | (() => string);
-  fileName?: string;
+type HostInitEntryOptions = {
+  entryName: 'hostInit';
+  fileName?: undefined;
   inject?: NormalizedModuleFederationOptions['hostInitInjectLocation'];
   /** When true, skip the dev HTML-entry fallback (used for MF remotes whose index.html is never browser-requested). */
   forceClientInjected?: boolean;
   skipTransformFor?: string[];
+};
+type RemoteEntryOptions = {
+  entryName: 'remoteEntry';
+  fileName: string;
+  inject?: undefined;
+  forceClientInjected?: undefined;
+  skipTransformFor?: undefined;
+};
+type AddEntryOptions = (HostInitEntryOptions | RemoteEntryOptions) & {
+  entryPath: string | (() => string);
   federationOptions?: NormalizedModuleFederationOptions;
-}
+};
 
 // Tree-shaken shares deliberately keep their complete provider as a lazy
 // fallback. Preloading every virtual MF chunk would fetch that fallback
@@ -330,7 +345,7 @@ function patchHashEntryFileName(
 ) {
   for (const option of ['entryFileNames', 'chunkFileNames'] as const) {
     const originalFileNames = output[option];
-    output[option] = (chunkInfo: Rolldown.PreRenderedChunk) => {
+    output[option] = (chunkInfo) => {
       if (chunkInfo?.name === entryName) return fileName;
       if (typeof originalFileNames === 'function') {
         return originalFileNames(chunkInfo);
@@ -405,7 +420,7 @@ const addEntry = ({
   forceClientInjected,
   skipTransformFor = [],
   federationOptions,
-}: AddEntryOptions): Plugin[] => {
+}: AddEntryOptions): VitePlugin[] => {
   const DEV_HTML_PROXY_PREFIX = 'virtual:mf-html-entry-proxy?';
   const ENTRY_BOOTSTRAP_PARAM = 'mf-entry-bootstrap';
   const ENTRY_BOOTSTRAP_QUERY = `?${ENTRY_BOOTSTRAP_PARAM}`;
@@ -716,11 +731,11 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
               const shareItem = getNormalizeShareItem(pkg, federationOptions);
               const isExplicitShare = Object.hasOwn(federationOptions.shared, pkg);
               return (
-                shareItem?.shareConfig?.singleton === true &&
-                shareItem?.shareConfig?.import !== false &&
-                !shareItem?.shareConfig?.treeShaking &&
+                shareItem?.shareConfig.singleton === true &&
+                shareItem?.shareConfig.import !== false &&
+                !shareItem?.shareConfig.treeShaking &&
                 (isExplicitShare ||
-                  typeof shareItem?.shareConfig?.import === 'string' ||
+                  typeof shareItem?.shareConfig.import === 'string' ||
                   Boolean(getProjectResolvedImportPath(pkg)))
               );
             })

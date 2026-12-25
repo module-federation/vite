@@ -552,7 +552,7 @@ function isModuleFederationRuntimePackage(key: string): boolean {
   return key === '@module-federation/runtime' || key === '@module-federation/runtime-core';
 }
 
-function normalizeLibrary(library: unknown) {
+function normalizeLibrary(library: ModuleFederationOptions['library']) {
   if (!library) return undefined;
   return library;
 }
@@ -857,13 +857,8 @@ export type SsrEntryLoaderConfig = {
   fetchMaxBytes?: number;
 };
 
-interface NormalizedExperimentsOptions {
-  externalRuntime: boolean;
-  provideExternalRuntime: boolean;
-  ssrMode: 'ISLAND' | undefined;
-  hostProvidesAllShared: boolean;
-  rolldownNativeScan: boolean;
-}
+type NormalizedExperimentsOptions = Required<Omit<PluginExperimentsOptions, 'ssrMode'>> &
+  Pick<PluginExperimentsOptions, 'ssrMode'>;
 
 export interface NormalizedModuleFederationOptions extends Omit<
   ModuleFederationOptions,
@@ -874,9 +869,7 @@ export interface NormalizedModuleFederationOptions extends Omit<
   ssrFilename?: string;
   ssrEnvironment?: string;
   internalName: string;
-  library: unknown;
   remotes: Record<string, NormalizedRemote>;
-  runtime: unknown;
   shareScope: string | string[];
   shared: NormalizedShared;
   runtimePlugins: RuntimePluginEntry[];

@@ -4,11 +4,11 @@
  * the package root after #1158, so they are not a dynamic prefix.
  * This plugin waits until all modules are built, then exposes them together.
  */
-import type { Plugin, Rollup } from 'vite';
+import type { Rollup } from 'vite';
 import { resolveExposeImport } from '../utils/buildPaths';
 import { mfWarn } from '../utils/logger';
 import { resolveInternally } from '../utils/sharedSource';
-import type { ModuleInfo, ModuleResolution } from '../utils/viteTypes';
+import type { ModuleResolution, VitePlugin } from '../utils/viteTypes';
 
 export type ParseCompletion =
   | { complete: true; reason: 'graph-complete' }
@@ -194,7 +194,7 @@ export default function (
   excludeFn: Function,
   options: ModuleParseOptions,
   controller = createModuleParseController()
-): Plugin[] {
+): VitePlugin[] {
   // Large builds can exceed a fixed total timeout while still making progress.
   // Default to an idle timeout so we only force-resolve after parsing stalls.
   const idleTimeout = options.moduleParseIdleTimeout ?? options.moduleParseTimeout;
@@ -252,7 +252,7 @@ export default function (
       enforce: 'post',
       name: 'parseEnd',
       apply: 'build',
-      moduleParsed(module: ModuleInfo) {
+      moduleParsed(module) {
         clearSettleTimeout(controller);
         const id = module.id;
         controller.lastParsedModule = id;

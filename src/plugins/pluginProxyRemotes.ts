@@ -1,4 +1,4 @@
-import type { Plugin, UserConfig } from 'vite';
+import type { UserConfig } from 'vite';
 import { version as viteVersion } from 'vite';
 import {
   hasRemotes,
@@ -17,7 +17,7 @@ import {
 } from '../utils/reactIsland';
 import { addUsedRemote, getRemoteVirtualModule, refreshHostAutoInit } from '../virtualModules';
 import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
-import type { HookContext } from '../utils/viteTypes';
+import type { HookContext, VitePlugin } from '../utils/viteTypes';
 import type { MfCommand } from '../utils/ssrCapabilities';
 import type { EntryAlias } from '../utils/entryScan';
 
@@ -42,7 +42,7 @@ function appendAlias(config: UserConfig, alias: EntryAlias) {
   ];
 }
 
-export default function (options: NormalizedModuleFederationOptions): Plugin {
+export default function (options: NormalizedModuleFederationOptions): VitePlugin {
   let command: MfCommand;
   let root = process.cwd();
   let enableSsrInit = false;
