@@ -142,12 +142,12 @@ function normalizeRemoteItem(
       type: 'var',
       name: key,
       internalName: toInternalModuleFederationName(key),
-      shareScope: defaultShareScope,
       entryGlobalName: key,
     },
     {
       ...remote,
       type: typeOmitted ? 'var' : remote.type,
+      shareScope: remote.shareScope ?? defaultShareScope,
       internalName: toInternalModuleFederationName(remote.name || key),
     }
   );

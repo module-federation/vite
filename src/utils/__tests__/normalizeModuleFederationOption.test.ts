@@ -260,6 +260,23 @@ describe('normalizeModuleFederationOption', () => {
     });
   });
 
+  it('falls back to the plugin-level shareScope when a remote sets it to undefined', () => {
+    const { remotes } = normalizeModuleFederationOptions({
+      name: 'host',
+      shareScope: 'custom',
+      remotes: {
+        remote: {
+          name: 'remote',
+          type: 'module',
+          entry: 'https://example.com/remoteEntry.js',
+          shareScope: undefined,
+        },
+      },
+    });
+
+    expect(remotes.remote.shareScope).toBe('custom');
+  });
+
   it('falls back to the plugin-level shareScope for remotes and shared items', () => {
     const normalized = normalizeModuleFederationOptions({
       ...minimalOptions,
