@@ -243,7 +243,7 @@ export default function ({
     handleHotUpdate() {
       invalidateExposeRemoteDependencies();
     },
-    async resolveId(id: string, importer?: string) {
+    async resolveId(id, importer) {
       if (id === remoteEntryId) {
         return remoteEntryId;
       }
@@ -277,7 +277,7 @@ export default function ({
     },
     load: {
       filter: { id: FEDERATION_ID_RE },
-      async handler(id: string) {
+      async handler(id) {
         if (id === remoteEntryId) return loadRemoteEntryCode(this);
         if (id === virtualExposesId) return loadExposesCode(this);
         if (_command === 'serve' && isHostAutoInitId(id)) {
@@ -288,7 +288,7 @@ export default function ({
 
     transform: {
       filter: { id: FEDERATION_ID_RE },
-      async handler(code: string, id: string) {
+      async handler(code, id) {
         const transformedCode = await (async () => {
           if (!filterId(id)) return;
           if (id.includes(remoteEntryId)) return loadRemoteEntryCode(this);

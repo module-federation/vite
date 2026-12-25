@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'f
 import type { Dirent } from 'fs';
 import { isBuiltin } from 'module';
 import * as path from 'node:path';
-import type { Environment, Plugin, Rollup, UserConfig, SSRTarget } from 'vite';
+import type { Environment, Plugin, Rollup, SSRTarget } from 'vite';
 import { normalizePathForImport } from '../utils/buildPaths';
 import { findModuleImportDescriptors } from '../utils/htmlEntryUtils';
 import { mfWarn } from '../utils/logger';
@@ -817,7 +817,7 @@ export function proxySharedModule(options: {
     {
       name: 'proxyPreBuildShared',
       enforce: 'post',
-      config(config: UserConfig, { command }) {
+      config(config, { command }) {
         const root = config.root || process.cwd();
         setPackageDetectionCwd(root);
         setTreeShakingBuildMode(command === 'build', federationOptions);

@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import type { Plugin, UserConfig } from 'vite';
+import type { Plugin } from 'vite';
 import packageJson from '../../package.json' with { type: 'json' };
 import {
   exposeEntryName,
@@ -33,7 +33,7 @@ export function pluginHostProvidesAllSharedRemote(
     name: 'module-federation:host-provides-all-shared-remote',
     enforce: 'pre',
     apply: 'build',
-    config(config: UserConfig) {
+    config(config) {
       const root = path.resolve(config.root ?? process.cwd());
       const input = Object.fromEntries(
         Object.entries(options.exposes).map(([key, expose]) => [

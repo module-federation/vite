@@ -618,7 +618,7 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
         id: JS_EXTENSIONS_RE,
         code: waitsAtDynamicImports ? [...remoteNames, DYNAMIC_IMPORT_RE] : remoteNames,
       },
-      async handler(code: string, id: string) {
+      async handler(code, id) {
         if (remoteNames.length === 0) return;
         // Skip federation internal modules
         if (id.includes(LOAD_REMOTE_TAG) || id.includes(LOAD_SHARE_TAG)) return;

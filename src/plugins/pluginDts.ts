@@ -23,7 +23,7 @@ import type {
 } from '../utils/normalizeModuleFederationOptions';
 import { hasPackageDependency, resolveImportPath } from '../utils/packageUtils';
 import { createModuleFederationError, mfError } from '../utils/logger';
-import type { DevServer, ViteConfig } from '../utils/viteTypes';
+import type { ViteConfig } from '../utils/viteTypes';
 
 type DevOptions = Omit<PluginDevOptions, 'remoteHmr'>;
 
@@ -358,7 +358,7 @@ export default function pluginDts(options: NormalizedModuleFederationOptions): P
     configResolved(config) {
       resolvedConfig = config;
     },
-    configureServer(server: DevServer) {
+    configureServer(server) {
       if (!normalizedDevOptions || !resolvedConfig) {
         return;
       }
