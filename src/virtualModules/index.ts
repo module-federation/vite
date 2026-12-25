@@ -4,10 +4,7 @@ import {
   writeLocalSharedImportMap,
 } from './virtualRemoteEntry';
 import { getSsrRuntimeRemotes, writeRuntimeInitStatus } from './virtualRuntimeInitStatus';
-import {
-  getNormalizeModuleFederationOptions,
-  type NormalizedModuleFederationOptions,
-} from '../utils/normalizeModuleFederationOptions';
+import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import type { MfCommand } from '../utils/ssrCapabilities';
 
 export {
@@ -67,18 +64,17 @@ export { generateExposes, getExposesCssMapPlaceholder } from './virtualExposes';
 
 export function initVirtualModules(
   command: MfCommand,
-  remoteEntryId?: string,
-  enableSsrInit = false,
-  options?: NormalizedModuleFederationOptions
+  remoteEntryId: string,
+  enableSsrInit: boolean,
+  options: NormalizedModuleFederationOptions
 ) {
-  const resolvedOptions = options ?? getNormalizeModuleFederationOptions();
-  writeLocalSharedImportMap(resolvedOptions);
-  writeHostAutoInit(remoteEntryId, command, resolvedOptions);
+  writeLocalSharedImportMap(options);
+  writeHostAutoInit(remoteEntryId, command, options);
   writeRuntimeInitStatus(
     command,
     enableSsrInit,
-    getHostAutoInitPath(resolvedOptions),
+    getHostAutoInitPath(options),
     options,
-    options ? getSsrRuntimeRemotes(options.remotes, options) : undefined
+    getSsrRuntimeRemotes(options.remotes, options)
   );
 }

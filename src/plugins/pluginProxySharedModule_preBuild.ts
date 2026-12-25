@@ -365,8 +365,8 @@ function shouldKeepSharedImportLocal(
   importer: string | undefined,
   sharedKey: string,
   shared: NormalizedShared,
-  importerPackage?: string,
-  federationOptions?: NormalizedModuleFederationOptions
+  importerPackage: string | undefined,
+  federationOptions: NormalizedModuleFederationOptions
 ): boolean {
   if (!importer || shared[sharedKey]?.shareConfig.import === false) return false;
   // A container that consumes remotes must let React dependencies participate

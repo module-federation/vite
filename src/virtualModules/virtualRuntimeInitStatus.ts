@@ -9,7 +9,6 @@ import { toSafeJsLiteral } from '../utils/serializeRuntimeOptions';
 import { getFederationScopeKey } from './virtualModuleScope';
 import type { MfCommand } from '../utils/ssrCapabilities';
 
-export const virtualRuntimeInitStatus = new VirtualModule('runtimeInit');
 const runtimeInitModules = new WeakMap<NormalizedModuleFederationOptions, VirtualModule>();
 const MODULE_CACHE_GLOBAL_KEY = '__mf_module_cache__';
 const REACT_SERVER_MODULE_CACHE_GLOBAL_KEY = '__mf_module_cache_react_server__';
@@ -21,8 +20,7 @@ export function getModuleCacheGlobalKey(exportConditions?: readonly string[]) {
     : MODULE_CACHE_GLOBAL_KEY;
 }
 
-function getRuntimeInitModule(options?: NormalizedModuleFederationOptions) {
-  if (!options) return virtualRuntimeInitStatus;
+function getRuntimeInitModule(options: NormalizedModuleFederationOptions) {
   let runtimeInitModule = runtimeInitModules.get(options);
   if (!runtimeInitModule) {
     runtimeInitModule = new VirtualModule(
@@ -36,16 +34,15 @@ function getRuntimeInitModule(options?: NormalizedModuleFederationOptions) {
   return runtimeInitModule;
 }
 
-export function getRuntimeInitStatusImportId(options?: NormalizedModuleFederationOptions) {
+export function getRuntimeInitStatusImportId(options: NormalizedModuleFederationOptions) {
   return getRuntimeInitModule(options).getImportId();
 }
 
-export function getRuntimeRemoteCachePrefix(options?: NormalizedModuleFederationOptions) {
-  return options ? `${getRuntimeInitStatusImportId(options)}::` : '';
+export function getRuntimeRemoteCachePrefix(options: NormalizedModuleFederationOptions) {
+  return `${getRuntimeInitStatusImportId(options)}::`;
 }
 
-export function getRuntimeRemoteAlias(alias: string, options?: NormalizedModuleFederationOptions) {
-  if (!options) return alias;
+export function getRuntimeRemoteAlias(alias: string, options: NormalizedModuleFederationOptions) {
   return `${getFederationScopeKey(options)}__${alias}`;
 }
 
@@ -56,7 +53,7 @@ type SsrRuntimeRemote = Pick<
 
 export function getSsrRuntimeRemotes(
   remotes: NormalizedModuleFederationOptions['remotes'],
-  options?: NormalizedModuleFederationOptions
+  options: NormalizedModuleFederationOptions
 ) {
   return Object.entries(remotes).map(([alias, item]) => ({
     alias,
@@ -68,8 +65,8 @@ export function getSsrRuntimeRemotes(
   }));
 }
 
-export function getRuntimeInitGlobalKey(ownerImportId?: string) {
-  return `__mf_init__${ownerImportId ?? virtualRuntimeInitStatus.getImportId()}__`;
+export function getRuntimeInitGlobalKey(ownerImportId: string) {
+  return `__mf_init__${ownerImportId}__`;
 }
 
 function getDeferredInitPromiseCode() {
@@ -137,7 +134,7 @@ function getRuntimeInitStateBootstrapCode(options: {
   stateVar: string;
   exposedProperty: 'initPromise' | 'initResolve';
   enableSsrInit: boolean;
-  ownerImportId?: string;
+  ownerImportId: string;
 }) {
   return `
 const ${options.globalKeyVar} = ${toSafeJsLiteral(getRuntimeInitGlobalKey(options.ownerImportId))};
@@ -156,8 +153,8 @@ const ${options.exposedProperty} = ${options.stateVar}.${options.exposedProperty
 }
 
 export function getRuntimeInitBootstrapCode(
-  enableSsrInit = false,
-  ownerImportId?: string,
+  enableSsrInit: boolean,
+  ownerImportId: string,
   ssrRemotes?: SsrRuntimeRemote[],
   hostInitImportId = ownerImportId,
   exportConditions?: readonly string[]
@@ -228,7 +225,7 @@ for (const __mfShareKey of Object.keys(__mfModuleCache.share)) {
 // Build-time shared/remotes shims only need initPromise.
 // Keep this bootstrap text distinct from remoteEntry's initResolve bootstrap,
 // otherwise Rolldown can dedupe them and recreate the loadShare deadlock.
-export function getRuntimeInitPromiseBootstrapCode(enableSsrInit = false, ownerImportId?: string) {
+export function getRuntimeInitPromiseBootstrapCode(enableSsrInit: boolean, ownerImportId: string) {
   return getRuntimeInitStateBootstrapCode({
     globalKeyVar: '__mfPromiseGlobalKey',
     stateVar: '__mfPromiseState',
@@ -241,7 +238,7 @@ export function getRuntimeInitPromiseBootstrapCode(enableSsrInit = false, ownerI
 // Build-time remoteEntry only needs initResolve.
 // It intentionally differs from the initPromise bootstrap so bundlers don't
 // merge remoteEntry and loadShare onto the same shared runtime snippet.
-export function getRuntimeInitResolveBootstrapCode(enableSsrInit = false, ownerImportId?: string) {
+export function getRuntimeInitResolveBootstrapCode(enableSsrInit: boolean, ownerImportId: string) {
   return getRuntimeInitStateBootstrapCode({
     globalKeyVar: '__mfResolveGlobalKey',
     stateVar: '__mfResolveState',
@@ -253,10 +250,10 @@ export function getRuntimeInitResolveBootstrapCode(enableSsrInit = false, ownerI
 
 export function writeRuntimeInitStatus(
   command: MfCommand,
-  enableSsrInit = false,
-  hostInitImportId?: string,
-  options?: NormalizedModuleFederationOptions,
-  ssrRemotes?: SsrRuntimeRemote[]
+  enableSsrInit: boolean,
+  hostInitImportId: string,
+  options: NormalizedModuleFederationOptions,
+  ssrRemotes: SsrRuntimeRemote[]
 ) {
   const exportStatement =
     command === 'build'
@@ -264,7 +261,7 @@ export function writeRuntimeInitStatus(
 export { initPromise, initResolve, initReject, moduleCache };`
       : `module.exports = globalThis[globalKey];`;
 
-  const ownerImportId = options ? getRuntimeInitStatusImportId(options) : hostInitImportId;
+  const ownerImportId = getRuntimeInitStatusImportId(options);
   getRuntimeInitModule(options).writeSync(`
 ${getRuntimeInitBootstrapCode(enableSsrInit, ownerImportId, ssrRemotes, hostInitImportId)}
 ${exportStatement}

@@ -1,5 +1,4 @@
 import {
-  getNormalizeModuleFederationOptions,
   getNormalizeShareItem,
   hasRemotes,
   hasShared,
@@ -97,15 +96,11 @@ function getLocalOwnerKey(options: NormalizedModuleFederationOptions) {
   return `${options.internalName}${MF_OWNER_INFIX}${ownerId}`;
 }
 
-export function getLocalSharedImportMapPath(options?: NormalizedModuleFederationOptions) {
-  const resolvedOptions = options ?? getNormalizeModuleFederationOptions();
-  const ownerName = options
-    ? getLocalOwnerKey(resolvedOptions)
-    : resolvedOptions.internalName || resolvedOptions.name;
-  return `${LOCAL_SHARED_IMPORT_MAP_ID}:${packageNameEncode(ownerName)}`;
+export function getLocalSharedImportMapPath(options: NormalizedModuleFederationOptions) {
+  return `${LOCAL_SHARED_IMPORT_MAP_ID}:${packageNameEncode(getLocalOwnerKey(options))}`;
 }
 
-export function getResolvedLocalSharedImportMapId(options?: NormalizedModuleFederationOptions) {
+export function getResolvedLocalSharedImportMapId(options: NormalizedModuleFederationOptions) {
   return `\0${getLocalSharedImportMapPath(options)}`;
 }
 
@@ -169,10 +164,9 @@ function getDirectSharedCacheSeedImportPath(pkg: string, shareItem: ShareItem) {
 }
 
 export function generateLocalSharedImportMap(
-  options?: NormalizedModuleFederationOptions,
+  resolvedOptions: NormalizedModuleFederationOptions,
   exportConditions?: string[]
 ) {
-  const resolvedOptions = options ?? getNormalizeModuleFederationOptions();
   const useDirectReactImport = shouldUseDirectReactImport();
   const orderedShares = getOrderedUsedShares(resolvedOptions);
   const sharesToMaterialize = new Set(getMaterializedShares(resolvedOptions));
@@ -445,9 +439,7 @@ export function generateLocalSharedImportMap(
                 {
                   alias: ${toSafeJsLiteral(key)},
                   entryGlobalName: ${toSafeJsLiteral(remote.entryGlobalName)},
-                  name: ${toSafeJsLiteral(
-                    options ? getRuntimeRemoteAlias(key, options) : remote.name
-                  )},
+                  name: ${toSafeJsLiteral(getRuntimeRemoteAlias(key, resolvedOptions))},
                   type: ${toSafeJsLiteral(remote.type)},
                   entry: ${toSafeJsLiteral(remote.entry)},
                   shareScope: ${toSafeJsLiteral(remote.shareScope ?? 'default')},
@@ -762,10 +754,7 @@ function orderSharedDependenciesFirst(
   return ordered;
 }
 
-function getShareItemForPreload(
-  pkg: string,
-  options: NormalizedModuleFederationOptions = getNormalizeModuleFederationOptions()
-) {
+function getShareItemForPreload(pkg: string, options: NormalizedModuleFederationOptions) {
   const shared = options.shared;
   const packageName = getPackageName(pkg);
   const wildcardKey = `${packageName}/`;
@@ -822,7 +811,7 @@ function generateSharedCacheSeedItem(
   pkg: string,
   shareItem: ShareItem,
   importPath: string,
-  options: NormalizedModuleFederationOptions = getNormalizeModuleFederationOptions()
+  options: NormalizedModuleFederationOptions
 ) {
   const cacheDescriptor = getSharedCacheDescriptor(pkg, shareItem);
   const cacheOwner = options.name;
@@ -1365,7 +1354,7 @@ function getHostAutoInitSharedSeedItems(options: NormalizedModuleFederationOptio
 
 function generateHostAutoInitSharedCacheSeedCode(
   command: MfCommand = 'build',
-  options?: NormalizedModuleFederationOptions
+  resolvedOptions: NormalizedModuleFederationOptions
 ) {
   // In build mode, skip seeding for import:false modules. The bundler would
   // attempt to resolve their transitive dependencies which may not be
@@ -1373,7 +1362,6 @@ function generateHostAutoInitSharedCacheSeedCode(
   // that follows will handle acquiring these modules at runtime instead.
   if (command === 'build') return '';
 
-  const resolvedOptions = options ?? getNormalizeModuleFederationOptions();
   return getHostAutoInitSharedSeedItems(resolvedOptions)
     .map(({ pkg, shareItem }) => {
       if (!shareItem) return null;
@@ -2852,10 +2840,9 @@ const remoteImportCode = `
 export function generateHostAutoInitCode(
   remoteEntryImport: string,
   _command: MfCommand = 'build',
-  options?: NormalizedModuleFederationOptions,
+  resolvedOptions: NormalizedModuleFederationOptions,
   exportConditions?: readonly string[]
 ) {
-  const resolvedOptions = options ?? getNormalizeModuleFederationOptions();
   const shouldPreloadShares = resolvedOptions.shareStrategy !== 'loaded-first';
   const cacheOwner = toSafeJsLiteral(resolvedOptions.name);
   const preferLocalVinextReact =
@@ -2895,10 +2882,10 @@ export function generateHostAutoInitCode(
       if (!hostInitPromise) {
         hostInitPromise = (async () => {
           ${sharedCacheHelperCode}
-          ${generateHostAutoInitSharedCacheSeedCode(_command, options)}
+          ${generateHostAutoInitSharedCacheSeedCode(_command, resolvedOptions)}
           const remoteEntry = await import(${remoteEntryImport});
           const runtime = await remoteEntry.init();
-          const {usedShared, shareBatches} = await import("${getLocalSharedImportMapPath(options)}");
+          const {usedShared, shareBatches} = await import("${getLocalSharedImportMapPath(resolvedOptions)}");
           ${normalizeRuntimeShareCode}
           ${
             shouldPreloadShares
@@ -3136,9 +3123,8 @@ function getPendingSharesState(options: NormalizedModuleFederationOptions) {
 
 export function generatePendingSharesCode(
   command: MfCommand = 'build',
-  options?: NormalizedModuleFederationOptions
+  resolvedOptions: NormalizedModuleFederationOptions
 ) {
-  const resolvedOptions = options ?? getNormalizeModuleFederationOptions();
   const pendingSharePkgs =
     command === 'build'
       ? getMaterializedShares(resolvedOptions).filter((pkg) => {
@@ -3170,7 +3156,7 @@ export function generatePendingSharesCode(
       if (__mfPendingShareImports.length === 0) return;
       const __mfRendererShare = ${toSafeJsLiteral(REACT_DOM_CLIENT_SHARE)};
       const __mfRendererParent = ${toSafeJsLiteral(getPackageName(REACT_DOM_CLIENT_SHARE))};
-      const {usedShared} = await import("${getLocalSharedImportMapPath(options)}");
+      const {usedShared} = await import("${getLocalSharedImportMapPath(resolvedOptions)}");
       await Promise.all(__mfPendingShareImports.map(async ([pkg, load]) => {
         const exactShare = usedShared[pkg];
         const share = exactShare ?? (pkg === __mfRendererShare ? usedShared[__mfRendererParent] : undefined);

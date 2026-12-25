@@ -1,7 +1,6 @@
 import { basename } from 'node:path';
 import { packageNameDecode, packageNameEncode } from '../utils/packageUtils';
 import { createModuleFederationError } from './logger';
-import { getNormalizeModuleFederationOptions } from './normalizeModuleFederationOptions';
 import { escapeRegExp } from './regexEscape';
 import { decodeViteId, VITE_ID_PREFIX, VITE_NULL_BYTE_PLACEHOLDER } from './buildPaths';
 
@@ -75,8 +74,7 @@ export default class VirtualModule {
   inited: boolean = false;
   code: string | undefined;
   private importId: string | undefined;
-  private importIdKey: string | undefined;
-  private scopeName: string | undefined;
+  private scopeName: string;
 
   static findName(tag: VirtualModuleTag, str: string = ''): string | undefined {
     if (!patternMap[tag])
@@ -95,7 +93,7 @@ export default class VirtualModule {
     return normalized.startsWith('virtual:mf:') ? idCacheMap[normalized] : undefined;
   }
 
-  constructor(name: string, tag: VirtualModuleTag = '__mf_v__', suffix = '', scopeName?: string) {
+  constructor(name: string, tag: VirtualModuleTag, suffix: string, scopeName: string) {
     this.name = name;
     this.tag = tag;
     this.suffix = suffix || getSuffix(name);
@@ -104,17 +102,14 @@ export default class VirtualModule {
   }
 
   /** The federation scope this module was created under, if it was scoped. */
-  getScopeName(): string | undefined {
+  getScopeName(): string {
     return this.scopeName;
   }
 
   getImportId() {
-    const mfName = this.scopeName ?? getNormalizeModuleFederationOptions().internalName;
-    const importIdKey = `${mfName}${this.tag}${this.name}${this.tag}`;
-    if (this.importId && this.importIdKey === importIdKey) return this.importId;
+    if (this.importId) return this.importId;
 
-    if (this.importId) delete idCacheMap[this.importId];
-    this.importIdKey = importIdKey;
+    const mfName = this.scopeName;
     // `this.name` (a shared-module specifier — an npm package name,
     // optionally with a deep import subpath, e.g.
     // "@scope/pkg/components/some/nested/export") is encoded on its own,

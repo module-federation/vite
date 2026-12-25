@@ -6,8 +6,8 @@ import { parseAst } from 'vite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { normalizePathForImport } from '../../utils/buildPaths';
 import {
-  getNormalizeModuleFederationOptions,
   normalizeModuleFederationOptions,
+  type NormalizedModuleFederationOptions,
   ShareItem,
 } from '../../utils/normalizeModuleFederationOptions';
 import { findPackageFrom, getInstalledPackageJson } from '../../utils/packageUtils';
@@ -33,6 +33,9 @@ import {
   writeLoadShareModule,
   writePreBuildLibPath,
 } from '../virtualShared_preBuild';
+
+let currentOptions: NormalizedModuleFederationOptions;
+const getNormalizeModuleFederationOptions = () => currentOptions;
 
 const { writeSyncSpy, mfWarnSpy } = vi.hoisted(() => ({
   writeSyncSpy: vi.fn(),
@@ -1519,7 +1522,7 @@ describe('writeLoadShareModule', () => {
     packageDetectionCwdMock.mockReset();
     packageDetectionCwdMock.mockReturnValue('/repo/apps/remote');
     createRequireSpy.mockClear();
-    normalizeModuleFederationOptions({ name: 'test' });
+    currentOptions = normalizeModuleFederationOptions({ name: 'test' });
     setTreeShakingBuildMode(false, getNormalizeModuleFederationOptions());
   });
 
@@ -1606,7 +1609,7 @@ describe('writeLoadShareModule', () => {
     expect(loadShareCode).toContain('mod["stable"]');
     expect(loadShareCode).toContain('mod["getCurrent"]');
 
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'remote',
       exposes: { './App': './src/App.ts' },
     });
@@ -2011,7 +2014,10 @@ describe('writeLoadShareModule', () => {
   ])(
     '%s a non-singleton proxy to later cache writes with %s (#1503)',
     (_, shareStrategy, rebinds) => {
-      normalizeModuleFederationOptions({ name: 'test', shareStrategy: shareStrategy as any });
+      currentOptions = normalizeModuleFederationOptions({
+        name: 'test',
+        shareStrategy: shareStrategy as any,
+      });
       const pkg = 'mock-package-star-entry';
       const mockShareItem: ShareItem = {
         name: pkg,
@@ -3003,7 +3009,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('keeps unknown configured exports local in remote-only serve mode', () => {
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'remote',
       exposes: { './App': './src/App.ts' },
     });
@@ -3035,7 +3041,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('statically imports unknown workspace exports in serve mode', () => {
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'remote',
       exposes: { './App': './src/App.ts' },
     });
@@ -3257,7 +3263,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('generates eager inherited subpath exports synchronously for remote builds', () => {
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'remote',
       exposes: { './App': './src/App.jsx' },
     });
@@ -4396,7 +4402,7 @@ describe('writeLoadShareModule', () => {
   it.each(['default', 'custom'] as const)(
     'defers non-singleton npm fallback in the %s scope',
     (scope) => {
-      normalizeModuleFederationOptions({
+      currentOptions = normalizeModuleFederationOptions({
         name: 'remote',
         exposes: { './App': './src/App.jsx' },
         shareScope: scope,
@@ -4426,7 +4432,7 @@ describe('writeLoadShareModule', () => {
   );
 
   it('defers default-scope singleton fallback in remote builds', () => {
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'remote',
       exposes: { './App': './src/App.jsx' },
       shared: { lit: { singleton: true } },
@@ -4454,7 +4460,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('defers singleton fallback in remote builds that also consume remotes', () => {
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'remote',
       exposes: { './App': './src/App.jsx' },
       remotes: { sub: { type: 'module', name: 'sub', entry: '/sub/remoteEntry.js' } },
@@ -4483,7 +4489,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('uses eager fallback for peer-consumed singletons in remote builds', () => {
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'remote',
       exposes: { './App': './src/App.jsx' },
       shared: {
@@ -4571,7 +4577,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('emits live local re-exports for cyclic workspace singletons in build mode', () => {
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'host',
       shared: {
         'workspace-cycle-a': { singleton: true },
@@ -4619,7 +4625,7 @@ describe('writeLoadShareModule', () => {
     // assign its exports synchronously. Before the fix only cyclic graphs triggered
     // the eager path, leaving this case lazy and crashing at startup with
     // "Cannot read properties of undefined".
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'host',
       shared: {
         'workspace-producer': { singleton: true },
@@ -4671,7 +4677,7 @@ describe('writeLoadShareModule', () => {
     // through an unshared workspace importer): `__mfLocalShare` is still undefined when the wrapper
     // evaluates. The wrapper must not throw there; the deferred cache write applies the exports once
     // the fallback has initialized, and a host-provided copy still replaces them through the cache.
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'host',
       shared: {
         'workspace-producer': { singleton: true },
@@ -4761,7 +4767,7 @@ describe('writeLoadShareModule', () => {
     // With top-level await in the merged chunk the deferred write can run before the fallback body has
     // evaluated: writing `undefined` would fan out to every subscriber. The write is skipped and the
     // seed step of `init()` (or a host copy) publishes the share later.
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'host',
       shared: {
         'workspace-producer': { singleton: true },
@@ -4830,7 +4836,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('emits eager local exports for an explicitly eager leaf workspace singleton', () => {
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'host',
       shared: {
         'workspace-producer': { singleton: true, eager: true },
@@ -4969,7 +4975,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('supports SSR and deferred client fallbacks for remote-only bare package singletons', () => {
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'remote',
       exposes: {
         './App': './src/App.jsx',
@@ -5008,7 +5014,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('supports SSR and deferred client fallbacks without subpath sharing', () => {
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'remote',
       exposes: {
         './App': './src/App.jsx',
@@ -5047,7 +5053,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('uses eager fallback for entry-injected remote singleton deps consumed by peer singletons', () => {
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'remote',
       hostInitInjectLocation: 'entry',
       exposes: {
@@ -5088,7 +5094,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('uses eager fallback for entry-injected remote singleton builds', () => {
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'remote',
       hostInitInjectLocation: 'entry',
       exposes: { './App': './src/App.jsx' },
@@ -5116,7 +5122,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('defers entry-injected react-dom/client fallbacks to avoid duplicate renderers', () => {
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'remote',
       hostInitInjectLocation: 'entry',
       exposes: { './App': './src/App.jsx' },
@@ -5158,12 +5164,12 @@ describe('writeLoadShareModule', () => {
       scope: 'default',
     };
     const hostOptions = (hostInitInjectLocation: 'entry' | 'html') =>
-      normalizeModuleFederationOptions({
+      (currentOptions = normalizeModuleFederationOptions({
         name: 'host',
         hostInitInjectLocation,
         remotes: { remote: 'remote@http://localhost:5001/remoteEntry.js' },
         shared: { 'react-dom/client': { singleton: true } },
-      });
+      }));
 
     // Another host on the page may seed a different React; evaluating this unused
     // renderer would then throw React's version check (#527).
@@ -5187,12 +5193,12 @@ describe('writeLoadShareModule', () => {
       scope: 'default',
     };
     const options = (exposes?: Record<string, string>) =>
-      normalizeModuleFederationOptions({
+      (currentOptions = normalizeModuleFederationOptions({
         name: 'app1',
         exposes,
         remotes: { remote: 'remote@http://localhost:5001/remoteEntry.js' },
         shared: { 'react-dom/client': { singleton: true } },
-      });
+      }));
 
     writeLoadShareModule('react-dom/client', shareItem, 'serve', options({ './A': './src/A' }));
     expect(writeSyncSpy.mock.calls.at(-1)?.[0]).not.toContain('import * as __mfLocalShare');
@@ -5216,12 +5222,12 @@ describe('writeLoadShareModule', () => {
         'react-dom/client',
         shareItem,
         'build',
-        normalizeModuleFederationOptions({
+        (currentOptions = normalizeModuleFederationOptions({
           name: 'host',
           hostInitInjectLocation: 'entry',
           remotes: { remote: 'remote@http://localhost:5001/remoteEntry.js' },
           shared: { 'react-dom/client': { singleton: true } },
-        })
+        }))
       );
       const code = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
       expect(code).toContain('import * as __mfLocalShare');
@@ -5237,7 +5243,7 @@ describe('writeLoadShareModule', () => {
       [pkg]: { singleton: true },
     }
   ) {
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'remote',
       hostInitInjectLocation: 'entry',
       exposes: { './App': './src/App.jsx' },
@@ -5430,7 +5436,7 @@ describe('writeLoadShareModule', () => {
     pkg: string,
     shared: Record<string, { singleton: boolean }> = { [pkg]: { singleton: true } }
   ) {
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'host',
       remotes: { remote: 'remote@http://localhost:4174/remoteEntry.js' },
       shareStrategy: 'version-first',
@@ -5480,7 +5486,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('defers a non-React CJS shim while keeping its React core dependency synchronous', () => {
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'calendar',
       hostInitInjectLocation: 'entry',
       exposes: { './Calendar': './src/Calendar.jsx' },
@@ -5518,7 +5524,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('keeps peer-consumed remote singleton fallbacks lazy without entry injection', () => {
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'remote',
       exposes: {
         './App': './src/App.jsx',
@@ -5556,7 +5562,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('supports SSR and deferred client fallbacks for remote-only package subpath singletons', () => {
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'remote',
       exposes: {
         './App': './src/App.jsx',
@@ -5657,7 +5663,7 @@ describe('writeLoadShareModule', () => {
 
 describe('writePreBuildLibPath', () => {
   beforeEach(() => {
-    normalizeModuleFederationOptions({ name: 'test' });
+    currentOptions = normalizeModuleFederationOptions({ name: 'test' });
     setTreeShakingBuildMode(false, getNormalizeModuleFederationOptions());
     writeSyncSpy.mockClear();
   });

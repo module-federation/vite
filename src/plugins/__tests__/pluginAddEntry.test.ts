@@ -36,26 +36,14 @@ const mockMfOptions = vi.hoisted(() => ({
   shareStrategy: 'version-first' as 'version-first' | 'loaded-first',
 }));
 // One object for the whole file: used-remote state is keyed by the options object.
-const mockNormalizedOptions = vi.hoisted(() => ({
+const mockNormalizedOptions: NormalizedModuleFederationOptions = {
+  ...getDefaultMockOptions({ internalName: 'host', name: 'host' }),
   get shareStrategy() {
     return mockMfOptions.shareStrategy;
   },
-  shared: {},
-  remotes: {},
-  internalName: 'host',
-  name: 'host',
-}));
+};
 
-vi.mock('../../utils/normalizeModuleFederationOptions', async () => {
-  const actual = await vi.importActual<
-    typeof import('../../utils/normalizeModuleFederationOptions')
-  >('../../utils/normalizeModuleFederationOptions');
-  return {
-    ...actual,
-    getNormalizeModuleFederationOptions: () => mockNormalizedOptions,
-  };
-});
-
+import { getDefaultMockOptions } from '../../utils/__tests__/helpers';
 import { callHook } from '../../utils/__tests__/viteHookHelpers';
 import {
   addUsedRemote,
@@ -189,6 +177,7 @@ describe('pluginAddEntry', () => {
         entryName: 'hostInit',
         entryPath: '/virtual/hostInit.js',
         inject: 'html',
+        federationOptions: mockNormalizedOptions,
       });
 
       const buildPlugin = plugins[1];
@@ -213,6 +202,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
     const originalCode = 'import "/virtual/hostInit.js";\nexport const browserEntry = true;';
@@ -232,6 +222,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'entry',
+      federationOptions: mockNormalizedOptions,
     })[1];
     const environment = {
       environment: { name: 'federation', config: { consumer: 'client' } },
@@ -266,6 +257,7 @@ describe('pluginAddEntry', () => {
       entryName: 'remoteEntry',
       entryPath: 'virtual:mf-remote-entry',
       fileName: 'remoteEntry-[hash]',
+      federationOptions: mockNormalizedOptions,
     });
     const servePlugin = plugins[0];
     const handlers: Function[] = [];
@@ -298,6 +290,7 @@ describe('pluginAddEntry', () => {
       entryName: 'remoteEntry',
       entryPath: 'virtual:mf-remote-entry',
       fileName: 'remoteEntry.js',
+      federationOptions: mockNormalizedOptions,
     })[0];
     const handlers: Function[] = [];
     runConfig(
@@ -327,6 +320,7 @@ describe('pluginAddEntry', () => {
         entryName: 'hostInit',
         entryPath: '/virtual/hostInit.js',
         inject: 'entry',
+        federationOptions: mockNormalizedOptions,
       })[1];
       const config = { root, base: '/', build: { rollupOptions: { input: [main, theme] } } };
       runConfig(plugin, {} as ConfigPluginContext, config, { command, mode: 'development' });
@@ -345,6 +339,7 @@ describe('pluginAddEntry', () => {
       entryName: 'remoteEntry',
       entryPath: 'virtual:mf-remote-entry',
       fileName: 'remote-entry-[hash].js',
+      federationOptions: mockNormalizedOptions,
     });
     const config = {
       environments: {
@@ -374,6 +369,7 @@ describe('pluginAddEntry', () => {
       entryName: 'remoteEntry',
       entryPath: 'virtual:mf-remote-entry',
       fileName: 'remoteEntry-[hash]',
+      federationOptions: mockNormalizedOptions,
     });
     const config = {} as UserConfig;
 
@@ -392,6 +388,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: 'virtual:mf-host-init',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
     const handlers: Function[] = [];
 
@@ -564,6 +561,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'entry',
+      federationOptions: mockNormalizedOptions,
     });
 
     const servePlugin = plugins[0];
@@ -615,6 +613,7 @@ describe('pluginAddEntry', () => {
         entryName: 'hostInit',
         entryPath: '/virtual/hostInit.js',
         inject: 'entry',
+        federationOptions: mockNormalizedOptions,
       });
       const buildPlugin = plugins[1];
       const config = {
@@ -660,6 +659,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'entry',
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
     runConfigResolved(buildPlugin, {
@@ -695,6 +695,7 @@ describe('pluginAddEntry', () => {
         entryName: 'remoteEntry',
         entryPath: 'virtual:mf-remoteEntry',
         fileName: 'remoteEntry.js',
+        federationOptions: mockNormalizedOptions,
       })[1];
       runConfig(
         plugin,
@@ -734,6 +735,7 @@ describe('pluginAddEntry', () => {
       entryName: 'remoteEntry',
       entryPath: 'virtual:mf-remoteEntry',
       fileName: 'remoteEntry.js',
+      federationOptions: mockNormalizedOptions,
     })[1];
     runConfig(
       plugin,
@@ -779,6 +781,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'entry',
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
 
@@ -851,6 +854,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'entry',
+      federationOptions: mockNormalizedOptions,
     });
     const servePlugin = plugins[0];
     const buildPlugin = plugins[1];
@@ -973,6 +977,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'entry',
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
 
@@ -1019,6 +1024,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'entry',
+      federationOptions: mockNormalizedOptions,
     });
     const servePlugin = plugins[0];
     const buildPlugin = plugins[1];
@@ -1064,6 +1070,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'entry',
+      federationOptions: mockNormalizedOptions,
     });
     const servePlugin = plugins[0];
     const buildPlugin = plugins[1];
@@ -1112,6 +1119,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'entry',
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
 
@@ -1148,6 +1156,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'entry',
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
 
@@ -1184,6 +1193,7 @@ describe('pluginAddEntry', () => {
         entryName: 'hostInit',
         entryPath: '/virtual/hostInit.js',
         inject: 'entry',
+        federationOptions: mockNormalizedOptions,
       });
       const buildPlugin = plugins[1];
       runConfig(
@@ -1225,6 +1235,7 @@ describe('pluginAddEntry', () => {
         entryName: 'hostInit',
         entryPath: '/virtual/hostInit.js',
         inject: 'entry',
+        federationOptions: mockNormalizedOptions,
       });
       const buildPlugin = plugins[1];
 
@@ -1266,6 +1277,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'entry',
+      federationOptions: mockNormalizedOptions,
     });
     const servePlugin = plugins[0];
     const buildPlugin = plugins[1];
@@ -1329,6 +1341,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'entry',
+      federationOptions: mockNormalizedOptions,
     });
     const servePlugin = plugins[0];
     const buildPlugin = plugins[1];
@@ -1374,6 +1387,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'entry',
+      federationOptions: mockNormalizedOptions,
     });
     const servePlugin = plugins[0];
     const buildPlugin = plugins[1];
@@ -1415,6 +1429,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'entry',
+      federationOptions: mockNormalizedOptions,
     });
     const servePlugin = plugins[0];
     const buildPlugin = plugins[1];
@@ -1453,6 +1468,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'entry',
+      federationOptions: mockNormalizedOptions,
     });
     const servePlugin = plugins[0];
     const buildPlugin = plugins[1];
@@ -1493,6 +1509,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'entry',
+      federationOptions: mockNormalizedOptions,
     });
     const servePlugin = plugins[0];
     const buildPlugin = plugins[1];
@@ -1533,6 +1550,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: 'virtual:mf-host-init',
       inject: 'entry',
+      federationOptions: mockNormalizedOptions,
     });
     const servePlugin = plugins[0];
 
@@ -1582,6 +1600,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'entry',
+      federationOptions: mockNormalizedOptions,
     });
     const servePlugin = plugins[0];
     const buildPlugin = plugins[1];
@@ -1637,6 +1656,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'entry',
+      federationOptions: mockNormalizedOptions,
     });
     const servePlugin = plugins[0];
     const buildPlugin = plugins[1];
@@ -1805,6 +1825,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'entry',
+      federationOptions: mockNormalizedOptions,
     });
     const servePlugin = plugins[0];
     const buildPlugin = plugins[1];
@@ -1962,6 +1983,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: 'virtual:mf-host-init',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
 
     const servePlugin = plugins[0];
@@ -2020,6 +2042,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: 'virtual:mf-host-init',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
     const servePlugin = plugins[0];
 
@@ -2071,6 +2094,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: 'virtual:mf-host-init',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
 
     const servePlugin = plugins[0];
@@ -2144,6 +2168,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
     const emitted: unknown[] = [];
@@ -2185,6 +2210,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
     const servePlugin = plugins[0];
     const buildPlugin = plugins[1];
@@ -2221,6 +2247,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
     const servePlugin = plugins[0];
     const buildPlugin = plugins[1];
@@ -2264,6 +2291,7 @@ describe('pluginAddEntry', () => {
       entryPath: '/virtual/hostInit.js',
       inject: 'html',
       forceClientInjected: true,
+      federationOptions: mockNormalizedOptions,
     });
     const servePlugin = plugins[0];
     const buildPlugin = plugins[1];
@@ -2310,6 +2338,7 @@ describe('pluginAddEntry', () => {
       entryPath: '/virtual/hostInit.js',
       inject: 'entry',
       forceClientInjected: true,
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
 
@@ -2342,6 +2371,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       skipTransformFor: ['./src/expose.ts'],
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
 
@@ -2369,6 +2399,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
     const emitted: Rollup.EmittedFile[] = [];
@@ -2437,6 +2468,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
     const emitted: Rollup.EmittedFile[] = [];
@@ -2499,6 +2531,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
     const emitted: Rollup.EmittedFile[] = [];
@@ -2552,6 +2585,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
     const emitted: Rollup.EmittedFile[] = [];
@@ -2607,6 +2641,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
     const emitted: Rollup.EmittedFile[] = [];
@@ -2898,6 +2933,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
     const emitted: Rollup.EmittedFile[] = [];
@@ -3020,6 +3056,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
     const emitted: Rollup.EmittedFile[] = [];
@@ -3287,6 +3324,7 @@ describe('pluginAddEntry', () => {
       entryName: 'remoteEntry',
       entryPath: '/virtual/remoteEntry.js',
       fileName: 'remoteEntry.js',
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
     const bundle: any = {
@@ -3400,6 +3438,7 @@ describe('pluginAddEntry', () => {
         entryName: 'remoteEntry',
         entryPath: '/virtual/remoteEntry.js',
         fileName,
+        federationOptions: mockNormalizedOptions,
       })[1];
       const chunk = (fileName: string, imports: string[] = []) => ({
         type: 'chunk',
@@ -3458,6 +3497,7 @@ describe('pluginAddEntry', () => {
       entryName: 'remoteEntry',
       entryPath: '/virtual/remoteEntry.js',
       fileName: 'remoteEntry.js',
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
     const bundle: any = {
@@ -3629,6 +3669,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
     const emitted: Rollup.EmittedFile[] = [];
@@ -3710,6 +3751,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
     const emitted: unknown[] = [];
@@ -3776,6 +3818,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
 
     runCloseBundle(buildPlugin);
@@ -3798,6 +3841,7 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
 
     runConfigResolved(buildPlugin, {
@@ -3822,6 +3866,7 @@ describe('pluginAddEntry HTML rewriting', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
     const emitted: Rollup.EmittedFile[] = [];
@@ -3878,6 +3923,7 @@ describe('pluginAddEntry HTML rewriting', () => {
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
       inject: 'html',
+      federationOptions: mockNormalizedOptions,
     });
     const buildPlugin = plugins[1];
     const html =

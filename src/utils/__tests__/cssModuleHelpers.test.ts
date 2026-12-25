@@ -401,14 +401,8 @@ describe('cssModuleHelpers', () => {
       const shareKeys = new Set(['react']);
       const resolveFn = vi.fn().mockResolvedValue({ id: 'path/to/react.js' });
 
-      // Mock getNormalizeModuleFederationOptions
+      // Mock normalizeModuleFederationOptions
       vi.mock('../normalizeModuleFederationOptions', () => ({
-        getNormalizeModuleFederationOptions: vi.fn(() => ({
-          name: 'test-app',
-          virtualModuleDir: '__mf_virtual_test',
-          bundleAllCSS: false,
-          internalName: 'host',
-        })),
         normalizeModuleFederationOptions: vi.fn((options) => ({
           name: 'test-app',
           virtualModuleDir: '__mf_virtual_test',

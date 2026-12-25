@@ -2,7 +2,6 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import packageJson from '../../package.json' with { type: 'json' };
 import {
-  getNormalizeModuleFederationOptions,
   getNormalizeShareItem,
   isRemoteContainer,
   resolveDisableAssetsAnalyze,
@@ -86,9 +85,7 @@ export function getBuildVersion(root: string): string {
  * Advertising the relative paths here (resolved against `publicPath` by the
  * consumer) mirrors the webpack/rspack (`@module-federation/enhanced`) plugins.
  */
-export function resolveTypesMeta(
-  dts: ReturnType<typeof getNormalizeModuleFederationOptions>['dts']
-): {
+export function resolveTypesMeta(dts: NormalizedModuleFederationOptions['dts']): {
   path: string;
   name: string;
   zip?: string;
@@ -218,7 +215,7 @@ function expandExposeAssets(
   }
 }
 
-function getTreeShakingBuildInfo(options: ReturnType<typeof getNormalizeModuleFederationOptions>) {
+function getTreeShakingBuildInfo(options: NormalizedModuleFederationOptions) {
   const enabled =
     Object.values(options.shared || {}).some((share) => !!share.shareConfig.treeShaking) ||
     !!options.treeShakingSharedPlugins?.length ||
@@ -245,8 +242,7 @@ function getRemoteContainerName(remoteKey: string, remote: NormalizedRemote) {
   return remote.name;
 }
 
-const Manifest = (providedOptions?: NormalizedModuleFederationOptions): VitePlugin[] => {
-  const mfOptions = providedOptions ?? getNormalizeModuleFederationOptions();
+const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] => {
   const { filename, getPublicPath, manifest: manifestOptions } = mfOptions;
 
   let mfManifestName =

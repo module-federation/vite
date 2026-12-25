@@ -165,7 +165,6 @@ vi.mock('../../utils/VirtualModule', () => ({
 }));
 
 import {
-  getNormalizeModuleFederationOptions,
   NormalizedModuleFederationOptions,
   NormalizedShared,
   normalizeModuleFederationOptions,
@@ -184,6 +183,9 @@ import {
   proxySharedModule,
 } from '../pluginProxySharedModule_preBuild';
 import { getInstalledPackageJson } from '../../utils/packageUtils';
+
+let currentOptions: NormalizedModuleFederationOptions;
+const getNormalizeModuleFederationOptions = () => currentOptions;
 
 const sourceFile = (name: string) => ({ name, isDirectory: () => false, isFile: () => true });
 
@@ -695,8 +697,8 @@ describe('pluginProxySharedModule_preBuild', () => {
     hasTreeShakingSharedProviderMock.mockReturnValue(false);
     getTreeShakingSharedProviderImportIdMock.mockClear();
     getTreeShakingSharedProviderNameMock.mockClear();
-    const currentOptions = getNormalizeModuleFederationOptions();
-    if (currentOptions) getUsedShares(currentOptions).clear();
+    if (getNormalizeModuleFederationOptions())
+      getUsedShares(getNormalizeModuleFederationOptions()).clear();
     preBuildShareItemMap.clear();
     consoleWarnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
@@ -767,7 +769,7 @@ describe('pluginProxySharedModule_preBuild', () => {
         react: { treeShaking: { mode: 'runtime-infer', usedExports: ['createElement'] } },
       },
     });
-    normalizeModuleFederationOptions({
+    currentOptions = normalizeModuleFederationOptions({
       name: 'same-host',
       treeShakingDir: 'tenant-b',
       shared: {
@@ -1800,7 +1802,7 @@ describe('pluginProxySharedModule_preBuild', () => {
   });
 
   it('uses SSR export conditions when scanning shared runtime dependencies', async () => {
-    normalizeModuleFederationOptions({ name: 'remote', shared: {} });
+    currentOptions = normalizeModuleFederationOptions({ name: 'remote', shared: {} });
     hasPackageDependencyMock.mockReturnValue(false);
     getInstalledPackageEntryMock.mockImplementation((pkg, opts) => {
       if (pkg !== 'react') return undefined;
@@ -1870,7 +1872,7 @@ describe('pluginProxySharedModule_preBuild', () => {
   });
 
   it('uses the importing subpath when scanning wildcard shared runtime dependencies', async () => {
-    normalizeModuleFederationOptions({ name: 'remote', shared: {} });
+    currentOptions = normalizeModuleFederationOptions({ name: 'remote', shared: {} });
     hasPackageDependencyMock.mockReturnValue(false);
     getInstalledPackageEntryMock.mockImplementation((pkg, opts) => {
       if (pkg !== 'react/jsx-runtime') return undefined;
@@ -1937,7 +1939,7 @@ describe('pluginProxySharedModule_preBuild', () => {
   });
 
   it('follows a directory import to its index file when walking the shared package runtime imports', async () => {
-    normalizeModuleFederationOptions({ name: 'remote', shared: {} });
+    currentOptions = normalizeModuleFederationOptions({ name: 'remote', shared: {} });
     hasPackageDependencyMock.mockReturnValue(false);
     getInstalledPackageEntryMock.mockImplementation((pkg) => {
       if (pkg === 'react') return '/repo/packages/react/index.js';
@@ -1999,7 +2001,7 @@ describe('pluginProxySharedModule_preBuild', () => {
   });
 
   it('always proxies a consume-only share, even from a dependency that would keep an ordinary edge', async () => {
-    normalizeModuleFederationOptions({ name: 'host', shared: {} });
+    currentOptions = normalizeModuleFederationOptions({ name: 'host', shared: {} });
     hasPackageDependencyMock.mockReturnValue(false);
     getInstalledPackageEntryMock.mockImplementation((pkg) =>
       pkg === 'react' ? '/repo/packages/react/index.js' : undefined
@@ -2057,7 +2059,7 @@ describe('pluginProxySharedModule_preBuild', () => {
   });
 
   it('walks past a nameless package.json when identifying an unshared workspace package', async () => {
-    normalizeModuleFederationOptions({ name: 'host', shared: {} });
+    currentOptions = normalizeModuleFederationOptions({ name: 'host', shared: {} });
     hasPackageDependencyMock.mockReturnValue(false);
     const manifests: Record<string, string> = {
       '/repo/apps/remote/node_modules/vue/package.json':
@@ -2101,7 +2103,7 @@ describe('pluginProxySharedModule_preBuild', () => {
   });
 
   it('still proxies imports from unshared workspace packages outside the shared package cycle', async () => {
-    normalizeModuleFederationOptions({ name: 'host', shared: {} });
+    currentOptions = normalizeModuleFederationOptions({ name: 'host', shared: {} });
     hasPackageDependencyMock.mockReturnValue(false);
     getInstalledPackageEntryMock.mockImplementation((pkg) =>
       pkg === 'react' ? '/repo/packages/react/index.js' : undefined
@@ -2151,7 +2153,7 @@ describe('pluginProxySharedModule_preBuild', () => {
   });
 
   it('keeps ordinary edges when a shared entry exceeds the runtime scan limit', async () => {
-    normalizeModuleFederationOptions({ name: 'host', shared: {} });
+    currentOptions = normalizeModuleFederationOptions({ name: 'host', shared: {} });
     hasPackageDependencyMock.mockReturnValue(false);
     getInstalledPackageEntryMock.mockImplementation((pkg) =>
       pkg === 'vue' ? '/repo/apps/remote/node_modules/vue/index.js' : undefined
@@ -2207,7 +2209,7 @@ describe('pluginProxySharedModule_preBuild', () => {
   });
 
   it('proxies unrelated workspace imports when a reachable module exceeds the runtime scan limit', async () => {
-    normalizeModuleFederationOptions({ name: 'host', shared: {} });
+    currentOptions = normalizeModuleFederationOptions({ name: 'host', shared: {} });
     hasPackageDependencyMock.mockReturnValue(false);
     getInstalledPackageEntryMock.mockImplementation((pkg) =>
       pkg === 'vue' ? '/repo/apps/remote/node_modules/vue/index.js' : undefined
@@ -2258,7 +2260,7 @@ describe('pluginProxySharedModule_preBuild', () => {
   });
 
   it('keeps manifest-backed cycle edges when a reachable module exceeds the scan limit', async () => {
-    normalizeModuleFederationOptions({ name: 'host', shared: {} });
+    currentOptions = normalizeModuleFederationOptions({ name: 'host', shared: {} });
     hasPackageDependencyMock.mockReturnValue(false);
     getInstalledPackageEntryMock.mockImplementation((pkg) =>
       pkg === 'vue' ? '/repo/apps/remote/node_modules/vue/index.js' : undefined
@@ -2311,7 +2313,7 @@ describe('pluginProxySharedModule_preBuild', () => {
   });
 
   it('proxies imports from unshared workspace packages the shared package reaches only through its manifest', async () => {
-    normalizeModuleFederationOptions({ name: 'remote', shared: {} });
+    currentOptions = normalizeModuleFederationOptions({ name: 'remote', shared: {} });
     hasPackageDependencyMock.mockReturnValue(false);
     getInstalledPackageEntryMock.mockImplementation((pkg) => {
       if (pkg === 'react') return '/repo/packages/react/index.js';
@@ -2868,7 +2870,7 @@ describe('pluginProxySharedModule_preBuild', () => {
   ])(
     'keeps common shared subpaths when resolving Vite file URL $source',
     async ({ source, entry }) => {
-      normalizeModuleFederationOptions({ name: 'remote', shared: {} });
+      currentOptions = normalizeModuleFederationOptions({ name: 'remote', shared: {} });
       hasPackageDependencyMock.mockReturnValue(false);
 
       const plugins = proxySharedModule({
@@ -2970,7 +2972,7 @@ describe('pluginProxySharedModule_preBuild', () => {
   );
 
   it('allows re-entry and isolates cached misses across environments and rebuilds', async () => {
-    normalizeModuleFederationOptions({ name: 'cache-test', shared: {} });
+    currentOptions = normalizeModuleFederationOptions({ name: 'cache-test', shared: {} });
     const shared: NormalizedShared = {
       'audit-lib': {
         ...makeShared().react,

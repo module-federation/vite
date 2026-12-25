@@ -30,7 +30,6 @@ import {
 import { mfWarn } from '../utils/logger';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import {
-  getNormalizeModuleFederationOptions,
   getNormalizeShareItem,
   hasRemotes,
   hasShared,
@@ -93,7 +92,7 @@ type RemoteEntryOptions = {
 };
 type AddEntryOptions = (HostInitEntryOptions | RemoteEntryOptions) & {
   entryPath: string | (() => string);
-  federationOptions?: NormalizedModuleFederationOptions;
+  federationOptions: NormalizedModuleFederationOptions;
 };
 
 // Tree-shaken shares deliberately keep their complete provider as a lazy
@@ -426,7 +425,6 @@ const addEntry = ({
   const ENTRY_BOOTSTRAP_QUERY = `?${ENTRY_BOOTSTRAP_PARAM}`;
   const waitsForInit = entryName === 'hostInit';
   const getEntryPath = () => (typeof entryPath === 'function' ? entryPath() : entryPath);
-  const getFederationOptions = () => federationOptions ?? getNormalizeModuleFederationOptions();
   let devEntryPath = '';
   let entryFiles: string[] = [];
   let htmlFilePath: string | undefined;
@@ -554,7 +552,7 @@ const __mfCurrentScript = document.currentScript;
   // modulepreload hints, so the fetch starts at HTML parse time instead of
   // after the bootstrap script downloads and evaluates.
   function getRemoteEntryPreloadUrls(isSsr = false, manifests = false): string[] {
-    const normalizedOptions = getFederationOptions();
+    const normalizedOptions = federationOptions;
     const isLoadedFirstClientBuild = isLoadedFirstClientBuildFor(
       normalizedOptions.shareStrategy,
       isSsr
@@ -592,7 +590,7 @@ const __mfCurrentScript = document.currentScript;
   // transformed (#1317). Walk the entry graph and await each source transform.
   async function warmupDevEntryGraph(entryUrl: string) {
     const server = devServer;
-    if (!server || !hasShared(getFederationOptions())) return;
+    if (!server || !hasShared(federationOptions)) return;
 
     const seen = new Set<string>();
     // Optimized deps must not be transformed here: on Vite 5 their load waits
@@ -656,7 +654,7 @@ const __mfCurrentScript = document.currentScript;
       ? 'import(/* @vite-ignore */ __mfEntryUrl)'
       : importExpression(entrySrc);
 
-    const normalizedOptions = getFederationOptions();
+    const normalizedOptions = federationOptions;
     const isLoadedFirstClientBuild = isLoadedFirstClientBuildFor(
       normalizedOptions.shareStrategy,
       isSsr
@@ -675,9 +673,7 @@ const __mfCurrentScript = document.currentScript;
       ? Array.from(getPreloadRemotes(normalizedOptions))
       : Object.entries(getUsedRemotesMap(normalizedOptions))
           .flatMap(([, remotes]) => Array.from(remotes))
-          .filter(
-            (remote) => !federationOptions || !isDynamicOnlyRemote(remote, federationOptions)
-          );
+          .filter((remote) => !isDynamicOnlyRemote(remote, federationOptions));
 
     // Preload actually imported modules only. A configured remote alias is
     // registered for initializeSharing, but does not imply a root (`.`) expose.
@@ -721,10 +717,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
       : '';
 
     const sharedPreloadSources =
-      _command === 'serve' &&
-      waitsForInit &&
-      isRemoteOnlyContainer(normalizedOptions) &&
-      federationOptions
+      _command === 'serve' && waitsForInit && isRemoteOnlyContainer(normalizedOptions)
         ? Array.from(getUsedShares(federationOptions))
             .filter((pkg) => !pkg.endsWith('/'))
             .filter((pkg) => {
@@ -819,7 +812,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
     const pendingSharesBlock =
       waitsForInit && isBuildCommand()
         ? `
-  const __mfPendingShares = await ${importExpression(options?.pendingSharesSrc ?? getPendingSharesPath(getFederationOptions()))}.catch(() => undefined);
+  const __mfPendingShares = await ${importExpression(options?.pendingSharesSrc ?? getPendingSharesPath(federationOptions))}.catch(() => undefined);
   if (__mfPendingShares && typeof __mfPendingShares.preloadPendingShares === "function") await __mfPendingShares.preloadPendingShares();`
         : '';
 
@@ -938,7 +931,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
   }
 
   function addEntryRemoteImports(entrySrc: string) {
-    if (!federationOptions || /^(?:[a-z]+:)?\/\//i.test(entrySrc)) return;
+    if (/^(?:[a-z]+:)?\/\//i.test(entrySrc)) return;
     const file = path.resolve(viteConfig.root, stripQueryAndHash(entrySrc).replace(/^\//, ''));
     if (!fs.existsSync(file)) return;
     const code = fs.readFileSync(file, 'utf-8');
@@ -980,7 +973,6 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         isBundledDevRemote =
           config.command === 'serve' &&
           entryName === 'remoteEntry' &&
-          federationOptions !== undefined &&
           isRemoteContainer(federationOptions) &&
           config.environments?.client?.isBundled === true;
         if (isBundledDevRemote) {
@@ -1022,7 +1014,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
             req.url = req.url.replace(devFileName, fileName);
           }
           if (isBundledDevRemote) {
-            renameBundledDevRuntime(req, res, federationOptions!.name);
+            renameBundledDevRuntime(req, res, federationOptions.name);
           }
           if (req.url && req.url.startsWith((viteConfig.base + fileName).replace(/^\/?/, '/'))) {
             if (isBundledDevRemote) {
@@ -1238,7 +1230,6 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         if (_command === 'serve') return;
         if (
           entryName === 'hostInit' &&
-          federationOptions &&
           !hasRemotes(federationOptions) &&
           isServerBuildContext(this, viteConfig)
         )
@@ -1252,7 +1243,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         const environmentName = getPluginEnvironmentName(this);
         if (environmentName === 'ssr') return;
         // The dedicated SSR remote entry build holds only the published SSR graph.
-        if (isDedicatedSsrEnvironment(this, getFederationOptions())) return;
+        if (isDedicatedSsrEnvironment(this, federationOptions)) return;
         const hasHash = fileName?.includes?.('[hash');
         const emitFileOptions: Rollup.EmittedChunk = {
           name: entryName,
@@ -1269,7 +1260,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           pendingSharesEmitId = this.emitFile({
             name: 'pendingShares',
             type: 'chunk',
-            id: getPendingSharesPath(getFederationOptions()),
+            id: getPendingSharesPath(federationOptions),
             preserveSignature: 'strict',
           });
         }

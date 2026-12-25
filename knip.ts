@@ -28,6 +28,8 @@ const config: KnipConfig = ({ production }) => ({
     'e2e/vite-vite/tests/external-runtime.spec.ts': ['unresolved'],
     // Resolved from an example's node_modules.
     'integration/ssr-vm-reentrant-linking.test.ts': ['unlisted'],
+    // Knip reads the example import in a JSDoc comment as a real one.
+    'src/utils/ssrEntryLoader.ts': ['unresolved'],
   },
 });
 

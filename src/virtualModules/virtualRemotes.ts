@@ -1,5 +1,4 @@
 import {
-  getNormalizeModuleFederationOptions,
   type NormalizedModuleFederationOptions,
   type NormalizedRemote,
 } from '../utils/normalizeModuleFederationOptions';
@@ -48,7 +47,7 @@ export function getRemoteVirtualModule(
   command: MfCommand,
   enableSsrInit = false,
   consumer: RemoteConsumer = 'unified',
-  options: NormalizedModuleFederationOptions = getNormalizeModuleFederationOptions()
+  options: NormalizedModuleFederationOptions
 ) {
   let instanceCache = cacheRemoteMap.get(options);
   if (!instanceCache) {
@@ -188,14 +187,14 @@ function getRemoteAliasFromId(id: string, remotes: Record<string, NormalizedRemo
 export function getRemoteRegistration(
   id: string,
   remotes: Record<string, NormalizedRemote>,
-  options?: NormalizedModuleFederationOptions
+  options: NormalizedModuleFederationOptions
 ) {
   const alias = getRemoteAliasFromId(id, remotes);
   if (!alias) return undefined;
   const remote = remotes[alias];
   return {
     entryGlobalName: remote.entryGlobalName,
-    name: options ? getRuntimeRemoteAlias(alias, options) : remote.name,
+    name: getRuntimeRemoteAlias(alias, options),
     alias,
     type: remote.type,
     entry: remote.entry,
@@ -206,7 +205,7 @@ export function getRemoteRegistration(
 export function getRuntimeRemoteId(
   id: string,
   remotes: Record<string, NormalizedRemote>,
-  options?: NormalizedModuleFederationOptions
+  options: NormalizedModuleFederationOptions
 ) {
   const alias = getRemoteAliasFromId(id, remotes);
   if (!alias) return id;
@@ -466,21 +465,20 @@ export function generateRemotes(
   command: MfCommand,
   enableSsrInit = false,
   consumer: RemoteConsumer = 'unified',
-  options?: NormalizedModuleFederationOptions,
+  options: NormalizedModuleFederationOptions,
   exportConditions?: readonly string[]
 ) {
-  const resolvedOptions = options ?? getNormalizeModuleFederationOptions();
-  const isLoadedFirst = resolvedOptions.shareStrategy === 'loaded-first';
-  const initMode = resolveRemoteInitMode(resolvedOptions.shareStrategy, consumer);
+  const isLoadedFirst = options.shareStrategy === 'loaded-first';
+  const initMode = resolveRemoteInitMode(options.shareStrategy, consumer);
   const deferRemoteLoad = shouldDeferRemoteLoad(initMode);
-  const runtimeRemoteId = getRuntimeRemoteId(id, resolvedOptions.remotes, options);
-  const remoteRegistration = getRemoteRegistration(id, resolvedOptions.remotes, options);
+  const runtimeRemoteId = getRuntimeRemoteId(id, options.remotes, options);
+  const remoteRegistration = getRemoteRegistration(id, options.remotes, options);
   const registerRemoteCode =
     isLoadedFirst && remoteRegistration
       ? `runtime.registerRemotes([${JSON.stringify(remoteRegistration)}]);`
       : '';
-  const hostAutoInitPath = getHostAutoInitPath(resolvedOptions);
-  const ssrRemotes = getSsrRuntimeRemotes(resolvedOptions.remotes, options);
+  const hostAutoInitPath = getHostAutoInitPath(options);
+  const ssrRemotes = getSsrRuntimeRemotes(options.remotes, options);
   const browserHostInitCode = `import(${JSON.stringify(hostAutoInitPath)})
         .then((mod) => mod.hostInitPromise)
         .then(initResolve, initReject);`;

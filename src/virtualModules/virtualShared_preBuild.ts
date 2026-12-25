@@ -21,7 +21,6 @@ import {
 } from '../utils/serializeRuntimeOptions';
 import { mfWarn } from '../utils/logger';
 import {
-  getNormalizeModuleFederationOptions,
   hasRemotes,
   isLocalOnlyContainer,
   isRemoteContainer,
@@ -1233,12 +1232,9 @@ const sharedSingletonGraphCache = new WeakMap<
 
 function isSharedSingletonConsumedByPeer(
   pkg: string,
-  options: NormalizedModuleFederationOptions = getNormalizeModuleFederationOptions(),
+  options: NormalizedModuleFederationOptions,
   requireFederationRuntimeDependency = false
 ) {
-  if (!options) {
-    return computeSharedSingletonConsumedByPeer(pkg, options, requireFederationRuntimeDependency);
-  }
   let cache = sharedSingletonConsumedByPeerCache.get(options);
   if (!cache) sharedSingletonConsumedByPeerCache.set(options, (cache = new Map()));
   const cacheKey = `${getPackageDetectionCwd()}\0${pkg}\0${requireFederationRuntimeDependency}`;
@@ -1256,7 +1252,7 @@ function computeSharedSingletonConsumedByPeer(
   options: NormalizedModuleFederationOptions,
   requireFederationRuntimeDependency: boolean
 ) {
-  const shared = options?.shared || {};
+  const shared = options.shared || {};
   // Subpath shares (for example `preact/hooks`) execute against their package
   // root during module evaluation. Keep the root singleton eager so that the
   // subpath cannot observe an as-yet-uninitialised lazy namespace.
@@ -1455,7 +1451,7 @@ interface SharedVirtualModuleState {
   warnedMissingImportFalse: Set<string>;
   /** Shares whose wrapper carries no static import of a local share payload. */
   coalescableLoadShares: Set<string>;
-  ownerKey?: string;
+  ownerKey: string;
 }
 
 const sharedVirtualModuleStates = new WeakMap<
@@ -1479,7 +1475,7 @@ function getSharedVirtualModuleState(options: NormalizedModuleFederationOptions)
       ownerKey: getFederationScopeKey(options),
     };
     sharedVirtualModuleStates.set(options, state);
-    if (state.ownerKey !== undefined) sharedVirtualModuleStatesByOwner.set(state.ownerKey, state);
+    sharedVirtualModuleStatesByOwner.set(state.ownerKey, state);
   }
   return state;
 }
