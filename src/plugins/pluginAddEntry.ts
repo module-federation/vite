@@ -39,6 +39,8 @@ import {
 } from '../utils/normalizeModuleFederationOptions';
 import { hasPackageDependency } from '../utils/packageUtils';
 import { escapeRegExp } from '../utils/regexEscape';
+import { filterRuntimePluginsForTarget } from '../utils/runtimePluginSpecifier';
+import { SSR_ONLY_RUNTIME_PLUGINS } from '../utils/ssrCapabilities';
 import {
   decodeViteId,
   toViteEncodedId,
@@ -697,6 +699,32 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
 }
 `
         : '';
+    // A manifest remote's entry URL is only known from the manifest, which the runtime reads after
+    // host init. Read it here and hand the response over, so it is still requested once. A runtime
+    // plugin can rewrite the request, and a providing host must not evaluate remotes yet (see below).
+    const manifestPrefetchUrls =
+      shouldPreloadRemotes &&
+      isBuildCommand() &&
+      !isSsr &&
+      !normalizedOptions.experiments?.provideExternalRuntime &&
+      !filterRuntimePluginsForTarget(
+        normalizedOptions.runtimePlugins ?? [],
+        SSR_ONLY_RUNTIME_PLUGINS,
+        false
+      ).length
+        ? getRemoteEntryPreloadUrls(isSsr, true)
+        : [];
+    const manifestPrefetchBlock = manifestPrefetchUrls.length
+      ? `for (const url of ${JSON.stringify(manifestPrefetchUrls)}) {
+  const request = fetch(url).catch(() => {});
+  (__mfModuleCache.manifestRequests ||= {})[url] = request;
+  request.then((response) => response.clone().json()).then(({ metaData: { publicPath, remoteEntry } }) => {
+    if (typeof publicPath !== "string" || remoteEntry.type !== "module" || remoteEntry.path) return;
+    const base = publicPath === "auto" ? url.replace(/[^/]*([?#].*)?$/, "") : publicPath;
+    return import(/* @vite-ignore */ base + remoteEntry.name);
+  }).catch(() => {});
+}`
+      : '';
     // import() also evaluates the remote. An external-runtime remote can read
     // its provider at module scope, so a providing host must finish initHost()
     // before warming entries. Awaiting the hostInit module alone is not enough:
@@ -822,6 +850,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
       importHelper,
       entryImportDeclaration,
       deferredRemoteEntryPrefetchBlock ? '' : remoteEntryPrefetchBlock,
+      manifestPrefetchBlock,
       importCode,
     ].join('\n');
   }

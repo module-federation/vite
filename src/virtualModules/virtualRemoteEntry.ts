@@ -1971,7 +1971,7 @@ export function generateRemoteEntry(
       name: mfName,
       remotes: ${options.shareStrategy === 'loaded-first' ? '[]' : 'usedRemotes'},
       shared: usedShared,
-      plugins: [__mfSharePinLifecyclePlugin(), __mfRealNameSnapshotPlugin(), ${hasTreeShakingShared ? '__mfTreeShakingSnapshotPlugin(),' : ''} ${options.shareStrategy === 'loaded-first' ? '__mfApplicationRemotePlugin,' : ''} ...__browserPlugins, ...__ssrPlugins],
+      plugins: [__mfSharePinLifecyclePlugin(), __mfRealNameSnapshotPlugin(), ${hasTreeShakingShared ? '__mfTreeShakingSnapshotPlugin(),' : ''} ${hasRemotes(options) ? '__mfManifestRequestsPlugin(),' : ''} ${options.shareStrategy === 'loaded-first' ? '__mfApplicationRemotePlugin,' : ''} ...__browserPlugins, ...__ssrPlugins],
       ${options.shareStrategy ? `shareStrategy: '${options.shareStrategy}'` : ''}
     });
     ${
@@ -2040,6 +2040,17 @@ export function generateRemoteEntry(
             moduleInfo[realNameKey] = snapshot;
           }
           return args;
+        }
+      };
+    }
+    // Hands over the manifests the host bootstrap already requested.
+    function __mfManifestRequestsPlugin() {
+      return {
+        name: "vite-manifest-requests-plugin",
+        fetch(url) {
+          const request = __mfModuleCache.manifestRequests?.[url];
+          if (request) delete __mfModuleCache.manifestRequests[url];
+          return request;
         }
       };
     }
