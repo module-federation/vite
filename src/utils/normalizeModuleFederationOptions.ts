@@ -857,13 +857,8 @@ export type SsrEntryLoaderConfig = {
   fetchMaxBytes?: number;
 };
 
-interface NormalizedExperimentsOptions {
-  externalRuntime: boolean;
-  provideExternalRuntime: boolean;
-  ssrMode: 'ISLAND' | undefined;
-  hostProvidesAllShared: boolean;
-  rolldownNativeScan: boolean;
-}
+type NormalizedExperimentsOptions = Required<Omit<PluginExperimentsOptions, 'ssrMode'>> &
+  Pick<PluginExperimentsOptions, 'ssrMode'>;
 
 export interface NormalizedModuleFederationOptions extends Omit<
   ModuleFederationOptions,

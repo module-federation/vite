@@ -492,7 +492,7 @@ function collectFromRegex(
   );
   for (const match of code.matchAll(staticRe)) {
     const [full, specifiersPartRaw, , source] = match;
-    if (!codePositions[match.index!]) continue;
+    if (!codePositions[match.index]) continue;
     if (!isRemoteImport(source)) continue;
 
     const specifiersPart = specifiersPartRaw.trim();
@@ -503,8 +503,8 @@ function collectFromRegex(
       result.push({
         kind: 'static',
         source,
-        start: match.index!,
-        end: match.index! + full.length,
+        start: match.index,
+        end: match.index + full.length,
         named: [],
         namespaceLocal: nsMatch[1],
       });
@@ -522,8 +522,8 @@ function collectFromRegex(
     result.push({
       kind: 'static',
       source,
-      start: match.index!,
-      end: match.index! + full.length,
+      start: match.index,
+      end: match.index + full.length,
       named,
       defaultLocal: defaultMatch?.[1],
     });
@@ -535,7 +535,7 @@ function collectFromRegex(
   );
   for (const match of code.matchAll(reexportRe)) {
     const [full, specifiersRaw, , source] = match;
-    if (!codePositions[match.index!]) continue;
+    if (!codePositions[match.index]) continue;
     if (!isRemoteImport(source)) continue;
 
     const specifiers = parseNamedSpecifiers(specifiersRaw, 'export');
@@ -544,8 +544,8 @@ function collectFromRegex(
     result.push({
       kind: 'reexport',
       source,
-      start: match.index!,
-      end: match.index! + full.length,
+      start: match.index,
+      end: match.index + full.length,
       specifiers,
     });
   }
@@ -556,22 +556,22 @@ function collectFromRegex(
   );
   for (const match of code.matchAll(exportAllRe)) {
     const [full, , source] = match;
-    if (!codePositions[match.index!]) continue;
+    if (!codePositions[match.index]) continue;
     if (!isRemoteImport(source)) continue;
 
     result.push({
       kind: 'export-all',
       source,
-      start: match.index!,
-      end: match.index! + full.length,
+      start: match.index,
+      end: match.index + full.length,
     });
   }
 
   const dynamicRe = /import\(\s*(?:\/\*[\s\S]*?\*\/\s*)?(['"])([^'"]+)\1\s*\)/g;
   for (const match of code.matchAll(dynamicRe)) {
     const [full, , source] = match;
-    if (!codePositions[match.index!]) continue;
-    const position = { source, start: match.index!, end: match.index! + full.length };
+    if (!codePositions[match.index]) continue;
+    const position = { source, start: match.index, end: match.index + full.length };
     if (isRemoteImport(source)) {
       result.push({ kind: 'dynamic', ...position, originalText: full });
     } else if (collectLocalDynamic) {

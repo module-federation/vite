@@ -679,46 +679,47 @@ describe('pluginAddEntry', () => {
     ).toEqual({ code: 'hydrateRoot(document);', map: null, moduleSideEffects: true });
   });
 
-  it('leaves remoteEntry and virtualExposes imports out of build entries (#1292)', async () => {
-    // Both chunks are emitted in buildStart and reached through dynamic
+  it('leaves remoteEntry imports out of build entries (#1292)', async () => {
+    // The chunk is emitted in buildStart and reached through dynamic
     // imports. A static side-effect import from the app entry makes Rolldown
     // move the entry module into a shared chunk and emit a re-export facade as
-    // `remoteEntry.js` / `virtualExposes`: one extra request each on a remote's
-    // critical path.
+    // `remoteEntry.js`: one extra request on a remote's critical path.
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-facade-'));
     fs.writeFileSync(
       path.join(tempDir, 'index.html'),
       '<!doctype html><html><body><script type="module" src="/src/main.tsx"></script></body></html>'
     );
 
-    for (const entryName of ['remoteEntry', 'virtualExposes']) {
-      for (const command of ['build', 'serve'] as const) {
-        const plugin = addEntry({ entryName, entryPath: `virtual:mf-${entryName}` })[1];
-        runConfig(
-          plugin,
-          {} as ConfigPluginContext,
-          { build: { rollupOptions: {} } },
-          {
-            command,
-            mode: 'production',
-          }
-        );
-        runConfigResolved(plugin, {
-          root: tempDir,
-          base: '/',
+    for (const command of ['build', 'serve'] as const) {
+      const plugin = addEntry({
+        entryName: 'remoteEntry',
+        entryPath: 'virtual:mf-remoteEntry',
+        fileName: 'remoteEntry.js',
+      })[1];
+      runConfig(
+        plugin,
+        {} as ConfigPluginContext,
+        { build: { rollupOptions: {} } },
+        {
           command,
-          build: { rollupOptions: {} },
-        } as unknown as ResolvedConfig);
-
-        const result = (await runTransform(plugin, 'export const app = true;', '/src/main.tsx')) as
-          | { code: string }
-          | undefined;
-
-        if (command === 'build') {
-          expect(result, `${entryName} injected during build`).toBeUndefined();
-        } else {
-          expect(result?.code).toContain(`import "virtual:mf-${entryName}";`);
+          mode: 'production',
         }
+      );
+      runConfigResolved(plugin, {
+        root: tempDir,
+        base: '/',
+        command,
+        build: { rollupOptions: {} },
+      } as unknown as ResolvedConfig);
+
+      const result = (await runTransform(plugin, 'export const app = true;', '/src/main.tsx')) as
+        | { code: string }
+        | undefined;
+
+      if (command === 'build') {
+        expect(result, 'remoteEntry injected during build').toBeUndefined();
+      } else {
+        expect(result?.code).toContain('import "virtual:mf-remoteEntry";');
       }
     }
   });
@@ -729,7 +730,11 @@ describe('pluginAddEntry', () => {
       path.join(tempDir, 'index.html'),
       '<!doctype html><html><body><script type="module" src="/src/main.tsx"></script></body></html>'
     );
-    const plugin = addEntry({ entryName: 'remoteEntry', entryPath: 'virtual:mf-remoteEntry' })[1];
+    const plugin = addEntry({
+      entryName: 'remoteEntry',
+      entryPath: 'virtual:mf-remoteEntry',
+      fileName: 'remoteEntry.js',
+    })[1];
     runConfig(
       plugin,
       {} as ConfigPluginContext,
@@ -2688,7 +2693,7 @@ describe('pluginAddEntry', () => {
       consumer?: 'client' | 'server';
       environmentBuild?: { manifest?: boolean | string; modulePreload?: boolean };
       extraChunks?: Record<string, object>;
-      entryName?: string;
+      entryName?: 'hostInit' | 'remoteEntry';
     } = {}) {
       mockHasPackageDependency.mockReturnValue(false);
       const federationOptions = {
@@ -2705,9 +2710,10 @@ describe('pluginAddEntry', () => {
       } as unknown as NormalizedModuleFederationOptions;
       addUsedRemote('remote', 'remote/ui', federationOptions);
       const plugin = addEntry({
-        entryName,
+        ...(entryName === 'hostInit'
+          ? { entryName, inject }
+          : { entryName, fileName: 'remoteEntry.js' }),
         entryPath: '/virtual/hostInit.js',
-        inject,
         federationOptions,
       })[1];
       const bundle = {
@@ -2805,7 +2811,7 @@ describe('pluginAddEntry', () => {
       { manifest: false },
       { ssr: true },
       { consumer: 'server' as const },
-      { entryName: 'remoteEntry' },
+      { entryName: 'remoteEntry' as const },
     ])('does not emit for %j', (options) => {
       expect(buildPreloads(options).asset).toBeUndefined();
     });

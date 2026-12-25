@@ -5,7 +5,7 @@ import {
   type NormalizedModuleFederationOptions,
 } from '../utils/normalizeModuleFederationOptions';
 import { resolveRemoteConsumer } from '../utils/remoteConsumerTarget';
-import { getSsrCapabilities, isSsrConfig } from '../utils/ssrCapabilities';
+import { isSsrConfig, supportsSsrRuntime } from '../utils/ssrCapabilities';
 import { getInstalledPackageEntry } from '../utils/packageUtils';
 import { filterId } from '../utils/pathNormalization';
 import { escapeRegExp } from '../utils/regexEscape';
@@ -92,12 +92,12 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
     },
     configResolved(config) {
       hasMultiEnvironment = Boolean(config.environments?.ssr);
-      enableSsrInit = getSsrCapabilities(
+      enableSsrInit = supportsSsrRuntime(
         parseInt(viteVersion, 10),
         command,
         hasRemotes(options),
         isSsrConfig(config)
-      ).enableSsrInitBootstrap;
+      );
     },
     resolveId: {
       filter: { id: [FEDERATION_ID_RE, ...remoteSpecifiers] },

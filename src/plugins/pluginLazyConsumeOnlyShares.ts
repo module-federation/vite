@@ -173,7 +173,7 @@ export function pluginLazyConsumeOnlyShares(
       // after init through the pendingShareLoads barrier instead.
       for (const match of isImportMapChunk ? [] : code.matchAll(DYNAMIC_IMPORT_REGEX)) {
         const [expression, , specifier] = match;
-        const start = match.index!;
+        const start = match.index;
         const target = path.posix.normalize(path.posix.join(chunkDir, specifier));
         const shares = graph.sharesByChunk.get(target);
         if (!shares || !renderedChunk.dynamicImports.includes(target)) continue;

@@ -494,7 +494,7 @@ function getOrderedUsedShares(options: NormalizedModuleFederationOptions) {
     if (share && !getSharedRequest(pkg, share).endsWith('/')) addShare(pkg);
   });
   for (const [pkg, share] of Object.entries(options.shared ?? {})) {
-    if (share.shareConfig?.eager && getSharedRequest(pkg, share).endsWith('/')) {
+    if (share.shareConfig.eager && getSharedRequest(pkg, share).endsWith('/')) {
       for (const concrete of expandSharedPrefixKey(getSharedRequest(pkg, share), used)) {
         addShare(concrete);
       }
@@ -512,7 +512,7 @@ function getMaterializedShares(options: NormalizedModuleFederationOptions) {
   const shares = new Set(materializedSharesByOptions.get(options));
   const usedForEager = usedSharesByOptions.get(options) ?? [];
   for (const [pkg, share] of Object.entries(options.shared ?? {})) {
-    if (!share.shareConfig?.eager) continue;
+    if (!share.shareConfig.eager) continue;
     const request = getSharedRequest(pkg, share);
     if (request.endsWith('/')) {
       for (const concrete of expandSharedPrefixKey(request, usedForEager)) shares.add(concrete);

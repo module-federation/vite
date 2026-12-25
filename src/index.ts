@@ -91,9 +91,9 @@ import {
 } from './utils/runtimeCapabilityOptimization';
 import { getSharedExportUsage } from './utils/treeShaking';
 import {
-  getSsrCapabilities,
   isServerEnvironment,
   isSsrConfig,
+  supportsSsrRuntime,
   SSR_ENTRY_LOADER_SPECIFIER,
   SSR_ONLY_RUNTIME_PLUGINS,
 } from './utils/ssrCapabilities';
@@ -644,8 +644,8 @@ function collectLinkedSharedEntries(
   const additions = new Set<string>();
 
   for (const [packageName, share] of Object.entries(shared ?? {})) {
-    if (share?.shareConfig?.import === false) continue;
-    const configuredImport = share?.shareConfig?.import;
+    if (share?.shareConfig.import === false) continue;
+    const configuredImport = share?.shareConfig.import;
     if (typeof configuredImport === 'string') {
       const entry = path.isAbsolute(configuredImport)
         ? configuredImport
@@ -1016,7 +1016,7 @@ function createEarlyVirtualModulesPlugin(
           const writeSharedModules = (source: string, shareItem: ShareItem) => {
             if (preparedShares.get(source) === shareItem) return;
             writeLoadShareModule(source, shareItem, _command, options);
-            if (shareItem.shareConfig?.import !== false) {
+            if (shareItem.shareConfig.import !== false) {
               writePreBuildLibPath(source, shareItem, options);
             }
             preparedShares.set(source, shareItem);
@@ -1071,9 +1071,7 @@ function createEarlyVirtualModulesPlugin(
                 if (isAssetLikeImport(source)) return;
                 const shareItem = shared[key];
                 const isReactSingleton =
-                  source === 'react' &&
-                  key === 'react' &&
-                  shareItem.shareConfig?.singleton === true;
+                  source === 'react' && key === 'react' && shareItem.shareConfig.singleton === true;
                 const isReactRequire =
                   resolveOptions?.kind?.startsWith('require') && isReactSingleton;
                 const isReactDomRequire =
@@ -1082,8 +1080,7 @@ function createEarlyVirtualModulesPlugin(
                 // The package's own CommonJS files must not reach the local copy of an
                 // `import: false` share.
                 const isConsumeOnlySelfReference =
-                  shareItem.shareConfig?.import === false &&
-                  importerPackage === getPackageName(key);
+                  shareItem.shareConfig.import === false && importerPackage === getPackageName(key);
                 const isConsumeOnlyRequire =
                   resolveOptions?.kind?.startsWith('require') && isConsumeOnlySelfReference;
                 if (
@@ -1172,7 +1169,7 @@ export default __mfShared.default ?? __mfShared;`,
           const request = getSharedRequest(key, shareItem);
           const runtimeKey = getSharedRuntimeKey(key, shareItem);
           if (key.endsWith('/') || request.endsWith('/') || runtimeKey.endsWith('/')) {
-            if (_command === 'serve' && shareItem.shareConfig?.import !== false) {
+            if (_command === 'serve' && shareItem.shareConfig.import !== false) {
               const optimizeDeps = (config.optimizeDeps ??= {});
               optimizeDeps.include ??= [];
               optimizeDeps.exclude ??= [];
@@ -1196,11 +1193,11 @@ export default __mfShared.default ?? __mfShared;`,
           writeLoadShareModule(runtimeKey, shareItem, _command, options);
           // Skip prebuild for shared deps with import: false — the host must
           // provide them, so no local fallback source is needed.
-          if (shareItem.shareConfig?.import !== false) {
+          if (shareItem.shareConfig.import !== false) {
             writePreBuildLibPath(runtimeKey, shareItem, options);
           }
           addConfiguredShare(runtimeKey, options);
-          if (_command === 'serve' && shareItem.shareConfig?.import !== false) {
+          if (_command === 'serve' && shareItem.shareConfig.import !== false) {
             const optimizeDeps = (config.optimizeDeps ??= {});
             optimizeDeps.include ??= [];
             optimizeDeps.exclude ??= [];
@@ -1327,13 +1324,11 @@ export default __mfShared.default ?? __mfShared;`,
       }
 
       const viteMajor = parseInt(viteVersion, 10);
-      const ssrCapabilities = getSsrCapabilities(
-        viteMajor,
-        config.command,
-        hasRemotes(options),
-        isSsrConfig(config)
-      );
-      if (!ssrCapabilities.injectSsrEntryLoader) return;
+      if (
+        !supportsSsrRuntime(viteMajor, config.command, hasRemotes(options), isSsrConfig(config))
+      ) {
+        return;
+      }
 
       const alreadyInjected = options.runtimePlugins.some(
         (p) => getRuntimePluginSpecifier(p) === SSR_ENTRY_LOADER_SPECIFIER
@@ -2117,15 +2112,15 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
           : undefined;
         ssrTarget = config.ssr?.target ?? 'node';
         isProduction = config.isProduction;
-        const ssrCapabilities = getSsrCapabilities(
+        resolveSharedVersions(shared, config.root);
+        warnIfReactFamilySharesDiffer(shared);
+        const enableSsrInit = supportsSsrRuntime(
           parseInt(viteVersion, 10),
           command,
           hasRemotes(options),
           isSsrConfig(config)
         );
-        resolveSharedVersions(shared, config.root);
-        warnIfReactFamilySharesDiffer(shared);
-        initVirtualModules(command, remoteEntryId, ssrCapabilities.enableSsrInitBootstrap, options);
+        initVirtualModules(command, remoteEntryId, enableSsrInit, options);
       },
     },
     aliasToArrayPlugin,
