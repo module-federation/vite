@@ -1,5 +1,4 @@
 import * as path from 'node:path';
-import type { Plugin } from 'vite';
 import { createCodePositionMap } from '../utils/codePositionMap';
 import { CodeRewriter } from '../utils/codeRewriter';
 import { collectStaticChunks, stripKnownJsExtension } from '../utils/cssModuleHelpers';
@@ -20,7 +19,7 @@ import {
   getRuntimeInitStatusImportId,
 } from '../virtualModules/virtualRuntimeInitStatus';
 import { getLoadShareModulePath } from '../virtualModules/virtualShared_preBuild';
-import type { OutputBundle, OutputChunk, ViteConfig } from '../utils/viteTypes';
+import type { OutputBundle, OutputChunk, ViteConfig, VitePlugin } from '../utils/viteTypes';
 
 /**
  * `meta.chunks` of a `renderChunk` hook, in Rollup and Rolldown alike. File names
@@ -102,7 +101,9 @@ const QUOTES = ['"', "'", '`'];
  * other async boundary in an ESM graph without top-level await, so a wrapper
  * reached statically from an entry or an expose keeps loading during `init()`.
  */
-export function pluginLazyConsumeOnlyShares(options: NormalizedModuleFederationOptions): Plugin {
+export function pluginLazyConsumeOnlyShares(
+  options: NormalizedModuleFederationOptions
+): VitePlugin {
   let viteConfig: ViteConfig | undefined;
   const graphs = new WeakMap<object, LazyShareGraph>();
   const helperName = `__mfLoadLazyShares_${options.internalName.replace(/[^A-Za-z0-9_$]/g, '_')}`;

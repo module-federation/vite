@@ -2,7 +2,7 @@ import { stripQueryAndHash, toRelativeImport } from '../utils/pathNormalization'
 import * as fs from 'fs';
 import { createHash } from 'node:crypto';
 import * as path from 'node:path';
-import type { Environment, Plugin, Rolldown, Rollup, UserConfig } from 'vite';
+import type { Environment, Rolldown, Rollup, UserConfig } from 'vite';
 import {
   normalizePathForImport,
   rebaseImport,
@@ -66,7 +66,13 @@ import {
   getRuntimeModuleCacheBootstrapCode,
   getRuntimeRemoteCachePrefix,
 } from '../virtualModules/virtualRuntimeInitStatus';
-import type { DevServer, HookContext, Vite8OutputOptions, ViteConfig } from '../utils/viteTypes';
+import type {
+  DevServer,
+  HookContext,
+  Vite8OutputOptions,
+  ViteConfig,
+  VitePlugin,
+} from '../utils/viteTypes';
 import type { MfCommand } from '../utils/ssrCapabilities';
 import type { ShareStrategy } from '@module-federation/runtime/types';
 
@@ -330,7 +336,7 @@ function patchHashEntryFileName(
 ) {
   for (const option of ['entryFileNames', 'chunkFileNames'] as const) {
     const originalFileNames = output[option];
-    output[option] = (chunkInfo: Rolldown.PreRenderedChunk) => {
+    output[option] = (chunkInfo) => {
       if (chunkInfo?.name === entryName) return fileName;
       if (typeof originalFileNames === 'function') {
         return originalFileNames(chunkInfo);
@@ -405,7 +411,7 @@ const addEntry = ({
   forceClientInjected,
   skipTransformFor = [],
   federationOptions,
-}: AddEntryOptions): Plugin[] => {
+}: AddEntryOptions): VitePlugin[] => {
   const DEV_HTML_PROXY_PREFIX = 'virtual:mf-html-entry-proxy?';
   const ENTRY_BOOTSTRAP_PARAM = 'mf-entry-bootstrap';
   const ENTRY_BOOTSTRAP_QUERY = `?${ENTRY_BOOTSTRAP_PARAM}`;

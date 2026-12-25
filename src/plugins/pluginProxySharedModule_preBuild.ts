@@ -2,7 +2,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'f
 import type { Dirent } from 'fs';
 import { isBuiltin } from 'module';
 import * as path from 'node:path';
-import type { Environment, Plugin, Rollup, SSRTarget } from 'vite';
+import type { Environment, Rollup, SSRTarget } from 'vite';
 import { normalizePathForImport } from '../utils/buildPaths';
 import { findModuleImportDescriptors } from '../utils/htmlEntryUtils';
 import { mfWarn } from '../utils/logger';
@@ -87,7 +87,7 @@ import {
 } from '../virtualModules';
 import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
 import type { MfCommand } from '../utils/ssrCapabilities';
-import type { DevServer, HookContext, ViteConfig } from '../utils/viteTypes';
+import type { DevServer, HookContext, ViteConfig, VitePlugin } from '../utils/viteTypes';
 import type { ParseCompletion } from './pluginModuleParseEnd';
 
 export { findSharedKey, matchesSharedSource };
@@ -600,7 +600,7 @@ export function proxySharedModule(options: {
   federationOptions: NormalizedModuleFederationOptions;
   getParsePromise?: () => Promise<ParseCompletion | undefined>;
   onConsumeOnlyRequire?: (source: string) => void;
-}): Plugin[] {
+}): VitePlugin[] {
   const {
     shared = {},
     federationOptions,
@@ -748,7 +748,10 @@ export function proxySharedModule(options: {
           // Vite 6+ exposes `server.moduleGraph` as a mixed client+SSR graph.
           // Invalidating through it marks the SSR module stale, and an in-flight
           // SSR ModuleRunner then re-enters the map before `usedShared` exists.
-          const graph = server.environments?.client?.moduleGraph ?? server.moduleGraph;
+          const graph: {
+            getModuleById(id: string): object | undefined;
+            invalidateModule(module: object): void;
+          } = server.environments?.client?.moduleGraph ?? server.moduleGraph;
           const module = graph.getModuleById(getResolvedLocalSharedImportMapId(federationOptions));
           if (module) graph.invalidateModule(module);
         }, federationOptions);

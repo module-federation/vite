@@ -2,6 +2,7 @@ import type {
   ESBuildOptions,
   Environment,
   OxcOptions,
+  Plugin,
   ResolvedConfig,
   Rolldown,
   Rollup,
@@ -122,3 +123,21 @@ export type Vite5DevServer = Omit<ViteDevServer, 'environments'> & { environment
 export type DevServer = Vite8DevServer | Vite5DevServer;
 
 export type RunnerInvokeResult = { result: unknown } | { error: { message: string } };
+
+// Vite 5-7 compatibility: `Plugin` only describes the installed Vite version.
+type VersionedArg<T> = T extends ViteDevServer
+  ? DevServer
+  : T extends ResolvedConfig
+    ? ViteConfig
+    : T extends Rollup.ModuleInfo
+      ? ModuleInfo
+      : T;
+type VersionedThis<T> = T extends { environment: unknown }
+  ? Omit<T, 'environment'> & (Pick<T, 'environment'> | ConfigHook)
+  : T;
+type VersionedHook<T> = T extends (this: infer This, ...args: infer Args) => infer Result
+  ? (this: VersionedThis<This>, ...args: { [K in keyof Args]: VersionedArg<Args[K]> }) => Result
+  : T extends { handler: infer Handler }
+    ? Omit<T, 'handler'> & { handler: VersionedHook<Handler> }
+    : T;
+export type VitePlugin = { [K in keyof Plugin]: VersionedHook<Plugin[K]> };

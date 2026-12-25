@@ -1,5 +1,4 @@
 import * as path from 'node:path';
-import type { Plugin } from 'vite';
 import packageJson from '../../package.json' with { type: 'json' };
 import {
   exposeEntryName,
@@ -9,6 +8,7 @@ import {
 } from '../utils/hostProvidesAllShared';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import { getBuildVersion, resolveTypesMeta } from './pluginMFManifest';
+import type { VitePlugin } from '../utils/viteTypes';
 
 /**
  * Remote side of `experiments.hostProvidesAllShared`. The remote ships only its own code:
@@ -21,7 +21,7 @@ import { getBuildVersion, resolveTypesMeta } from './pluginMFManifest';
  */
 export function pluginHostProvidesAllSharedRemote(
   options: NormalizedModuleFederationOptions
-): Plugin {
+): VitePlugin {
   const sharedKeys = Object.keys(options.shared);
   const remoteKeys = Object.keys(options.remotes);
   const isExternal = (id: string) => sharedKeys.includes(id) || isRemoteSpecifier(id, remoteKeys);

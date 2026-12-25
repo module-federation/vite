@@ -4,15 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { createRequire } from 'module';
 import * as path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'url';
-import type {
-  AliasOptions,
-  Plugin,
-  PluginOption,
-  Rolldown,
-  UserConfig,
-  SSRTarget,
-  ViteBuilder,
-} from 'vite';
+import type { AliasOptions, Rolldown, UserConfig, SSRTarget, ViteBuilder } from 'vite';
 import { version as viteVersion } from 'vite';
 import addEntry, { getBuildInput } from './plugins/pluginAddEntry';
 import { checkAliasConflicts } from './plugins/pluginCheckAliasConflicts';
@@ -183,13 +175,13 @@ import type {
   CodeBundle,
   CodeChunk,
   CodeSplittingGroup,
-  JsxOptions,
-  DevServer,
   HookContext,
+  JsxOptions,
   ModuleInfo,
   Vite7OutputOptions,
   Vite8OutputOptions,
   ViteConfig,
+  VitePlugin,
 } from './utils/viteTypes';
 import type { MfCommand } from './utils/ssrCapabilities';
 import type { EntryAlias } from './utils/entryScan';
@@ -884,7 +876,7 @@ interface NativeEntryScan {
 function createNativeEntryScanPlugin(
   options: NormalizedModuleFederationOptions,
   nativeEntryScan: NativeEntryScan
-): Plugin {
+): VitePlugin {
   return {
     name: 'vite:module-federation-native-entry-scan',
     apply: 'serve',
@@ -926,7 +918,7 @@ function createNativeEntryScanPlugin(
 function createEarlyVirtualModulesPlugin(
   options: NormalizedModuleFederationOptions,
   nativeEntryScan: NativeEntryScan
-): Plugin {
+): VitePlugin {
   const { shared, remotes } = options;
   const isLitShare = (pkg: string) => pkg === 'lit' || pkg.startsWith('lit/');
   let hasClientJsxSource = false;
@@ -934,7 +926,7 @@ function createEarlyVirtualModulesPlugin(
   return {
     name: 'vite:module-federation-early-init',
     enforce: 'pre',
-    config(config: UserConfig, { command: _command, mode }) {
+    config(config, { command: _command, mode }) {
       if (_command === 'serve') ignoreFederationGeneratedFiles(config, options);
 
       const root = config.root || process.cwd();
@@ -1038,7 +1030,7 @@ function createEarlyVirtualModulesPlugin(
               buildStart() {
                 preparedShares.clear();
               },
-              load(id: string) {
+              load(id) {
                 const optimizedRequirePrefix = 'module-federation:optimized-require-';
                 if (!id.startsWith(optimizedRequirePrefix)) return;
                 const sourcePackage = id.slice(optimizedRequirePrefix.length);
@@ -1060,7 +1052,7 @@ function createEarlyVirtualModulesPlugin(
                   'export default __mfShared.default ?? __mfShared;'
                 );
               },
-              resolveId(source: string, importer?: string, resolveOptions?: { kind?: string }) {
+              resolveId(source, importer, resolveOptions?: { kind?: string }) {
                 if (createViteEncodedIdPrefixRegExp('virtual:mf:').test(source)) {
                   return { id: source, external: true };
                 }
@@ -1437,7 +1429,7 @@ function withoutDynamicRemoteTypeHints(
   return { ...options, dev: { ...dev, disableDynamicRemoteTypeHints: true } };
 }
 
-function loadPluginDts(options: NormalizedModuleFederationOptions): PluginOption[] {
+function loadPluginDts(options: NormalizedModuleFederationOptions): Promise<VitePlugin[]>[] {
   if (options.dts === false) {
     return [];
   }
@@ -1946,7 +1938,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
     {
       name: 'vite:module-federation-virtual-modules',
       enforce: 'pre',
-      configureServer(server: DevServer) {
+      configureServer(server) {
         watchFileEvents(server.watcher, invalidateSharedExportInspectionCache);
         // On a warm optimizer cache Vite skips the dependency scan, so shares imported
         // only by pre-bundled deps are never reported. Recover them from the cache before
@@ -2107,7 +2099,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
               const reactPackageJson = projectRequire.resolve('react/package.json');
               return path.join(path.dirname(reactPackageJson), target.replace(/^react\//, ''));
             },
-          } satisfies Plugin,
+          } satisfies VitePlugin,
         ]
       : []),
     {
@@ -2271,11 +2263,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
 
           config.build.modulePreload = {
             ...currentModulePreload,
-            resolveDependencies(
-              filename: string,
-              deps: string[],
-              context: ModulePreloadResolveContext
-            ) {
+            resolveDependencies(filename, deps, context: ModulePreloadResolveContext) {
               const resolvedDeps = existingResolveDependencies
                 ? existingResolveDependencies(filename, deps, context)
                 : deps;
@@ -2339,7 +2327,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
           environment.getRolldownOptions = async () => {
             const rolldownOptions = await getRolldownOptions.call(environment);
             if (Array.isArray(rolldownOptions.output)) {
-              rolldownOptions.output.forEach((output, index: number) => {
+              rolldownOptions.output.forEach((output, index) => {
                 applyRolldownOutput(output, desiredOutput[index]);
               });
             } else {
@@ -2748,11 +2736,13 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
                   );
                 }
               },
-            } satisfies Plugin,
+            } satisfies VitePlugin,
           ]
         : [];
     })(),
-  ] satisfies Array<PluginOption | (Plugin & { _options: NormalizedModuleFederationOptions })>;
+  ] satisfies Array<
+    Promise<VitePlugin[]> | (VitePlugin & { _options?: NormalizedModuleFederationOptions })
+  >;
 }
 
 function createModuleFederationConfig<T extends ModuleFederationOptions>(options: T): T {

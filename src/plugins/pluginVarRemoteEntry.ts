@@ -1,4 +1,3 @@
-import type { Plugin } from 'vite';
 import { findRemoteEntryFile } from '../utils/bundleHelpers';
 import { createModuleFederationError, mfWarn } from '../utils/logger';
 import { isValidJsIdentifier, toSafeJsLiteral } from '../utils/serializeRuntimeOptions';
@@ -7,9 +6,9 @@ import {
   type NormalizedModuleFederationOptions,
 } from '../utils/normalizeModuleFederationOptions';
 import { isServerBuildContext } from '../utils/remoteConsumerTarget';
-import type { ViteConfig } from '../utils/viteTypes';
+import type { ViteConfig, VitePlugin } from '../utils/viteTypes';
 
-const VarRemoteEntry = (providedOptions?: NormalizedModuleFederationOptions): Plugin[] => {
+const VarRemoteEntry = (providedOptions?: NormalizedModuleFederationOptions): VitePlugin[] => {
   const mfOptions = providedOptions ?? getNormalizeModuleFederationOptions();
   const { name, varFilename, filename } = mfOptions;
 

@@ -22,7 +22,7 @@
  * statically resolve the set of exported names from a federated remote at
  * build time.  Use explicit named re-exports instead.
  */
-import type { Plugin, ResolvedConfig } from 'vite';
+import type { ViteConfig, VitePlugin } from '../utils/viteTypes';
 import { createCodePositionMap } from '../utils/codePositionMap';
 import { CodeRewriter, type SourceMapLike } from '../utils/codeRewriter';
 import { findModuleImportDescriptors } from '../utils/htmlEntryUtils';
@@ -144,9 +144,9 @@ function parseNamedSpecifiers<T extends NamedSpecifierKind>(
 ): Array<ParsedNamedSpecifier<T>> {
   return specifiersRaw
     .split(',')
-    .map((s: string) => s.trim())
-    .filter((s: string) => s.length > 0 && !s.startsWith('type '))
-    .map((s: string) => {
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && !s.startsWith('type '))
+    .map((s) => {
       const asMatch = s.match(/^(\w+)\s+as\s+(\w+)$/);
       const sourceName = asMatch ? asMatch[1] : s;
       const targetName = asMatch ? asMatch[2] : s;
@@ -584,12 +584,12 @@ function collectFromRegex(
 
 // ── Plugin factory ────────────────────────────────────────────────
 
-export function pluginRemoteNamedExports(options: NormalizedModuleFederationOptions): Plugin {
+export function pluginRemoteNamedExports(options: NormalizedModuleFederationOptions): VitePlugin {
   const remoteNames = Object.keys(options.remotes);
   const waitsAtDynamicImports = options.shareStrategy === 'loaded-first';
   let remoteDependencyCache: RemoteDependencyCache = new Map();
   let root = process.cwd();
-  let viteConfig: ResolvedConfig;
+  let viteConfig: ViteConfig;
 
   function isRemoteImport(source: string, importerId: string): boolean {
     return (

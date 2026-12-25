@@ -1,14 +1,15 @@
-import type { Alias, Plugin } from 'vite';
+import type { Alias } from 'vite';
 import { NormalizedShared } from '../utils/normalizeModuleFederationOptions';
 import { mfWarn } from '../utils/logger';
 import { getPackageNameFromNodeModulePath } from '../utils/packageUtils';
 import { getSharedRequest } from '../utils/sharedKeyMatcher';
+import type { VitePlugin } from '../utils/viteTypes';
 
 /**
  * Check if user-defined alias conflicts with shared modules
  * This should run after aliasToArrayPlugin to ensure alias is an array
  */
-export function checkAliasConflicts(options: { shared?: NormalizedShared }): Plugin {
+export function checkAliasConflicts(options: { shared?: NormalizedShared }): VitePlugin {
   const { shared = {} } = options;
   const sharedKeys = Object.keys(shared);
 

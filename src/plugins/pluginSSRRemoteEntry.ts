@@ -2,7 +2,7 @@ import * as fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as path from 'node:path';
 import { version as viteVersion } from 'vite';
-import type { EnvironmentOptions, Plugin } from 'vite';
+import type { EnvironmentOptions } from 'vite';
 import {
   isRemoteContainer,
   hasRemotes,
@@ -35,10 +35,10 @@ import {
 } from '../virtualModules/virtualRemoteEntrySSR';
 import type {
   CodeBundle,
-  DevServer,
   HookContext,
   OutputFile,
   ViteConfig,
+  VitePlugin,
 } from '../utils/viteTypes';
 
 const MAX_RUNNER_BODY_BYTES = 1024 * 1024;
@@ -231,7 +231,7 @@ function readBoundedRunnerBody(
  * so Node resolves them through its own module cache, guaranteeing the singleton
  * is shared with react-dom/server.
  */
-export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions): Plugin[] {
+export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions): VitePlugin[] {
   const remoteEntrySSRId = getRemoteEntrySSRId(options);
   const ssrHostInitId = getSsrHostInitId(options);
   let hostInitChunkRef: string | undefined;
@@ -555,7 +555,7 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
         },
       },
 
-      configureServer(server: DevServer) {
+      configureServer(server) {
         const base = '/__mf_ssr__';
         const basePath = getBasePath(viteConfig?.base);
         const ssrEntryFileName = getSsrRemoteEntryFileName(options);

@@ -1,4 +1,4 @@
-import { type Plugin, version as viteVersion } from 'vite';
+import { version as viteVersion } from 'vite';
 import { findModuleImportSources } from '../utils/htmlEntryUtils';
 import { insertWithSourcemap } from '../utils/mapCodeToCodeWithSourcemap';
 import {
@@ -19,11 +19,13 @@ import {
   getRuntimeInitStatusImportId,
   getSsrRuntimeRemotes,
 } from '../virtualModules/virtualRuntimeInitStatus';
-import type { HookContext } from '../utils/viteTypes';
+import type { HookContext, VitePlugin } from '../utils/viteTypes';
 import type { MfCommand } from '../utils/ssrCapabilities';
 
 /** Register the SSR host before application evaluation, without preloading remotes. */
-export default function pluginSsrRuntimeInit(options: NormalizedModuleFederationOptions): Plugin[] {
+export default function pluginSsrRuntimeInit(
+  options: NormalizedModuleFederationOptions
+): VitePlugin[] {
   if (!hasRemotes(options)) return [];
   let command: MfCommand;
   let legacySsr = false;

@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { isCSSRequest, type Plugin, type Rollup } from 'vite';
+import { isCSSRequest, type Rollup } from 'vite';
 import { CodeRewriter } from '../utils/codeRewriter';
 import { collectStaticChunks } from '../utils/cssModuleHelpers';
 import {
@@ -15,7 +15,7 @@ import {
   getSharePreloadsPlaceholder,
   getUsedShares,
 } from '../virtualModules/virtualRemoteEntry';
-import type { ViteConfig } from '../utils/viteTypes';
+import type { ViteConfig, VitePlugin } from '../utils/viteTypes';
 
 const isRemovedCssChunk = ({ moduleIds, modules }: Rollup.RenderedChunk) =>
   moduleIds.some(isCSSRequest) &&
@@ -55,7 +55,7 @@ function createPreloadCollector(renderedChunks: RenderedChunks, entry: Rollup.Re
 }
 
 async function collectSharePreloads(
-  context: Rollup.PluginContext,
+  context: Pick<Rollup.PluginContext, 'resolve'>,
   options: NormalizedModuleFederationOptions,
   chunks: RenderedChunks,
   entry: Rollup.RenderedChunk
@@ -80,7 +80,7 @@ async function collectSharePreloads(
 }
 
 async function collectExposePreloads(
-  context: Rollup.PluginContext,
+  context: Pick<Rollup.PluginContext, 'resolve'>,
   options: NormalizedModuleFederationOptions,
   chunks: RenderedChunks,
   entry: Rollup.RenderedChunk
@@ -106,7 +106,9 @@ async function collectExposePreloads(
 
 const quotedPattern = (placeholder: string) => new RegExp(`(["'\`])${placeholder}\\1`);
 
-export default function pluginSharePreloads(options: NormalizedModuleFederationOptions): Plugin {
+export default function pluginSharePreloads(
+  options: NormalizedModuleFederationOptions
+): VitePlugin {
   const tables = [
     { pattern: quotedPattern(getSharePreloadsPlaceholder(options)), collect: collectSharePreloads },
     {

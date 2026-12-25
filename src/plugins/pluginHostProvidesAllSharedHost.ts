@@ -1,7 +1,7 @@
 import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
-import type { HtmlTagDescriptor, IndexHtmlTransformContext, Plugin, ResolveFn } from 'vite';
+import type { HtmlTagDescriptor, IndexHtmlTransformContext, ResolveFn } from 'vite';
 import {
   collectRemoteImports,
   isRemoteSpecifier,
@@ -10,6 +10,7 @@ import {
 } from '../utils/hostProvidesAllShared';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import { ensureTrailingSlash, stripQueryAndHash } from '../utils/pathNormalization';
+import type { VitePlugin } from '../utils/viteTypes';
 
 /** How a shared module is re-exported: ESM (`export *`, plus `default`) or CommonJS (named keys). */
 type ShareShape = { kind: 'esm'; hasDefault: boolean } | { kind: 'cjs'; names: string[] };
@@ -106,7 +107,7 @@ function importMapTag(imports: Record<string, string>): HtmlTagDescriptor {
  */
 export function pluginHostProvidesAllSharedHost(
   options: NormalizedModuleFederationOptions
-): Plugin {
+): VitePlugin {
   const sharedKeys = Object.keys(options.shared);
   const remoteKeys = Object.keys(options.remotes);
   let isBuild = true;
