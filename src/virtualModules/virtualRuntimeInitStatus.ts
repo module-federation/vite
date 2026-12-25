@@ -89,7 +89,7 @@ export function setSsrRemotes(remotes: SsrRuntimeRemote[]) {
 }
 
 // enableSsrInit controls whether the server-side MF runtime initialisation block
-// is emitted in dev remote wrappers. Gating is centralized in supportsSsrRuntime()
+// is emitted in dev remote wrappers. Gating is centralized in getSsrCapabilities()
 // (Vite 8+ dev ModuleRunner; build/preview uses HTTP fetch via ssrEntryLoader).
 function getSsrNoopResolveCode(
   enableSsrInit: boolean,

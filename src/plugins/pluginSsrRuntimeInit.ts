@@ -6,7 +6,7 @@ import {
   type NormalizedModuleFederationOptions,
 } from '../utils/normalizeModuleFederationOptions';
 import { isServerContext } from '../utils/remoteConsumerTarget';
-import { isSsrConfig, supportsSsrRuntime } from '../utils/ssrCapabilities';
+import { getSsrCapabilities, isSsrConfig } from '../utils/ssrCapabilities';
 import { serializeRuntimeOptions, toSafeJsLiteral } from '../utils/serializeRuntimeOptions';
 import { getRuntimePluginSpecifier } from '../utils/runtimePluginSpecifier';
 import {
@@ -45,12 +45,12 @@ export default function pluginSsrRuntimeInit(
       },
       configResolved(config) {
         legacySsr = Boolean(config.build.ssr);
-        supported = supportsSsrRuntime(
+        supported = getSsrCapabilities(
           parseInt(viteVersion, 10),
           command,
           true,
           isSsrConfig(config)
-        );
+        ).enableSsrInitBootstrap;
       },
       resolveId: {
         order: 'pre',

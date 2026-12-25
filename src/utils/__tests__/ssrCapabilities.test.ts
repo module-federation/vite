@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  getSsrCapabilities,
   isServerEnvironment,
   isSsrConfig,
   SERVER_ENV_GUARD,
   SSR_ENTRY_LOADER_SPECIFIER,
   SSR_ONLY_RUNTIME_PLUGINS,
-  supportsSsrRuntime,
 } from '../ssrCapabilities';
 
 it('uses Vite environment detection for generated SSR guards', () => {
@@ -24,26 +24,44 @@ describe('SSR plugin constants', () => {
   });
 });
 
-describe('supportsSsrRuntime', () => {
+describe('getSsrCapabilities', () => {
   it('disables everything when there are no remotes', () => {
-    expect(supportsSsrRuntime(8, 'serve', false, true)).toBe(false);
-    expect(supportsSsrRuntime(5, 'build', false, true)).toBe(false);
+    expect(getSsrCapabilities(8, 'serve', false)).toEqual({
+      enableSsrInitBootstrap: false,
+      injectSsrEntryLoader: false,
+    });
+    expect(getSsrCapabilities(5, 'build', false)).toEqual({
+      enableSsrInitBootstrap: false,
+      injectSsrEntryLoader: false,
+    });
   });
 
   it('enables SSR on Vite 8+ dev', () => {
-    expect(supportsSsrRuntime(8, 'serve', true, true)).toBe(true);
+    expect(getSsrCapabilities(8, 'serve', true, true)).toEqual({
+      enableSsrInitBootstrap: true,
+      injectSsrEntryLoader: true,
+    });
   });
 
   it('disables SSR dev features on Vite 5–7 serve', () => {
-    expect(supportsSsrRuntime(7, 'serve', true, true)).toBe(false);
+    expect(getSsrCapabilities(7, 'serve', true, true)).toEqual({
+      enableSsrInitBootstrap: false,
+      injectSsrEntryLoader: false,
+    });
   });
 
   it('disables SSR features for a client-only build', () => {
-    expect(supportsSsrRuntime(8, 'build', true, false)).toBe(false);
+    expect(getSsrCapabilities(8, 'build', true, false)).toEqual({
+      enableSsrInitBootstrap: false,
+      injectSsrEntryLoader: false,
+    });
   });
 
   it('enables SSR on an SSR build for older Vite majors', () => {
-    expect(supportsSsrRuntime(5, 'build', true, true)).toBe(true);
+    expect(getSsrCapabilities(5, 'build', true, true)).toEqual({
+      enableSsrInitBootstrap: true,
+      injectSsrEntryLoader: true,
+    });
   });
 });
 

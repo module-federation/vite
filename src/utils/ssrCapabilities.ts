@@ -12,6 +12,13 @@ export const SERVER_ENV_GUARD = 'import.meta.env.SSR';
 export const SSR_ENTRY_LOADER_SPECIFIER = '@module-federation/vite/ssrEntryLoader' as const;
 export const SSR_ONLY_RUNTIME_PLUGINS = new Set<string>([SSR_ENTRY_LOADER_SPECIFIER]);
 
+interface SsrCapabilities {
+  /** Emit server-side MF runtime bootstrap (ssrEntryLoader import) in dev remote wrappers. */
+  enableSsrInitBootstrap: boolean;
+  /** Auto-inject `@module-federation/vite/ssrEntryLoader` into `runtimePlugins`. */
+  injectSsrEntryLoader: boolean;
+}
+
 /** The environment fields that mark a server graph, on Vite 5–8 shapes. */
 export type SsrEnvironmentConfig = {
   consumer?: ResolvedConfig['environments'][string]['consumer'];
@@ -54,19 +61,28 @@ export function isSsrConfig(config: SsrConfig): boolean {
 }
 
 /**
- * Whether the server-side runtime is available: `ssrEntryLoader` is injected and
- * dev remote wrappers import the runtime bootstrap.
+ * Single source of truth for SSR-related feature gates.
  *
  * - Vite 8+ server environments: ModuleRunner + FetchableDevEnvironment for
  *   `/__mf_ssr__/` entries.
  * - SSR builds on any Vite major: HTTP fetch + temp-file import via
  *   ssrEntryLoader.
  */
-export function supportsSsrRuntime(
+export function getSsrCapabilities(
   viteMajor: number,
   command: MfCommand,
   hasRemotes: boolean,
-  isSsr: boolean
-): boolean {
-  return hasRemotes && isSsr && (command === 'build' || viteMajor >= 8);
+  isSsr = false
+): SsrCapabilities {
+  if (!hasRemotes) {
+    return { enableSsrInitBootstrap: false, injectSsrEntryLoader: false };
+  }
+
+  const devModuleRunner = viteMajor >= 8;
+  const supported = isSsr && (command === 'build' || (command === 'serve' && devModuleRunner));
+
+  return {
+    enableSsrInitBootstrap: supported,
+    injectSsrEntryLoader: supported,
+  };
 }

@@ -91,9 +91,9 @@ import {
 } from './utils/runtimeCapabilityOptimization';
 import { getSharedExportUsage } from './utils/treeShaking';
 import {
+  getSsrCapabilities,
   isServerEnvironment,
   isSsrConfig,
-  supportsSsrRuntime,
   SSR_ENTRY_LOADER_SPECIFIER,
   SSR_ONLY_RUNTIME_PLUGINS,
 } from './utils/ssrCapabilities';
@@ -1324,11 +1324,13 @@ export default __mfShared.default ?? __mfShared;`,
       }
 
       const viteMajor = parseInt(viteVersion, 10);
-      if (
-        !supportsSsrRuntime(viteMajor, config.command, hasRemotes(options), isSsrConfig(config))
-      ) {
-        return;
-      }
+      const ssrCapabilities = getSsrCapabilities(
+        viteMajor,
+        config.command,
+        hasRemotes(options),
+        isSsrConfig(config)
+      );
+      if (!ssrCapabilities.injectSsrEntryLoader) return;
 
       const alreadyInjected = options.runtimePlugins.some(
         (p) => getRuntimePluginSpecifier(p) === SSR_ENTRY_LOADER_SPECIFIER
@@ -2112,15 +2114,15 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
           : undefined;
         ssrTarget = config.ssr?.target ?? 'node';
         isProduction = config.isProduction;
-        resolveSharedVersions(shared, config.root);
-        warnIfReactFamilySharesDiffer(shared);
-        const enableSsrInit = supportsSsrRuntime(
+        const ssrCapabilities = getSsrCapabilities(
           parseInt(viteVersion, 10),
           command,
           hasRemotes(options),
           isSsrConfig(config)
         );
-        initVirtualModules(command, remoteEntryId, enableSsrInit, options);
+        resolveSharedVersions(shared, config.root);
+        warnIfReactFamilySharesDiffer(shared);
+        initVirtualModules(command, remoteEntryId, ssrCapabilities.enableSsrInitBootstrap, options);
       },
     },
     aliasToArrayPlugin,
