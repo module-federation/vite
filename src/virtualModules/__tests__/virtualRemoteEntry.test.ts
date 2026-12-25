@@ -3484,7 +3484,7 @@ describe('virtualRemoteEntry', () => {
     expect(JSON.parse(batchesMatch![1])).toEqual([peerKeys, ['@repro/aaa-optional-peer']]);
   });
 
-  it.each(['serve', 'build'])(
+  it.each(['serve', 'build'] as const)(
     'rejects initPromise when a local seed fails (%s)',
     async (command) => {
       normalizedSharedMock.mockReturnValue({

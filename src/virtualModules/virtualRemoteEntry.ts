@@ -1054,7 +1054,7 @@ function generateKeepProvidersOverStubsCode(runtimeVar: string) {
 function generateRuntimeSharedCacheSeedCode(
   shareStrategy: ShareStrategy,
   options: NormalizedModuleFederationOptions,
-  command = 'build'
+  command: MfCommand = 'build'
 ) {
   // Seeding a share evaluates its module graph, and every share proxy hit
   // during that evaluation must already be cached — the proxies defer their
@@ -1364,7 +1364,7 @@ function getHostAutoInitSharedSeedItems(options: NormalizedModuleFederationOptio
 }
 
 function generateHostAutoInitSharedCacheSeedCode(
-  command = 'build',
+  command: MfCommand = 'build',
   options?: NormalizedModuleFederationOptions
 ) {
   // In build mode, skip seeding for import:false modules. The bundler would
@@ -1564,7 +1564,7 @@ function generateTreeShakingSnapshotPluginCode(enabled: boolean): string {
 export function generateRemoteEntry(
   options: NormalizedModuleFederationOptions,
   virtualExposesId = getVirtualExposesId(options),
-  command = 'build',
+  command: MfCommand = 'build',
   exportConditions?: readonly string[],
   isSsrBuild = false
 ): string {
@@ -2851,7 +2851,7 @@ const remoteImportCode = `
 
 export function generateHostAutoInitCode(
   remoteEntryImport: string,
-  _command = 'build',
+  _command: MfCommand = 'build',
   options?: NormalizedModuleFederationOptions,
   exportConditions?: readonly string[]
 ) {
@@ -3135,7 +3135,7 @@ function getPendingSharesState(options: NormalizedModuleFederationOptions) {
 }
 
 export function generatePendingSharesCode(
-  command = 'build',
+  command: MfCommand = 'build',
   options?: NormalizedModuleFederationOptions
 ) {
   const resolvedOptions = options ?? getNormalizeModuleFederationOptions();

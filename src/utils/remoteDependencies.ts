@@ -87,7 +87,7 @@ async function readModuleEdges(
     // Value-style type imports (`import { JsonValue } from 'type-fest'`) never reach the bundler,
     // and Vite throws for packages without a runtime entry or a missing `exports` subpath. An
     // import that cannot be resolved cannot be a remote.
-    let resolved: { id?: string } | null | undefined;
+    let resolved: Awaited<ReturnType<ResolveContext['resolve']>>;
     try {
       resolved = await ctx.resolve(source, id);
     } catch {

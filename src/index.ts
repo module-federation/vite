@@ -1663,7 +1663,11 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
   // Isolates runtimeInit, loadShare wrappers and the preload helper in their own
   // chunks so no shared init barrier closes a top-level-await cycle. Applied to
   // the build and to the Vite bundledDev client bundle.
-  function applyFederationChunking(config: UserConfig, ctx: HookContext, snapshotOutput: boolean) {
+  function applyFederationChunking(
+    config: UserConfig,
+    ctx: HookContext | undefined,
+    snapshotOutput: boolean
+  ) {
     const runtimeInitId = getRuntimeInitStatusImportId(options);
     config.build = config.build || {};
     let warnedAboutCodeSplitting = false;

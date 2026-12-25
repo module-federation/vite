@@ -51,7 +51,7 @@ import {
 import { PromiseStore } from '../utils/PromiseStore';
 import { getSharedExportConditions } from '../utils/sharedExportConditions';
 import { isServerEnvironment } from '../utils/ssrCapabilities';
-import VirtualModule, { assertModuleFound } from '../utils/VirtualModule';
+import VirtualModule, { assertModuleFound, type VirtualModuleTag } from '../utils/VirtualModule';
 import {
   collectTreeShakingImports,
   markTreeShakingPackageUnsafe,
@@ -1006,7 +1006,10 @@ export function proxySharedModule(options: {
           const key = findSharedKey(sharedSource, shared);
           if (!key) return;
 
-          const shouldSkipTaggedImporterProxy = (sharedKey: string, tag: string): boolean => {
+          const shouldSkipTaggedImporterProxy = (
+            sharedKey: string,
+            tag: VirtualModuleTag
+          ): boolean => {
             if (!importer?.includes(tag)) return false;
 
             const taggedModule = VirtualModule.findModule(tag, importer);

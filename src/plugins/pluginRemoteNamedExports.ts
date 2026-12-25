@@ -30,7 +30,11 @@ import { isRemoteSpecifier } from '../utils/hostProvidesAllShared';
 import { getInstalledPackageEntry } from '../utils/packageUtils';
 import { isNodeModulePath } from '../utils/pathNormalization';
 import { isServerBuildContext } from '../utils/remoteConsumerTarget';
-import { collectRemoteDependencies, type RemoteDependencyCache } from '../utils/remoteDependencies';
+import {
+  collectRemoteDependencies,
+  type RemoteDependencyCache,
+  type ResolveContext,
+} from '../utils/remoteDependencies';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import {
   LOAD_REMOTE_TAG,
@@ -660,7 +664,7 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
         if (!imports) return;
         for (const localImport of imports) {
           if (localImport.kind !== 'local-dynamic') continue;
-          let resolved: { id?: string } | null | undefined;
+          let resolved: Awaited<ReturnType<ResolveContext['resolve']>>;
           try {
             resolved = await this.resolve(localImport.source, id);
           } catch {

@@ -50,7 +50,11 @@ import {
 import { normalizeNodeModulePath } from '../utils/pathNormalization';
 import { getTreeShakingExportUsage, type TreeShakingExportUsage } from '../utils/treeShaking';
 import { findLikelyTypeArgumentEnd } from '../utils/typeArgumentScanner';
-import VirtualModule, { MF_OWNER_INFIX, normalizeVirtualModuleId } from '../utils/VirtualModule';
+import VirtualModule, {
+  MF_OWNER_INFIX,
+  normalizeVirtualModuleId,
+  type VirtualModuleTag,
+} from '../utils/VirtualModule';
 import {
   getModuleCacheGlobalKey,
   getRuntimeInitPromiseBootstrapCode,
@@ -1494,7 +1498,7 @@ function getSharedVirtualModuleStateForId(
 
 function createScopedSharedVirtualModule(
   pkg: string,
-  tag: string,
+  tag: VirtualModuleTag,
   options: NormalizedModuleFederationOptions
 ) {
   return new VirtualModule(pkg, tag, '.js', getSharedVirtualModuleState(options).ownerKey);
@@ -1846,7 +1850,7 @@ export function getLoadShareModulePath(
   return loadShareCacheMap[pkg].getImportId();
 }
 
-function getCachedSharedVirtualPkg(id: string, tag: string): string | undefined {
+function getCachedSharedVirtualPkg(id: string, tag: VirtualModuleTag): string | undefined {
   // Most resolved ids are not shared virtual ids. Fast reject before
   // normalization/decoding work on the resolveId hot path.
   if (!id.includes(tag)) return;

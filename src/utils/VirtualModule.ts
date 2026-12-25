@@ -18,15 +18,18 @@ export function getSuffix(name: string): string {
   return '.js';
 }
 
-const patternMap: {
-  [tag: string]: RegExp;
-} = {};
+export type VirtualModuleTag =
+  | '__mf_v__'
+  | '__loadShare__'
+  | '__prebuild__'
+  | '__treeShakingProvider__'
+  | '__loadRemote__'
+  | '__H_A_I__'
+  | '__P_S__';
 
-const cacheMap: {
-  [tag: string]: {
-    [name: string]: VirtualModule;
-  };
-} = {};
+const patternMap: Partial<Record<VirtualModuleTag, RegExp>> = {};
+
+const cacheMap: Partial<Record<VirtualModuleTag, Record<string, VirtualModule>>> = {};
 
 // resolveId is called for every module. Keep virtual-id lookup O(1) instead of
 // scanning all virtual modules on every call.
@@ -46,7 +49,7 @@ export function toViteEncodedId(id: string): string {
   return `${VITE_ENCODED_NULL_BYTE_PREFIX}${id}`;
 }
 
-export function assertModuleFound(tag: string, str: string = ''): VirtualModule {
+export function assertModuleFound(tag: VirtualModuleTag, str: string = ''): VirtualModule {
   const module = VirtualModule.findById(str) ?? VirtualModule.findModule(tag, str);
   if (!module) {
     throw createModuleFederationError(
@@ -67,7 +70,7 @@ export function normalizeVirtualModuleId(id: string): string {
 
 export default class VirtualModule {
   name: string;
-  tag: string;
+  tag: VirtualModuleTag;
   suffix: string;
   inited: boolean = false;
   code: string | undefined;
@@ -75,16 +78,16 @@ export default class VirtualModule {
   private importIdKey: string | undefined;
   private scopeName: string | undefined;
 
-  static findName(tag: string, str: string = ''): string | undefined {
+  static findName(tag: VirtualModuleTag, str: string = ''): string | undefined {
     if (!patternMap[tag])
       patternMap[tag] = new RegExp(`(.*${packageNameEncode(tag)}(.+?)${packageNameEncode(tag)}.*)`);
     const moduleName = (normalizeVirtualModuleId(str).match(patternMap[tag]) || [])[2];
     return moduleName ? packageNameDecode(moduleName) : undefined;
   }
 
-  static findModule(tag: string, str: string = ''): VirtualModule | undefined {
+  static findModule(tag: VirtualModuleTag, str: string = ''): VirtualModule | undefined {
     const moduleName = VirtualModule.findName(tag, str);
-    return moduleName ? cacheMap[tag][moduleName] : undefined;
+    return moduleName ? cacheMap[tag]?.[moduleName] : undefined;
   }
 
   static findById(id: string): VirtualModule | undefined {
@@ -92,13 +95,12 @@ export default class VirtualModule {
     return normalized.startsWith('virtual:mf:') ? idCacheMap[normalized] : undefined;
   }
 
-  constructor(name: string, tag: string = '__mf_v__', suffix = '', scopeName?: string) {
+  constructor(name: string, tag: VirtualModuleTag = '__mf_v__', suffix = '', scopeName?: string) {
     this.name = name;
     this.tag = tag;
     this.suffix = suffix || getSuffix(name);
     this.scopeName = scopeName;
-    if (!cacheMap[this.tag]) cacheMap[this.tag] = {};
-    cacheMap[this.tag][this.name] = this;
+    (cacheMap[tag] ??= {})[name] = this;
   }
 
   /** The federation scope this module was created under, if it was scoped. */
