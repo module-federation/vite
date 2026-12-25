@@ -2705,6 +2705,8 @@ describe('writeLoadShareModule', () => {
     ['const pattern = /ok/', ['visible']],
     ['export const A = <p />', ['A', 'visible']],
     ['export const A = <h1>Hello, world</h1>', undefined],
+    ['export const A = <p>use /* here</p>', undefined],
+    ['export const A = <a>http://x.com</a>', ['A', 'visible']],
     ['export let A = 1\nx = 2, y = 3\nfoo(<p />)', ['A', 'visible']],
   ])('checks the context of a shared export in %s', (source, expected) => {
     const file = '/repo/packages/export-as-name.js';

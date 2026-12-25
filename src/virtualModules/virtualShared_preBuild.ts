@@ -152,7 +152,10 @@ const DEFAULT_SHARED_EXPORT_CONDITIONS = ['browser', 'import', 'module', 'defaul
 function getSharedExportSource(source: string) {
   const parts: string[] = [];
   let offset = 0;
+  let hidesExport = false;
   const codePositions = createCodePositionMap(source, (start, end) => {
+    // `<p>see /* here</p>`: a comment opener in JSX text swallows the code after it.
+    hidesExport ||= /<\/.*\bexport\b/s.test(source.slice(start, end));
     // Comments separate tokens just like whitespace. Keep offsets and line
     // breaks intact, and leave literals alone (notably re-export specifiers).
     parts.push(
@@ -164,6 +167,7 @@ function getSharedExportSource(source: string) {
   return {
     source: parts.length ? parts.join('') + source.slice(offset) : source,
     codePositions,
+    hidesExport,
     topLevel: getTopLevelPositions(source, codePositions),
   };
 }
@@ -753,6 +757,7 @@ function getNamedExportsViaRegex(
   const inspected = getSharedExportSource(source);
   source = inspected.source;
   const { codePositions, topLevel } = inspected;
+  if (inspected.hidesExport) scanState.complete = false;
   const recognizedExportStarts = new Set<number>();
   visited = visited || new Set();
   if (filePath) visited.add(filePath);
