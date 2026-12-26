@@ -103,9 +103,9 @@ export function forEachAstNode(root: unknown, visit: (node: AstNode) => void) {
 
     const node = value;
     if (typeof node.type === 'string') visit(node);
-    Object.entries(node).forEach(([key, child]) => {
-      if (key !== 'parent' && key !== 'loc') stack.push(child);
-    });
+    for (const key in node) {
+      if (key !== 'parent' && key !== 'loc') stack.push(node[key]);
+    }
   }
 }
 

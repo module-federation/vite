@@ -87,18 +87,22 @@ async function collectExposePreloads(
 ) {
   const collectPreloads = createPreloadCollector(chunks, entry);
   const exposePreloads: Record<string, string[]> = {};
+  const targetsByModule = new Map<string | null, Set<string>>();
+
+  for (const fileName of entry.dynamicImports) {
+    const { facadeModuleId = null, moduleIds = [] } = chunks[fileName] ?? {};
+
+    for (const id of [facadeModuleId, ...moduleIds]) {
+      const targets = targetsByModule.get(id) ?? new Set();
+      targetsByModule.set(id, targets.add(fileName));
+    }
+  }
 
   for (const [exposeKey, expose] of Object.entries(options.exposes)) {
     const resolved = await context.resolve(expose.import, getVirtualExposesId(options));
     if (!resolved) continue;
 
-    const targets = entry.dynamicImports.filter((fileName) => {
-      const chunk = chunks[fileName];
-
-      return chunk?.facadeModuleId === resolved.id || chunk?.moduleIds.includes(resolved.id);
-    });
-
-    exposePreloads[exposeKey] = collectPreloads(targets);
+    exposePreloads[exposeKey] = collectPreloads([...(targetsByModule.get(resolved.id) ?? [])]);
   }
 
   return exposePreloads;

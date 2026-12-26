@@ -1,4 +1,4 @@
-import { CodeRewriter, createSourceMap } from './codeRewriter';
+import { CodeRewriter } from './codeRewriter';
 
 export async function mapCodeToCodeWithSourcemap(code?: string | Promise<string>) {
   const resolvedCode = await code;
@@ -9,7 +9,7 @@ export async function mapCodeToCodeWithSourcemap(code?: string | Promise<string>
 
   return {
     code: resolvedCode,
-    map: createSourceMap(resolvedCode),
+    map: null,
   };
 }
 

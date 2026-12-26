@@ -464,12 +464,15 @@ const SOURCE_EXTENSIONS = ['', '.js', '.mjs', '.cjs', '.ts', '.mts', '.cts', '.j
 function resolveLocalRuntimeImport(importer: string, specifier: string): string | undefined {
   if (!specifier.startsWith('.')) return;
   const resolved = path.resolve(path.dirname(importer), specifier);
-  const candidates = SOURCE_EXTENSIONS.flatMap((extension) => [
-    `${resolved}${extension}`,
-    path.join(resolved, `index${extension}`),
-  ]);
+
   // `./components` names a directory that exists, but only its index file can be scanned.
-  return candidates.find(isFile);
+  for (const extension of SOURCE_EXTENSIONS) {
+    const file = `${resolved}${extension}`;
+    if (isFile(file)) return file;
+
+    const indexFile = path.join(resolved, `index${extension}`);
+    if (isFile(indexFile)) return indexFile;
+  }
 }
 
 function collectReachableRuntimeImports(entry: string, dir: string, into: Set<string>): boolean {
