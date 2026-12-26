@@ -63,7 +63,6 @@ it('lets an exposed module attach its ?url CSS to a ShadowRoot instead of docume
           };
         `,
     },
-    nodeModules: 'node_modules',
     federation: { name: 'shadowHost' },
   });
 

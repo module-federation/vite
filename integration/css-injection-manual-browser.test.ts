@@ -79,7 +79,6 @@ it.each(['remoteEntry.js', 'mf-manifest.json'])(
           };
         `,
       },
-      nodeModules: 'node_modules',
       federation: { name: 'shadowHost' },
     });
 

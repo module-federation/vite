@@ -31,7 +31,6 @@ async function loadFromHost(awaitInit: boolean, providesShare = true) {
   // The remote ships no copy of the shared package: the host must provide it.
   const remote = await app({
     fixture: 'shared-remote',
-    nodeModules: 'node_modules',
     federation: {
       name: 'sharedRemote',
       exposes: { './Module': './exposed-module.js' },

@@ -1,21 +1,23 @@
 /**
  * Temporary projects for integration tests.
  *
- * `createWorkspace()` creates a temporary directory for the current test. Each `createProject()`
- * call copies a fixture from integration/fixtures into it (`minimal-app` by default), deletes the
- * paths in `remove`, writes `files` over the copy, and can link an existing `node_modules`
- * directory, given relative to the repository. `pkg()` returns the files of a package in
- * `node_modules`, to be spread into `files`.
+ * `createWorkspace()` creates a directory for the current test in integration/.tmp, which git
+ * ignores. Projects are inside the repository so that they can import its dependencies. Each
+ * `createProject()` call copies a fixture from integration/fixtures into the directory
+ * (`minimal-app` by default), deletes the paths in `remove`, writes `files` over the copy, and can
+ * link another `node_modules` directory, given relative to the repository. `pkg()` returns the
+ * files of a package in `node_modules`, to be spread into `files`.
  *
  * The directory is deleted when the test finishes, and the package detection cwd, which the plugin
  * changes on every build, is restored. Set KEEP_FIXTURES=1 to keep the directory for debugging.
  */
-import { cp, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { onTestFinished } from 'vitest';
 import { getPackageDetectionCwd, setPackageDetectionCwd } from '../../src/utils/packageUtils';
 import { FIXTURES } from './build';
+
+const TMP = path.resolve(import.meta.dirname, '../.tmp');
 
 type Files = Record<string, string>;
 
@@ -38,7 +40,8 @@ export function pkg(name: string, manifest: Record<string, unknown>, files: File
 
 export async function createWorkspace() {
   const previousCwd = getPackageDetectionCwd();
-  const workspace = await realpath(await mkdtemp(path.join(tmpdir(), 'mf-integration-')));
+  await mkdir(TMP, { recursive: true });
+  const workspace = await mkdtemp(path.join(TMP, 'test-'));
 
   onTestFinished(async () => {
     setPackageDetectionCwd(previousCwd);
