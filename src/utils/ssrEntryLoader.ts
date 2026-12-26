@@ -39,7 +39,7 @@ import { decodeViteId, EXTERNAL_URL_RE, isAbsoluteUrl, isHttpUrl } from './build
 import { createCodePositionMap } from './codePositionMap';
 import { CodeRewriter } from './codeRewriter';
 import { mfWarn } from './logger';
-import type { SsrEntryLoaderConfig } from './normalizeModuleFederationOptions';
+import type { ResolvedLoaderOptions, SsrEntryLoaderOptions } from './ssrEntryLoaderOptions';
 import type { RunnerInvokeResult } from './viteTypes';
 
 // No static Node.js imports — this module is safe to import in the browser.
@@ -1761,39 +1761,6 @@ async function loadSSRRemoteEntry(
   } catch {
     return null;
   }
-}
-
-/**
- * MF runtime plugin factory.
- *
- * Usage in runtimePlugins:
- *   import { ssrEntryLoaderPlugin } from '@module-federation/vite/ssrEntryLoader'
- *   federation({ runtimePlugins: [ssrEntryLoaderPlugin] })
- *
- * The plugin is also injected automatically for SSR contexts by the vite plugin.
- */
-interface SsrEntryLoaderOptions extends SsrEntryLoaderConfig {
-  /**
-   * Pre-resolved absolute file paths for common shared packages, keyed by
-   * bare specifier. Populated at build time by the Vite plugin from the MF
-   * plugin's own installed location so the resolution is package-manager-
-   * agnostic. ssrEntryLoader uses these directly when rewriting bare specifiers
-   * in remote SSR entry temp files — no runtime createRequire walk-up needed.
-   */
-  resolvedShared?: Record<string, string>;
-  /**
-   * Share scope consulted by the `'vm'` strategy when linking bare imports.
-   * Defaults to `'default'`.
-   */
-  shareScopeName?: string;
-}
-
-export interface ResolvedLoaderOptions
-  extends
-    Required<Omit<SsrEntryLoaderOptions, 'maxAgeMs'>>,
-    Pick<SsrEntryLoaderOptions, 'maxAgeMs'> {
-  cacheContext: object;
-  federationInstance?: object;
 }
 
 /**

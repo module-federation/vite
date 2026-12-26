@@ -28,7 +28,8 @@ import {
 } from './fetchWithTimeout';
 import { isAbsoluteUrl, isHttpUrl } from './buildPaths';
 import { findSharedKey, type SharedKeyLookup } from './sharedKeyMatcher';
-import { resolveSharedPath, type ResolvedLoaderOptions } from './ssrEntryLoader';
+import { resolveSharedPath } from './ssrEntryLoader';
+import type { ResolvedLoaderOptions } from './ssrEntryLoaderOptions';
 
 interface VmStrategyOptions
   extends
