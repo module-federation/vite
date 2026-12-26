@@ -1,3 +1,15 @@
+/**
+ * Temporary projects for integration tests.
+ *
+ * `createWorkspace()` creates a temporary directory for the current test. Each `createProject()`
+ * call copies a fixture from integration/fixtures into it (`minimal-app` by default), deletes the
+ * paths in `remove`, writes `files` over the copy, and can link an existing `node_modules`
+ * directory, given relative to the repository. `pkg()` returns the files of a package in
+ * `node_modules`, to be spread into `files`.
+ *
+ * The directory is deleted when the test finishes, and the package detection cwd, which the plugin
+ * changes on every build, is restored. Set KEEP_FIXTURES=1 to keep the directory for debugging.
+ */
 import { cp, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -8,21 +20,12 @@ import { FIXTURES } from './build';
 type Files = Record<string, string>;
 
 export interface ProjectOptions {
-  /**
-   * Name under integration/fixtures that the project is copied from.
-   *
-   * @default 'minimal-app'
-   */
   fixture?: string;
-  /** Paths to delete from the copied fixture. */
   remove?: string[];
-  /** Files to add to the copied fixture, or to replace in it. */
   files?: Files;
-  /** Directory to link as the project's `node_modules`, relative to the repository. */
   nodeModules?: string;
 }
 
-/** Files of a package in `node_modules`. */
 export function pkg(name: string, manifest: Record<string, unknown>, files: Files = {}): Files {
   const entries = Object.entries({
     'package.json': JSON.stringify({ name, ...manifest }),
@@ -33,7 +36,6 @@ export function pkg(name: string, manifest: Record<string, unknown>, files: File
   );
 }
 
-/** A temporary directory for the current test. Set KEEP_FIXTURES=1 to keep it for debugging. */
 export async function createWorkspace() {
   const previousCwd = getPackageDetectionCwd();
   const workspace = await realpath(await mkdtemp(path.join(tmpdir(), 'mf-integration-')));

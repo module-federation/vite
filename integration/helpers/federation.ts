@@ -1,3 +1,21 @@
+/**
+ * Builds, serves and opens federated apps in a browser.
+ *
+ * `createFederationTest()` returns functions that are bound to the current test:
+ *
+ * - `app()` creates a project (see workspace.ts), builds it with the plugin and serves the result.
+ *   Pass a served app in `remotes` to make a host load it, by the name the host registers it under.
+ * - `serveFiles()` serves files as they are, for hosts that are not built by Vite.
+ * - `open()` opens an app in a new page and collects its errors. Its `prepare` callback runs before
+ *   the page navigates, to register routes, listeners or init scripts. The returned `waitFor()`
+ *   reports the collected errors and the HTML when its condition is never met.
+ *
+ * When the test finishes, the browser closes before the servers, because servers wait for open
+ * connections.
+ *
+ * `createViteConfig()` is the config that `app()` builds with, for tests that call Vite themselves.
+ * Paths in `alias` are relative to `root`.
+ */
 import type { Page } from '@playwright/test';
 import path from 'node:path';
 import type { RollupOutput } from 'rollup';
@@ -12,13 +30,11 @@ type FederationOptions = Parameters<typeof federation>[0];
 interface ViteConfigOptions {
   root: string;
   federation: FederationOptions;
-  /** Aliases to files, relative to `root`. */
   alias?: Record<string, string>;
   viteConfig?: UserConfig;
 }
 
 interface AppOptions extends ProjectOptions, Omit<ViteConfigOptions, 'root'> {
-  /** Apps to load as remotes, by the name the host registers them under. */
   remotes?: Record<string, App>;
 }
 
@@ -49,14 +65,12 @@ export function createViteConfig({
   );
 }
 
-/** Builds, serves and opens federated apps. Everything is cleaned up when the test finishes. */
 export async function createFederationTest() {
   const { createProject } = await createWorkspace();
   const browser = await createBrowser();
   const servers: StaticServer[] = [];
 
   onTestFinished(async () => {
-    // Servers wait for open connections, so the browser has to close first.
     await browser.close();
     await Promise.all(servers.map((server) => server.close()));
   }, 60_000);
@@ -67,7 +81,6 @@ export async function createFederationTest() {
     return server;
   }
 
-  /** Serves files as they are, for hosts that are not built by Vite. */
   async function serveFiles(files: ProjectOptions['files']) {
     return serve(await createProject('static', { files }));
   }
@@ -101,7 +114,6 @@ export async function createFederationTest() {
     return { ...(await serve(outDir)), outDir, output };
   }
 
-  /** `prepare` runs before the page navigates, to register routes, listeners or init scripts. */
   async function open({ origin }: Pick<StaticServer, 'origin'>, prepare?: (page: Page) => unknown) {
     const page = await browser.newPage();
     const pageErrors: string[] = [];
@@ -119,7 +131,6 @@ export async function createFederationTest() {
     await prepare?.(page);
     await page.goto(origin, { waitUntil: 'domcontentloaded' });
 
-    /** Waits until `condition` is truthy in the page, and reports what went wrong if it never is. */
     async function waitFor(condition: () => unknown) {
       try {
         await page.waitForFunction(condition, undefined, { timeout: 15_000 });

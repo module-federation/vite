@@ -14,7 +14,6 @@ const hostOptions = {
   hostInitInjectLocation: 'html',
 } as const;
 
-/** A remote whose server is no longer running. */
 async function unreachableRemote() {
   const { origin, close } = await serveDirectory(import.meta.dirname);
   await close();
