@@ -1,5 +1,6 @@
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import type { RemoteConsumer } from '../utils/remoteConsumerTarget';
+import { toSafeJsLiteral } from '../utils/serializeRuntimeOptions';
 import { SERVER_ENV_GUARD } from '../utils/ssrCapabilities';
 import VirtualModule, { MF_OWNER_INFIX } from '../utils/VirtualModule';
 import { getHostAutoInitPath } from './virtualRemoteEntry';
@@ -418,8 +419,8 @@ export function getRemoteImportCode(id: string, options: NormalizedModuleFederat
     options.shareStrategy === 'loaded-first' ? registration : undefined,
   ];
 
-  return `import(${JSON.stringify(getHostAutoInitPath(options))}).then((mod) => mod.importRemote(${args
-    .map((arg) => JSON.stringify(arg))
+  return `import(${toSafeJsLiteral(getHostAutoInitPath(options))}).then((mod) => mod.importRemote(${args
+    .map(toSafeJsLiteral)
     .join()}))`;
 }
 
