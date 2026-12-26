@@ -1,0 +1,75 @@
+/**
+ * Temporary projects for integration tests.
+ *
+ * `createWorkspace()` creates a directory for the current test in integration/.tmp, which git
+ * ignores. Projects are inside the repository so that they can import its dependencies. Each
+ * `createProject()` call copies a fixture from integration/fixtures into the directory
+ * (`minimal-app` by default), deletes the paths in `remove`, writes `files` over the copy, and can
+ * link another `node_modules` directory, given relative to the repository. `pkg()` returns the
+ * files of a package in `node_modules`, to be spread into `files`.
+ *
+ * The directory is deleted when the test finishes, and the package detection cwd, which the plugin
+ * changes on every build, is restored. Set KEEP_FIXTURES=1 to keep the directory for debugging.
+ */
+import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { onTestFinished } from 'vitest';
+import { getPackageDetectionCwd, setPackageDetectionCwd } from '../../src/utils/packageUtils';
+import { FIXTURES } from './build';
+
+const TMP = path.resolve(import.meta.dirname, '../.tmp');
+
+type Files = Record<string, string>;
+
+export interface ProjectOptions {
+  fixture?: string;
+  remove?: string[];
+  files?: Files;
+  nodeModules?: string;
+}
+
+export function pkg(name: string, manifest: Record<string, unknown>, files: Files = {}): Files {
+  const entries = Object.entries({
+    'package.json': JSON.stringify({ name, ...manifest }),
+    ...files,
+  });
+  return Object.fromEntries(
+    entries.map(([file, content]) => [`node_modules/${name}/${file}`, content])
+  );
+}
+
+export async function createWorkspace() {
+  const previousCwd = getPackageDetectionCwd();
+  await mkdir(TMP, { recursive: true });
+  const workspace = await mkdtemp(path.join(TMP, 'test-'));
+
+  onTestFinished(async () => {
+    setPackageDetectionCwd(previousCwd);
+    if (process.env.KEEP_FIXTURES) console.log(`Kept ${workspace}`);
+    else await rm(workspace, { recursive: true, force: true });
+  });
+
+  return {
+    async createProject(
+      name: string,
+      { fixture = 'minimal-app', remove = [], files = {}, nodeModules }: ProjectOptions = {}
+    ) {
+      const root = path.join(workspace, name);
+      await cp(path.join(FIXTURES, fixture), root, { recursive: true });
+      for (const file of remove) await rm(path.join(root, file), { recursive: true });
+      for (const [file, content] of Object.entries(files)) {
+        const filePath = path.join(root, file);
+        await mkdir(path.dirname(filePath), { recursive: true });
+        await writeFile(filePath, content);
+      }
+      if (nodeModules) {
+        await symlink(
+          path.resolve(nodeModules),
+          path.join(root, 'node_modules'),
+          process.platform === 'win32' ? 'junction' : 'dir'
+        );
+      }
+      return root;
+    },
+  };
+}
