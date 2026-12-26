@@ -75,6 +75,6 @@ export function initVirtualModules(
     enableSsrInit,
     getHostAutoInitPath(options),
     options,
-    getSsrRuntimeRemotes(options.remotes, options)
+    getSsrRuntimeRemotes(options)
   );
 }

@@ -1286,6 +1286,7 @@ describe('virtualRemoteEntry', () => {
         name: 'provider',
         filename: 'remoteEntry.js',
         remotes: {},
+        shared: {},
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',
@@ -1345,6 +1346,7 @@ describe('virtualRemoteEntry', () => {
         name: 'remote',
         filename: 'remoteEntry.js',
         remotes: {},
+        shared: {},
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',
@@ -1974,6 +1976,7 @@ describe('virtualRemoteEntry', () => {
         name: 'host',
         filename: 'remoteEntry.js',
         remotes: {},
+        shared: {},
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',
@@ -2211,6 +2214,7 @@ describe('virtualRemoteEntry', () => {
         name: 'remote',
         filename: 'remoteEntry.js',
         remotes: {},
+        shared: {},
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',
@@ -2548,6 +2552,7 @@ describe('virtualRemoteEntry', () => {
         name: 'remote',
         filename: 'remoteEntry.js',
         remotes: {},
+        shared: {},
         runtimePlugins: [],
         shareScope: ['default', 'scope1'],
         shareStrategy: 'version-first',
@@ -2582,6 +2587,7 @@ describe('virtualRemoteEntry', () => {
         name: 'host',
         filename: 'remoteEntry.js',
         remotes: {},
+        shared: {},
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'loaded-first',
@@ -2643,6 +2649,7 @@ describe('virtualRemoteEntry', () => {
         name: 'host',
         filename: 'remoteEntry.js',
         remotes: {},
+        shared: {},
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',
@@ -2665,6 +2672,7 @@ describe('virtualRemoteEntry', () => {
         name: 'remote',
         filename: 'remoteEntry.js',
         remotes: {},
+        shared: {},
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',
@@ -2694,6 +2702,7 @@ describe('virtualRemoteEntry', () => {
         name: 'remote',
         filename: 'remoteEntry.js',
         remotes: {},
+        shared: {},
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',
@@ -2718,6 +2727,7 @@ describe('virtualRemoteEntry', () => {
         name: 'remote',
         filename: 'remoteEntry.js',
         remotes: {},
+        shared: {},
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',
@@ -2739,6 +2749,7 @@ describe('virtualRemoteEntry', () => {
           name: 'host',
           filename: 'remoteEntry.js',
           remotes: {},
+          shared: {},
           runtimePlugins: [],
           shareScope,
           shareStrategy: 'version-first',
@@ -2762,6 +2773,7 @@ describe('virtualRemoteEntry', () => {
         name: 'remote',
         filename: 'remoteEntry.js',
         remotes: {},
+        shared: {},
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',
@@ -3055,8 +3067,8 @@ describe('virtualRemoteEntry', () => {
 
     const code = mod.generateLocalSharedImportMap(normalizedOptionsMock);
 
-    expect(code).toContain('alias: "catalog"');
-    expect(code).toMatch(/name: "[^"]+__mf_owner__\d+__catalog"/);
+    expect(code).toContain('"alias":"catalog"');
+    expect(code).toMatch(/"name":"[^"]+__mf_owner__\d+__catalog"/);
   });
 
   it('includes version-first remotes registered without imported modules', async () => {
@@ -3073,8 +3085,8 @@ describe('virtualRemoteEntry', () => {
 
     const code = mod.generateLocalSharedImportMap(normalizedOptionsMock);
 
-    expect(code).toContain('alias: "catalog"');
-    expect(code).toMatch(/name: "[^"]+__mf_owner__\d+__catalog"/);
+    expect(code).toContain('"alias":"catalog"');
+    expect(code).toMatch(/"name":"[^"]+__mf_owner__\d+__catalog"/);
   });
 
   it('does not eagerly preload remotes during host auto init', async () => {

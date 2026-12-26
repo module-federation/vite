@@ -25,9 +25,8 @@ interface ExposesItem {
 export interface NormalizedShared {
   [key: string]: ShareItem;
 }
-export interface NormalizedRemote extends RemoteObjectConfig {
-  type: string;
-}
+export type NormalizedRemote = RemoteObjectConfig &
+  Required<Pick<RemoteObjectConfig, 'type' | 'entryGlobalName' | 'shareScope'>>;
 export interface RemoteObjectConfig {
   type?: string;
   name: string;
@@ -52,42 +51,30 @@ function warnOnReservedInternalNamePrefix(name: string, kind: 'containerName' | 
 }
 
 function normalizeExposesItem(item: string | ExposesItem): ExposesItem {
-  let importPath: string = '';
-  if (typeof item === 'string') {
-    importPath = item;
-  }
-  if (typeof item === 'object') {
-    importPath = item.import;
-    if (item.cssInjection) return { import: importPath, cssInjection: item.cssInjection };
-  }
-  return {
-    import: importPath,
-  };
+  if (typeof item === 'string') return { import: item };
+
+  const { import: importPath, cssInjection } = item;
+  return cssInjection ? { import: importPath, cssInjection } : { import: importPath };
 }
 
 function normalizeExposes(
   exposes: ModuleFederationOptions['exposes']
 ): Record<string, ExposesItem> {
-  if (!exposes) return {};
-  const res: Record<string, ExposesItem> = {};
-  Object.keys(exposes).forEach((key) => {
-    res[key] = normalizeExposesItem(exposes[key]);
-  });
-  return res;
+  return Object.fromEntries(
+    Object.entries(exposes ?? {}).map(([key, item]) => [key, normalizeExposesItem(item)])
+  );
 }
 
 export function normalizeRemotes(
   remotes: ModuleFederationOptions['remotes'],
   defaultShareScope = 'default'
 ): Record<string, NormalizedRemote> {
-  if (!remotes) return {};
-  const result: Record<string, NormalizedRemote> = {};
-  if (typeof remotes === 'object') {
-    Object.keys(remotes).forEach((key) => {
-      result[key] = normalizeRemoteItem(key, remotes[key], defaultShareScope);
-    });
-  }
-  return result;
+  return Object.fromEntries(
+    Object.entries(remotes ?? {}).map(([key, remote]) => [
+      key,
+      normalizeRemoteItem(key, remote, defaultShareScope),
+    ])
+  );
 }
 
 function warnOmittedObjectRemoteType(remoteKey: string): void {
@@ -97,50 +84,40 @@ function warnOmittedObjectRemoteType(remoteKey: string): void {
   );
 }
 
+function parseRemote(remote: string): Pick<NormalizedRemote, 'entry' | 'entryGlobalName'> {
+  // Scoped packages start with '@', so the name/entry separator is the
+  // first '@' after the optional scope prefix, not the last '@' overall.
+  let separatorIndex = remote.startsWith('@') ? remote.indexOf('@', 1) : remote.indexOf('@');
+  // An unscoped name has no path separator, so a '/' or '\\' before the '@'
+  // means a URL or path with no `name@` prefix
+  // (`https://unpkg.com/app@1.2.0/mf-manifest.json`, `packages/@acme/remote/…`).
+  if (!remote.startsWith('@') && /[\\/]/.test(remote.slice(0, Math.max(separatorIndex, 0)))) {
+    separatorIndex = -1;
+  }
+
+  return separatorIndex > 0
+    ? { entryGlobalName: remote.slice(0, separatorIndex), entry: remote.slice(separatorIndex + 1) }
+    : { entryGlobalName: remote, entry: remote };
+}
+
 function normalizeRemoteItem(
   key: string,
   remote: string | RemoteObjectConfig,
   defaultShareScope: string
 ): NormalizedRemote {
   warnOnReservedInternalNamePrefix(key, 'remoteAlias');
-  if (typeof remote === 'string') {
-    // Scoped packages start with '@', so the name/entry separator is the
-    // first '@' after the optional scope prefix, not the last '@' overall.
-    let separatorIndex = remote.startsWith('@') ? remote.indexOf('@', 1) : remote.indexOf('@');
-    // An unscoped name has no path separator, so a '/' or '\\' before the '@'
-    // means a URL or path with no `name@` prefix
-    // (`https://unpkg.com/app@1.2.0/mf-manifest.json`, `packages/@acme/remote/…`).
-    if (!remote.startsWith('@') && /[\\/]/.test(remote.slice(0, Math.max(separatorIndex, 0)))) {
-      separatorIndex = -1;
-    }
-    let entryGlobalName: string;
-    let entry: string;
-    if (separatorIndex > 0) {
-      entryGlobalName = remote.slice(0, separatorIndex);
-      entry = remote.slice(separatorIndex + 1);
-    } else {
-      entryGlobalName = remote;
-      entry = remote;
-    }
-    return {
-      type: 'var',
-      name: key,
-      internalName: toInternalModuleFederationName(key),
-      entry,
-      entryGlobalName,
-      shareScope: defaultShareScope,
-    };
-  }
 
-  if (!remote.type) warnOmittedObjectRemoteType(key);
+  const config: RemoteObjectConfig =
+    typeof remote === 'string' ? { type: 'var', name: key, ...parseRemote(remote) } : remote;
+  if (!config.type) warnOmittedObjectRemoteType(key);
 
   return {
-    ...remote,
-    type: remote.type || 'var',
-    name: remote.name ?? key,
-    internalName: toInternalModuleFederationName(remote.name || key),
-    shareScope: remote.shareScope ?? defaultShareScope,
-    entryGlobalName: remote.entryGlobalName ?? key,
+    ...config,
+    type: config.type || 'var',
+    name: config.name ?? key,
+    internalName: toInternalModuleFederationName(config.name || key),
+    shareScope: config.shareScope ?? defaultShareScope,
+    entryGlobalName: config.entryGlobalName ?? key,
   };
 }
 
@@ -377,82 +354,62 @@ function normalizeShareItem(
   shareItem: string | SharedOption,
   defaultShareScope: string
 ): ShareItem {
-  const treeShaking = typeof shareItem === 'object' ? shareItem.treeShaking : undefined;
+  // `pkg: '^1.2.0'` is the webpack/rspack shorthand for `pkg: { requiredVersion: '^1.2.0' }`.
+  const isVersionShorthand =
+    typeof shareItem === 'string' && shareItem !== key && isUsableRequiredVersion(shareItem);
+  const name = typeof shareItem === 'string' && !isVersionShorthand ? shareItem : key;
+  const config: SharedOption =
+    typeof shareItem === 'object'
+      ? shareItem
+      : isVersionShorthand
+        ? { requiredVersion: shareItem }
+        : {};
+  const { treeShaking } = config;
+  const request = config.request ?? key;
+  const shareKey = config.shareKey ?? key;
+
   if (treeShaking && treeShaking.mode !== 'server-calc' && treeShaking.mode !== 'runtime-infer') {
     throw createModuleFederationError(
       `Invalid shared config for "${key}": treeShaking.mode must be either "server-calc" or "runtime-infer".`
     );
   }
-  if (treeShaking && typeof shareItem === 'object' && shareItem.eager) {
+  if (treeShaking && config.eager) {
     throw createModuleFederationError(
       `Invalid shared config for "${key}": cannot use both "eager: true" and "treeShaking.mode" simultaneously. Choose one strategy.`
     );
   }
-  if (typeof shareItem === 'object') {
-    // A prefix request appends the concrete remainder to the share key, so a
-    // non-prefix share key would produce a malformed runtime key.
-    const request = typeof shareItem.request === 'string' ? shareItem.request : key;
-    const shareKey = typeof shareItem.shareKey === 'string' ? shareItem.shareKey : key;
-    if (request.endsWith('/') !== shareKey.endsWith('/')) {
-      throw createModuleFederationError(
-        `Invalid shared config for "${key}": "request" and "shareKey" must both end with "/" for a prefix share, or neither. Got request "${request}" and shareKey "${shareKey}".`
-      );
-    }
+  // A prefix request appends the concrete remainder to the share key, so a
+  // non-prefix share key would produce a malformed runtime key.
+  if (request.endsWith('/') !== shareKey.endsWith('/')) {
+    throw createModuleFederationError(
+      `Invalid shared config for "${key}": "request" and "shareKey" must both end with "/" for a prefix share, or neither. Got request "${request}" and shareKey "${shareKey}".`
+    );
   }
-  if (
-    treeShaking?.mode === 'runtime-infer' &&
-    typeof shareItem === 'object' &&
-    shareItem.singleton
-  ) {
+  if (treeShaking?.mode === 'runtime-infer' && config.singleton) {
     mfWarn(
       `Shared singleton "${key}" uses runtime-infer tree shaking, which may load both a tree-shaken bundle and a full bundle when consumers require different exports. ` +
         'Prefer server-calc for singleton dependencies. If runtime-infer is required, expand usedExports to reduce this risk.'
     );
   }
 
-  // `pkg: '^1.2.0'` is the webpack/rspack shorthand for `pkg: { requiredVersion: '^1.2.0' }`.
-  const isVersionShorthand =
-    typeof shareItem === 'string' && shareItem !== key && isUsableRequiredVersion(shareItem);
-  const config =
-    typeof shareItem === 'object'
-      ? shareItem
-      : isVersionShorthand
-        ? { requiredVersion: shareItem }
-        : {};
   const { version, requiredVersion } = resolveSharedVersion(key, config, getPackageDetectionCwd());
-  if (typeof shareItem === 'string') {
-    const result = {
-      name: isVersionShorthand ? key : shareItem,
-      version,
-      scope: defaultShareScope,
-      from: '',
-      shareConfig: {
-        import: undefined,
-        singleton: false,
-        eager: false,
-        requiredVersion,
-      },
-    } satisfies ShareItem;
-    sharedVersionConfigs.set(result, { ...config });
-    return result;
-  }
   const result: ShareItem = {
-    name: key,
+    name,
     from: '',
     version,
-    scope: shareItem.shareScope || defaultShareScope,
+    scope: config.shareScope || defaultShareScope,
     shareConfig: {
-      import: shareItem.import,
-      singleton: shareItem.singleton || false,
-      eager: shareItem.eager || false,
+      import: config.import,
+      singleton: config.singleton || false,
+      eager: config.eager || false,
       requiredVersion,
-      strictVersion: !!shareItem.strictVersion,
-      ...(shareItem.request !== undefined ? { request: shareItem.request } : {}),
-      ...(shareItem.shareKey !== undefined ? { shareKey: shareItem.shareKey } : {}),
-      ...(shareItem.allowNodeModulesSuffixMatch !== undefined
-        ? { allowNodeModulesSuffixMatch: shareItem.allowNodeModulesSuffixMatch }
+      strictVersion: !!config.strictVersion,
+      ...(config.request !== undefined ? { request: config.request } : {}),
+      ...(config.shareKey !== undefined ? { shareKey: config.shareKey } : {}),
+      ...(config.allowNodeModulesSuffixMatch !== undefined
+        ? { allowNodeModulesSuffixMatch: config.allowNodeModulesSuffixMatch }
         : {}),
-      ...(shareItem.suppressMissingImportWarning ? { suppressMissingImportWarning: true } : {}),
+      ...(config.suppressMissingImportWarning ? { suppressMissingImportWarning: true } : {}),
       ...(treeShaking ? { treeShaking: { ...treeShaking } } : {}),
     },
   };
@@ -488,64 +445,47 @@ function normalizeShared(
   defaultShareScope = 'default'
 ): NormalizedShared {
   explicitSharedKeys = new Set();
-  if (!shared) return {};
   const result: NormalizedShared = {};
   const sourceEntries: Array<[string, string | SharedOption]> = [];
-  if (Array.isArray(shared)) {
-    shared.forEach((key) => {
-      if (isModuleFederationRuntimePackage(key)) return;
-      const normalizedKey = normalizeSharedKey(key);
-      const hadConfiguredPackageSubpath =
-        result[normalizedKey]?.shareConfig?.__mfConfiguredPackageSubpath === true;
-      result[normalizedKey] = normalizeShareItem(normalizedKey, normalizedKey, defaultShareScope);
-      if (key.endsWith('/') || hadConfiguredPackageSubpath) {
-        result[normalizedKey].shareConfig.__mfConfiguredPackageSubpath = true;
-      }
-      explicitSharedKeys.add(normalizedKey);
-      sourceEntries.push([normalizedKey, normalizedKey]);
-    });
-  } else if (typeof shared === 'object') {
-    Object.keys(shared).forEach((key) => {
-      if (isModuleFederationRuntimePackage(key)) return;
-      const normalizedKey = normalizeSharedKey(key);
-      const value = shared[key];
-      const option = typeof value === 'object' ? value : undefined;
-      // Updated per package, never cleared: another federation instance keeps its own entries.
-      localSourcePackages[
-        typeof option?.import === 'string' &&
-        (option.import.startsWith('.') || path.isAbsolute(option.import))
-          ? 'add'
-          : 'delete'
-      ](getPackageName(normalizedKey));
-      const hadConfiguredPackageSubpath =
-        result[normalizedKey]?.shareConfig?.__mfConfiguredPackageSubpath === true;
-      result[normalizedKey] = normalizeShareItem(normalizedKey, value, defaultShareScope);
-      const requestIsPrefix = typeof option?.request === 'string' && option.request.endsWith('/');
-      if (key.endsWith('/') || requestIsPrefix || hadConfiguredPackageSubpath) {
-        result[normalizedKey].shareConfig.__mfConfiguredPackageSubpath = true;
-      }
-      explicitSharedKeys.add(normalizedKey);
-      sourceEntries.push([normalizedKey, value]);
-    });
+  const configuredEntries: typeof sourceEntries = Array.isArray(shared)
+    ? shared.map((key) => [key, {}])
+    : Object.entries(shared ?? {});
+
+  for (const [key, value] of configuredEntries) {
+    if (isModuleFederationRuntimePackage(key)) continue;
+
+    const normalizedKey = normalizeSharedKey(key);
+    const option = typeof value === 'object' ? value : {};
+    // Updated per package, never cleared: another federation instance keeps its own entries.
+    localSourcePackages[
+      typeof option.import === 'string' &&
+      (option.import.startsWith('.') || path.isAbsolute(option.import))
+        ? 'add'
+        : 'delete'
+    ](getPackageName(normalizedKey));
+
+    const hadConfiguredPackageSubpath =
+      result[normalizedKey]?.shareConfig.__mfConfiguredPackageSubpath === true;
+    result[normalizedKey] = normalizeShareItem(normalizedKey, value, defaultShareScope);
+    if (key.endsWith('/') || option.request?.endsWith('/') || hadConfiguredPackageSubpath) {
+      result[normalizedKey].shareConfig.__mfConfiguredPackageSubpath = true;
+    }
+
+    explicitSharedKeys.add(normalizedKey);
+    sourceEntries.push([normalizedKey, value]);
   }
 
-  sourceEntries.forEach(([key, value]) => {
+  for (const [key, value] of sourceEntries) {
     for (const subpathShare of getLitExportSubpathShares(key)) {
-      if (result[subpathShare]) continue;
-      result[subpathShare] = normalizeShareItem(subpathShare, value, defaultShareScope);
+      result[subpathShare] ??= normalizeShareItem(subpathShare, value, defaultShareScope);
     }
-  });
+  }
 
   return result;
 }
 
 function isModuleFederationRuntimePackage(key: string): boolean {
   return key === '@module-federation/runtime' || key === '@module-federation/runtime-core';
-}
-
-function normalizeLibrary(library: ModuleFederationOptions['library']) {
-  if (!library) return undefined;
-  return library;
 }
 
 export interface PluginManifestOptions {
@@ -578,16 +518,9 @@ export function resolveDisableAssetsAnalyze(
 }
 
 function normalizeManifest(manifest: ModuleFederationOptions['manifest']) {
-  if (manifest === undefined) {
-    return undefined;
-  }
-  if (typeof manifest === 'boolean') {
-    return manifest;
-  }
-  return {
-    ...manifest,
-    fileName: manifest.fileName || 'mf-manifest.json',
-  };
+  return typeof manifest === 'object'
+    ? { ...manifest, fileName: manifest.fileName || 'mf-manifest.json' }
+    : manifest;
 }
 
 function normalizeExperiments(
@@ -939,15 +872,15 @@ function resolveRuntimeImplementation(): string {
 }
 
 export function hasRemotes(options: NormalizedModuleFederationOptions) {
-  return Object.keys(options.remotes || {}).length > 0;
+  return Object.keys(options.remotes).length > 0;
 }
 
 export function hasShared(options: NormalizedModuleFederationOptions) {
-  return Object.keys(options.shared || {}).length > 0;
+  return Object.keys(options.shared).length > 0;
 }
 
 export function isRemoteContainer(options: NormalizedModuleFederationOptions) {
-  return Object.keys(options.exposes || {}).length > 0;
+  return Object.keys(options.exposes).length > 0;
 }
 
 export function isRemoteOnlyContainer(options: NormalizedModuleFederationOptions) {
@@ -1011,7 +944,7 @@ export function normalizeModuleFederationOptions(
       (options as { ssrEnvironment?: string }).ssrEnvironment
     ),
     internalName: toInternalModuleFederationName(options.name),
-    library: normalizeLibrary(options.library),
+    library: options.library || undefined,
     name: options.name,
     // remoteType: options.remoteType,
     remotes: normalizeRemotes(options.remotes, defaultShareScope),

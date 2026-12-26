@@ -34,7 +34,7 @@ import {
   getRuntimeInitResolveBootstrapCode,
   getRuntimeInitStatusImportId,
   getRuntimeModuleCacheBootstrapCode,
-  getRuntimeRemoteAlias,
+  getSsrRuntimeRemotes,
   MODULE_CACHE_SHARE_SCOPE_KEY,
 } from './virtualRuntimeInitStatus';
 import {
@@ -431,24 +431,7 @@ export function generateLocalSharedImportMap(
         .filter((x) => x !== null)
         .join(',')}
     }
-      const usedRemotes = [${Object.keys(getUsedRemotesMap(resolvedOptions))
-        .map((key) => {
-          const remote = resolvedOptions.remotes[key];
-          if (!remote) return null;
-          return `
-                {
-                  alias: ${toSafeJsLiteral(key)},
-                  entryGlobalName: ${toSafeJsLiteral(remote.entryGlobalName)},
-                  name: ${toSafeJsLiteral(getRuntimeRemoteAlias(key, resolvedOptions))},
-                  type: ${toSafeJsLiteral(remote.type)},
-                  entry: ${toSafeJsLiteral(remote.entry)},
-                  shareScope: ${toSafeJsLiteral(remote.shareScope ?? 'default')},
-                }
-          `;
-        })
-        .filter((x) => x !== null)
-        .join(',')}
-      ]
+      const usedRemotes = ${toSafeJsLiteral(getSsrRuntimeRemotes(resolvedOptions, Object.keys(getUsedRemotesMap(resolvedOptions))))};
       // Ordered here, not in hostInit: this module is generated after the build has resolved
       // every share, alias-only ones included (#1630).
       const shareBatches = ${toSafeJsLiteral(getShareBatches(resolvedOptions, false))};
@@ -481,16 +464,10 @@ function getOrderedUsedShares(options: NormalizedModuleFederationOptions) {
     shares.add(shareItem ? getCanonicalSharedKey(pkg, shareItem) : pkg);
   };
   used.forEach(addShare);
-  Object.keys(options.shared ?? {}).forEach((pkg) => {
-    const share = options.shared?.[pkg];
-    if (share && !getSharedRequest(pkg, share).endsWith('/')) addShare(pkg);
-  });
-  for (const [pkg, share] of Object.entries(options.shared ?? {})) {
-    if (share.shareConfig.eager && getSharedRequest(pkg, share).endsWith('/')) {
-      for (const concrete of expandSharedPrefixKey(getSharedRequest(pkg, share), used)) {
-        addShare(concrete);
-      }
-    }
+  for (const [pkg, share] of Object.entries(options.shared)) {
+    const request = getSharedRequest(pkg, share);
+    if (!request.endsWith('/')) addShare(pkg);
+    else if (share.shareConfig.eager) expandSharedPrefixKey(request, used).forEach(addShare);
   }
   const sorted = Array.from(shares).sort((a, b) => {
     const priority = (pkg: string) =>
@@ -500,10 +477,23 @@ function getOrderedUsedShares(options: NormalizedModuleFederationOptions) {
   return orderSharedDependenciesFirst(sorted, options);
 }
 
+function getSharePackageDependencies(pkg: string): string[] {
+  const packageJson = (getInstalledPackageJson(pkg) ?? getInstalledPackageJson(getPackageName(pkg)))
+    ?.packageJson;
+
+  return Object.keys({
+    ...packageJson?.dependencies,
+    ...packageJson?.peerDependencies,
+    ...packageJson?.optionalDependencies,
+    // Optional peers (e.g. react-query -> react-dom) can still be imported at evaluation.
+    ...packageJson?.peerDependenciesMeta,
+  });
+}
+
 function getMaterializedShares(options: NormalizedModuleFederationOptions) {
   const shares = new Set(materializedSharesByOptions.get(options));
   const usedForEager = usedSharesByOptions.get(options) ?? [];
-  for (const [pkg, share] of Object.entries(options.shared ?? {})) {
+  for (const [pkg, share] of Object.entries(options.shared)) {
     if (!share.shareConfig.eager) continue;
     const request = getSharedRequest(pkg, share);
     if (request.endsWith('/')) {
@@ -541,17 +531,7 @@ function getMaterializedShares(options: NormalizedModuleFederationOptions) {
         pending.push(imported);
       }
     }
-    const packageName = getPackageName(pkg);
-    const packageJson =
-      getInstalledPackageJson(pkg)?.packageJson ??
-      (pkg !== packageName ? getInstalledPackageJson(packageName)?.packageJson : undefined);
-    const dependencies = {
-      ...(packageJson?.dependencies || {}),
-      ...(packageJson?.peerDependencies || {}),
-      ...(packageJson?.optionalDependencies || {}),
-      ...(packageJson?.peerDependenciesMeta || {}),
-    };
-    for (const dependency of Object.keys(dependencies)) {
+    for (const dependency of getSharePackageDependencies(pkg)) {
       for (const sharedDependency of sharedKeysByPackage.get(dependency) ?? []) {
         if (shares.has(sharedDependency)) continue;
         if (isBuild && sharedDependency !== dependency) continue;
@@ -637,17 +617,7 @@ function getSharePrerequisites(ordered: string[], options: NormalizedModuleFeder
       continue;
     }
     const packageName = getPackageName(pkg);
-    const packageJson =
-      getInstalledPackageJson(pkg)?.packageJson ??
-      (pkg !== packageName ? getInstalledPackageJson(packageName)?.packageJson : undefined);
-    const dependencies = {
-      ...(packageJson?.dependencies || {}),
-      ...(packageJson?.peerDependencies || {}),
-      ...(packageJson?.optionalDependencies || {}),
-      // Optional peers (e.g. react-query -> react-dom) can still be imported at evaluation.
-      ...(packageJson?.peerDependenciesMeta || {}),
-    };
-    const prerequisites = Object.keys(dependencies).flatMap((dependency) =>
+    const prerequisites = getSharePackageDependencies(pkg).flatMap((dependency) =>
       roots.has(dependency) ? [dependency] : (subpaths.get(dependency) ?? [])
     );
     if (pkg !== packageName && (packageName === 'react' || packageName === 'react-dom')) {
@@ -714,16 +684,7 @@ function orderSharedDependenciesFirst(
       return;
     }
     const packageName = getPackageName(pkg);
-    const packageJson =
-      getInstalledPackageJson(pkg)?.packageJson ??
-      (pkg !== packageName ? getInstalledPackageJson(packageName)?.packageJson : undefined);
-    const dependencies = {
-      ...(packageJson?.dependencies || {}),
-      ...(packageJson?.peerDependencies || {}),
-      ...(packageJson?.optionalDependencies || {}),
-      ...(packageJson?.peerDependenciesMeta || {}),
-    };
-    Object.keys(dependencies).forEach((dependency) => {
+    getSharePackageDependencies(pkg).forEach((dependency) => {
       const sharedDependency = sharedKeyByPackageName.get(dependency);
       if (sharedDependency === dependency) visit(dependency);
       else subpathKeysByPackageName.get(dependency)?.forEach(visit);
@@ -1557,8 +1518,8 @@ export function generateRemoteEntry(
   isSsrBuild = false
 ): string {
   const needsSharedProviderSelectionHelper = hasShared(options);
-  const hasTreeShakingShared = Object.values(options.shared ?? {}).some(
-    (share) => !!share?.shareConfig.treeShaking
+  const hasTreeShakingShared = Object.values(options.shared).some(
+    (share) => !!share.shareConfig.treeShaking
   );
   const hasMultipleShareScopes = Array.isArray(options.shareScope);
   // The map holds metadata and dynamic imports, so the entry can carry it and save a
@@ -1566,7 +1527,7 @@ export function generateRemoteEntry(
   // pluginLazyConsumeOnlyShares treats its chunk differently (import: false).
   const bundleSharedImportMap =
     command === 'build' &&
-    !Object.values(options.shared ?? {}).some(
+    !Object.values(options.shared).some(
       ({ shareConfig }) =>
         shareConfig.eager || shareConfig.treeShaking || shareConfig.import === false
     );

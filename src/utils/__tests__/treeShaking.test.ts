@@ -31,7 +31,7 @@ function createShareItem(treeShaking?: TreeShakingConfig): ShareItem {
 }
 
 // Tree-shaking state is keyed by the options object; one instance stands in for a federation() call.
-const federationOptions = {} as NormalizedModuleFederationOptions;
+const federationOptions = { shared: {} } as NormalizedModuleFederationOptions;
 
 const antdShare = createShareItem({ mode: 'runtime-infer' });
 const lodashPrefixShare = createShareItem({ mode: 'runtime-infer' });

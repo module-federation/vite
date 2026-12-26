@@ -32,6 +32,7 @@ async function generateBootstrap(
       shared: {},
       exposes: {},
       experiments: { provideExternalRuntime },
+      runtimePlugins: [],
       remotes: {
         remote: {
           entry: REMOTE_ENTRY,

@@ -15,7 +15,7 @@ import {
   refreshRemoteModuleForEnvironment,
   resolveRemoteInitMode,
 } from '../virtualRemotes';
-import { getRuntimeRemoteAlias } from '../virtualRuntimeInitStatus';
+import { getRuntimeRemote } from '../virtualRuntimeInitStatus';
 import { filterStaticRemotes } from './staticRemotes';
 
 it('classifies an expose as dynamic-only until a static import is seen', () => {
@@ -103,7 +103,7 @@ const hostOptions: NormalizedModuleFederationOptions = {
   },
 };
 
-const scopedName = (alias: string) => getRuntimeRemoteAlias(alias, hostOptions);
+const scopedName = (alias: string) => getRuntimeRemote(alias, hostOptions).id;
 
 function runGeneratedRemoteModule(
   code: string,

@@ -1,8 +1,5 @@
 import VirtualModule from '../utils/VirtualModule';
-import type {
-  NormalizedModuleFederationOptions,
-  NormalizedRemote,
-} from '../utils/normalizeModuleFederationOptions';
+import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import { SERVER_ENV_GUARD } from '../utils/ssrCapabilities';
 import { isReactServerConditions } from '../utils/sharedExportConditions';
 import { toSafeJsLiteral } from '../utils/serializeRuntimeOptions';
@@ -42,27 +39,28 @@ export function getRuntimeRemoteCachePrefix(options: NormalizedModuleFederationO
   return `${getRuntimeInitStatusImportId(options)}::`;
 }
 
-export function getRuntimeRemoteAlias(alias: string, options: NormalizedModuleFederationOptions) {
-  return `${getFederationScopeKey(options)}__${alias}`;
+export function getRuntimeRemote(id: string, options: NormalizedModuleFederationOptions) {
+  const [alias] = Object.keys(options.remotes)
+    .filter((name) => id === name || id.startsWith(name + '/'))
+    .sort((a, b) => b.length - a.length);
+  if (!alias) return { id, registration: undefined };
+
+  const { entryGlobalName, entry, type, shareScope } = options.remotes[alias];
+  const name = `${getFederationScopeKey(options)}__${alias}`;
+
+  return {
+    id: name + id.slice(alias.length),
+    registration: { alias, entryGlobalName, name, entry, type, shareScope },
+  };
 }
 
-type SsrRuntimeRemote = Pick<
-  NormalizedRemote,
-  'name' | 'entry' | 'type' | 'entryGlobalName' | 'shareScope'
-> & { alias?: string };
+type SsrRuntimeRemote = NonNullable<ReturnType<typeof getRuntimeRemote>['registration']>;
 
 export function getSsrRuntimeRemotes(
-  remotes: NormalizedModuleFederationOptions['remotes'],
-  options: NormalizedModuleFederationOptions
+  options: NormalizedModuleFederationOptions,
+  aliases = Object.keys(options.remotes)
 ) {
-  return Object.entries(remotes).map(([alias, item]) => ({
-    alias,
-    entryGlobalName: item.entryGlobalName,
-    name: getRuntimeRemoteAlias(alias, options),
-    entry: item.entry,
-    type: item.type,
-    shareScope: item.shareScope ?? 'default',
-  }));
+  return aliases.flatMap((alias) => getRuntimeRemote(alias, options).registration ?? []);
 }
 
 export function getRuntimeInitGlobalKey(ownerImportId: string) {
