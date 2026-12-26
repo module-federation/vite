@@ -1,4 +1,4 @@
-import { cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -120,53 +120,68 @@ async function readNegotiatedSharedVersions(
 }
 
 describe('version-first singleton static import browser bootstrap', () => {
-  it('loads a lazy remote when only an alias resolves a shared package', async () => {
-    const workspace = await mkdtemp(path.join(tmpdir(), 'mf-alias-share-lazy-remote-'));
-    const remoteDir = path.join(workspace, 'remote');
-    const hostDir = path.join(workspace, 'host');
-    const servers: StaticServer[] = [];
-    const browser = await createBrowser();
+  it.each(['Vite', 'npm'])(
+    'loads a lazy remote when a shared package is aliased through %s',
+    async (aliasKind) => {
+      const previousCwd = getPackageDetectionCwd();
+      const workspace = await realpath(await mkdtemp(path.join(tmpdir(), 'mf-alias-share-')));
+      const hostRoot = path.join(workspace, 'host');
+      const packageDir = path.join(hostRoot, 'node_modules/shared-lib');
+      const alias: Record<string, string> = {};
+      const servers: StaticServer[] = [];
+      const browser = await createBrowser();
 
-    try {
-      await buildFixtureTo('version-first-singleton-remote', remoteDir, {
-        ...remoteOptions,
-        shared: {},
-      });
-      const remote = await serveDirectory(remoteDir);
-      servers.push(remote);
+      try {
+        await cp(path.join(FIXTURES, 'version-first-singleton-host'), hostRoot, {
+          recursive: true,
+        });
 
-      const hostFixture = path.join(FIXTURES, 'version-first-singleton-host');
-      await buildFixture({
-        fixture: FIXTURES,
-        mfOptions: hostOptions(`${remote.origin}/remoteEntry.js`),
-        viteConfig: {
-          resolve: { alias: { 'shared-lib': path.join(hostFixture, 'commented-shared.js') } },
-          build: {
-            write: true,
-            outDir: hostDir,
-            rollupOptions: { input: path.join(hostFixture, 'index.html') },
-          },
-        },
-      });
-      const host = await serveDirectory(hostDir);
-      servers.push(host);
+        if (aliasKind === 'Vite') {
+          await rm(packageDir, { recursive: true });
+          alias['shared-lib'] = path.join(hostRoot, 'commented-shared.js');
+        } else {
+          await writeFile(
+            path.join(packageDir, 'package.json'),
+            JSON.stringify({ name: '@scope/original-lib', version: '1.0.0', type: 'module' })
+          );
+        }
 
-      const page = await browser.newPage();
-      const pageErrors: string[] = [];
-      page.on('pageerror', (error) => pageErrors.push(error.message));
-      await page.goto(`${host.origin}/version-first-singleton-host/index.html`);
+        const remoteDir = path.join(workspace, 'remote-dist');
+        await buildFixtureTo('version-first-singleton-remote', remoteDir, {
+          ...remoteOptions,
+          shared: {},
+        });
+        const remote = await serveDirectory(remoteDir);
+        servers.push(remote);
 
-      await expect
-        .poll(async () => pageErrors.join() || (await page.textContent('#app')), {
-          timeout: 15_000,
-        })
-        .toBe('host:1.0.0 remote:1.5.0');
-    } finally {
-      await browser.close();
-      await Promise.all(servers.map((server) => server.close()));
-      await rm(workspace, { recursive: true, force: true });
-    }
-  }, 60_000);
+        const hostDir = path.join(workspace, 'host-dist');
+        await buildFixture({
+          fixture: hostRoot,
+          mfOptions: hostOptions(`${remote.origin}/remoteEntry.js`),
+          viteConfig: { resolve: { alias }, build: { write: true, outDir: hostDir } },
+        });
+        const host = await serveDirectory(hostDir);
+        servers.push(host);
+
+        const page = await browser.newPage();
+        const pageErrors: string[] = [];
+        page.on('pageerror', (error) => pageErrors.push(error.message));
+        await page.goto(host.origin);
+
+        await expect
+          .poll(async () => pageErrors.join() || (await page.textContent('#app')), {
+            timeout: 15_000,
+          })
+          .toBe('host:1.0.0 remote:1.5.0');
+      } finally {
+        await browser.close();
+        await Promise.all(servers.map((server) => server.close()));
+        await rm(workspace, { recursive: true, force: true });
+        setPackageDetectionCwd(previousCwd);
+      }
+    },
+    60_000
+  );
 
   it('registers nested-prefix providers and selects the higher host version', async () => {
     const previousCwd = getPackageDetectionCwd();
