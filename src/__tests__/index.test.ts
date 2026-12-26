@@ -1191,17 +1191,19 @@ describe('module-federation-esm-shims', () => {
     expect(mfWarn).toHaveBeenCalledTimes(1);
   });
 
-  it('groups only the configured runtime entry and helpers in a Rolldown build', () => {
+  it('groups the configured runtime entry with its helpers and the preload helper in a Rolldown build', () => {
     const plugin = getEsmShimsPlugin({ react: {} });
     const config: any = { build: {} };
     runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
 
-    const name = federationNameFn(config.build.rolldownOptions.output);
+    const { groups } = config.build.rolldownOptions.output.codeSplitting;
+    const { test } = groups.find((g: any) => g.name === 'mf-runtime');
     const entry = getNormalizeModuleFederationOptions().implementation;
-    expect(name(entry)).toBe('mf-runtime');
-    expect(name(entry.replace(/index\.js$/, 'helpers.js'))).toBe('mf-runtime');
-    expect(name('/other/node_modules/@module-federation/runtime/dist/index.js')).toBeNull();
-    expect(name('/app/dist/helpers.js')).toBeNull();
+    expect(test(entry)).toBe(true);
+    expect(test(entry.replace(/index\.js$/, 'helpers.js'))).toBe(true);
+    expect(test('\0vite/preload-helper.js')).toBe(true);
+    expect(test('/other/node_modules/@module-federation/runtime/dist/index.js')).toBe(false);
+    expect(test('/app/dist/helpers.js')).toBe(false);
   });
 
   it('leaves consume-only loadShare wrappers to the bundler instead of a chunk each', () => {
@@ -1304,7 +1306,7 @@ describe('module-federation-esm-shims', () => {
     // Running config() again neither duplicates groups nor drops the user group.
     runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
     const groupsAfterRerun = config.build.rolldownOptions.output.codeSplitting.groups;
-    expect(groupsAfterRerun).toHaveLength(3);
+    expect(groupsAfterRerun).toHaveLength(4);
     expect(groupsAfterRerun.filter((g: any) => g.name === 'resource-bindings')).toHaveLength(1);
   });
 
