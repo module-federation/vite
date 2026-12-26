@@ -10,7 +10,7 @@ import {
   serveDirectory,
   type StaticServer,
 } from './helpers/browser';
-import { FIXTURES } from './helpers/build';
+import { buildFixture, FIXTURES } from './helpers/build';
 
 const remoteOptions = {
   name: 'remoteApp',
@@ -120,6 +120,54 @@ async function readNegotiatedSharedVersions(
 }
 
 describe('version-first singleton static import browser bootstrap', () => {
+  it('loads a lazy remote when only an alias resolves a shared package', async () => {
+    const workspace = await mkdtemp(path.join(tmpdir(), 'mf-alias-share-lazy-remote-'));
+    const remoteDir = path.join(workspace, 'remote');
+    const hostDir = path.join(workspace, 'host');
+    const servers: StaticServer[] = [];
+    const browser = await createBrowser();
+
+    try {
+      await buildFixtureTo('version-first-singleton-remote', remoteDir, {
+        ...remoteOptions,
+        shared: {},
+      });
+      const remote = await serveDirectory(remoteDir);
+      servers.push(remote);
+
+      const hostFixture = path.join(FIXTURES, 'version-first-singleton-host');
+      await buildFixture({
+        fixture: FIXTURES,
+        mfOptions: hostOptions(`${remote.origin}/remoteEntry.js`),
+        viteConfig: {
+          resolve: { alias: { 'shared-lib': path.join(hostFixture, 'commented-shared.js') } },
+          build: {
+            write: true,
+            outDir: hostDir,
+            rollupOptions: { input: path.join(hostFixture, 'index.html') },
+          },
+        },
+      });
+      const host = await serveDirectory(hostDir);
+      servers.push(host);
+
+      const page = await browser.newPage();
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+      await page.goto(`${host.origin}/version-first-singleton-host/index.html`);
+
+      await expect
+        .poll(async () => pageErrors.join() || (await page.textContent('#app')), {
+          timeout: 15_000,
+        })
+        .toBe('host:1.0.0 remote:1.5.0');
+    } finally {
+      await browser.close();
+      await Promise.all(servers.map((server) => server.close()));
+      await rm(workspace, { recursive: true, force: true });
+    }
+  }, 60_000);
+
   it('registers nested-prefix providers and selects the higher host version', async () => {
     const previousCwd = getPackageDetectionCwd();
     const workspace = await mkdtemp(path.resolve('node_modules/.nested-prefix-'));
