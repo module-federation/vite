@@ -34,7 +34,7 @@ describe('build', () => {
       const allCode = getAllChunkCode(output);
       expect(remoteEntry).toBeDefined();
       expect(allCode).toContain('basicRemote');
-      expect(allCode).toContain('localSharedImportMapPromise');
+      expect(allCode).toContain('getLocalSharedImportMap');
       expect(allCode).toContain('getExposesMap');
     });
 
@@ -60,10 +60,9 @@ describe('build', () => {
       const sharedImportMapChunk = chunks.find((chunk) =>
         chunk.moduleIds.some((id) => id.includes('virtual:mf-localSharedImportMap:'))
       );
-      expect(sharedImportMapChunk).toBeDefined();
-      expect(syncAssets).toContain(sharedImportMapChunk!.fileName);
-      // The exposes map is bundled into the remote entry itself, which is the
+      // The shared import map and the exposes map are bundled into the remote entry itself, which is the
       // container asset and not one of the expose's sync assets.
+      expect(sharedImportMapChunk?.fileName).toBe('remoteEntry.js');
       const exposesChunk = chunks.find((chunk) =>
         chunk.moduleIds.some((id) => id.includes('virtual:mf-exposes:'))
       );

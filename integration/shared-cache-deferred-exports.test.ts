@@ -74,6 +74,7 @@ async function importTestRemote(exposesSource: string): Promise<GeneratedRemoteM
   return (await import(
     dataUrl(
       remoteGenerated
+        .replace(/import \{usedShared as .*/, '')
         .replace('from "@module-federation/runtime"', `from ${JSON.stringify(runtimeStub)}`)
         .replace(
           `import __mfExposesMap from ${JSON.stringify(exposesImport)}`,

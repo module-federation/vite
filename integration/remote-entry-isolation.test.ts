@@ -42,9 +42,9 @@ describe('remote entry isolation', () => {
 
     const chunkNames = getChunkNames(output);
     expect(chunkNames.some((name) => name.includes('__loadShare__'))).toBe(true);
-    expect(chunkNames.some((name) => name.includes('localSharedImportMap'))).toBe(true);
+    expect(chunkNames.some((name) => name.includes('localSharedImportMap'))).toBe(false);
 
-    expect(allCode).toContain('localSharedImportMap');
+    expect(allCode).toContain('getLocalSharedImportMap');
     expect(remoteEntry!.code).not.toContain('__vite__mapDeps');
     expect(remoteEntry!.code).not.toMatch(
       /import\s*\{\s*_ as \w+\s*\}\s*from\s*["']\.\/assets\/.*TreeLoader/
@@ -62,7 +62,7 @@ describe('remote entry isolation', () => {
 
     expect(hostInit!.code).not.toContain('__loadShare__');
     expect(hostInit!.code).not.toContain('__vite__mapDeps');
-    expect(hostInit!.code).toContain('localSharedImportMap');
+    expect(hostInit!.code).toContain('getLocalSharedImportMap');
     expect(hostInit!.code).toContain('__mf_module_cache__');
     expect(hostInit!.code).not.toContain('virtual:mf-exposes');
   });
