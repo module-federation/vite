@@ -145,6 +145,18 @@ describe('createSharedSourceResolver', () => {
     expect(isSharedEntryLookup(aliased, importer, nestedOptions)).toBe(false);
   });
 
+  it.each([
+    ['lib/', 'lib'],
+    ['buffer/', 'buffer/'],
+  ])('resolves %s under a prefix share to %s', async (source, expected) => {
+    const resolver = createSharedSourceResolver(makeShared([source]), () => ({
+      root: '/repo',
+      conditions: [],
+    }));
+    const context = { resolve: async (id: string) => ({ id }) } as never;
+    expect(await resolver.resolve(context, source)).toBe(expected);
+  });
+
   it('matches an aliased share by its request, not its property name', async () => {
     const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'mf-vite-shared-source-')));
     tempDirs.push(root);
