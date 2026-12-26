@@ -5209,6 +5209,42 @@ describe('writeLoadShareModule', () => {
     expect(writeSyncSpy.mock.calls.at(-1)?.[0]).toContain('import * as __mfLocalShare');
   });
 
+  it.each(['loaded-first', 'version-first'] as const)(
+    'defers singleton fallbacks in dev remotes that have their own remotes (%s)',
+    (shareStrategy) => {
+      const write = (pkg: string, exposes?: Record<string, string>) => {
+        const shareItem: ShareItem = {
+          name: pkg,
+          from: '',
+          version: '3.5.0',
+          shareConfig: { singleton: true, strictVersion: false, requiredVersion: '^3.0.0' },
+          scope: 'default',
+        };
+        writeLoadShareModule(
+          pkg,
+          shareItem,
+          'serve',
+          normalizeModuleFederationOptions({
+            name: 'app1',
+            exposes,
+            remotes: { remote: 'remote@http://localhost:5001/remoteEntry.js' },
+            shared: { [pkg]: { singleton: true } },
+            shareStrategy,
+          })
+        );
+        return writeSyncSpy.mock.calls.at(-1)?.[0];
+      };
+
+      expect(write('vue', { './A': './src/A' })).not.toContain('import * as __mfLocalShare');
+      // React keeps the synchronous wrapper that carries the mixed-mode guard.
+      expect(write('react', { './A': './src/A' })).toContain('import * as __mfLocalShare');
+      if (shareStrategy === 'loaded-first') {
+        // A pure host is the provider, so its local copy is the one in use.
+        expect(write('vue')).toContain('import * as __mfLocalShare');
+      }
+    }
+  );
+
   it('keeps the static react-dom/client fallback in vinext entry-injected hosts', () => {
     // vinext's browser bootstrap calls hydrateRoot before a deferred import binds.
     hasPackageDependencyMock.mockImplementation((pkg) => pkg === 'vinext');

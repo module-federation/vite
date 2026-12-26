@@ -24,7 +24,6 @@ import {
   hasRemotes,
   isLocalOnlyContainer,
   isRemoteContainer,
-  isRemoteOnlyContainer,
   type NormalizedModuleFederationOptions,
   type NormalizedShared,
   type ShareItem,
@@ -2480,30 +2479,33 @@ export function writeLoadShareModule(
   const hasCompleteExportCoverage = detectedNamedExports !== undefined;
   const isSingleton = shareItem.shareConfig.singleton === true;
   const isWorkspaceSingleton = isWorkspacePackage && isSingleton;
-  // version-first negotiates a singleton against this container's remotes, so the local
-  // copy is only a fallback. A static import would evaluate it even when a remote's higher
-  // version is selected and run its top-level side effects twice (#1527); load it through
-  // import() only when init() leaves the cache empty. The React family keeps its
-  // synchronous wrapper, which carries the mixed-mode guard. A singleton read at
-  // module-evaluation time by a peer singleton with a federation-runtime dependency
-  // also stays synchronous: the bundler can place that peer on the remote entry's
-  // static graph, where it runs before init() publishes any share (#1196).
-  const negotiatesSingletonWithRemotes =
+  // The React family keeps its synchronous wrapper, which carries the mixed-mode guard.
+  // A singleton read at module-evaluation time by a peer singleton with a
+  // federation-runtime dependency also stays synchronous: the bundler can place that
+  // peer on the remote entry's static graph, where it runs before init() publishes any
+  // share (#1196).
+  const canDeferSingletonWithRemotes =
     isSingleton &&
-    !isReactFamilyShare(pkg) &&
-    options.shareStrategy === 'version-first' &&
     hasRemotes(options) &&
+    !isReactFamilyShare(pkg) &&
     // solid-js/web re-exports solid-js at evaluation time and would snapshot its unbound exports.
     pkg !== 'solid-js' &&
     !isSharedSingletonConsumedByPeer(pkg, options, true);
-  // A dev remote that also has remotes must not evaluate its unused local
-  // react-dom/client either: it fails React's version check against the
-  // host's react (#1646).
+  // version-first negotiates a singleton against this container's remotes, so the local
+  // copy is only a fallback. A static import would evaluate it even when a remote's higher
+  // version is selected and run its top-level side effects twice (#1527); load it through
+  // import() only when init() leaves the cache empty.
+  const negotiatesSingletonWithRemotes =
+    canDeferSingletonWithRemotes && options.shareStrategy === 'version-first';
+  // A dev remote must not evaluate its unused local copies either: next to the host's
+  // instance they download the package again and repeat its side effects. A remote that
+  // also has remotes keeps the exceptions above, apart from react-dom/client, which
+  // fails React's version check against the host's react (#1646).
   const servesRemoteSingletonFallback =
     command !== 'build' &&
     isSingleton &&
-    (isRemoteOnlyContainer(options) ||
-      (pkg === REACT_DOM_CLIENT_SHARE && isRemoteContainer(options)));
+    isRemoteContainer(options) &&
+    (!hasRemotes(options) || pkg === REACT_DOM_CLIENT_SHARE || canDeferSingletonWithRemotes);
   const usesDeferredSingletonFallback =
     hasCompleteExportCoverage &&
     shareItem.shareConfig.eager !== true &&
