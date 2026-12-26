@@ -4358,6 +4358,17 @@ describe('virtualRemoteEntry', () => {
     ['skips a provider that is initializing', { providerInit: ['default:alpha@1.0.0'] }, []],
     ['skips a provider another entry preloaded', { preloads: ['default:alpha@1.0.0'] }, []],
     ['skips a share another container provides', { external: { lib: () => ({}) } }, []],
+    ['lets the providing container preload', { external: 'host' }, ['https://host.test/alpha.js']],
+    [
+      'leaves the choice open while another remote can still register',
+      { external: 'host', remotes: [{}, {}] },
+      [],
+    ],
+    [
+      'preloads its own provider when it cannot adopt another one',
+      { external: 'host', share: { canLiveRebind: false } },
+      ['https://cdn.test/alpha.js'],
+    ],
   ])('%s', async (_name, page: Record<string, any>, expected) => {
     const shared = {
       name: 'alpha',
@@ -4381,15 +4392,19 @@ describe('virtualRemoteEntry', () => {
       shareScope: 'default',
       shareStrategy: 'loaded-first',
     } as any;
-    const code = mod
-      .generateRemoteEntry(options, 'virtual:exposes', 'build')
-      .replace(`"${mod.getSharePreloadsPlaceholder(options)}"`, '{"alpha":["./alpha.js"]}');
+    const code = mod.generateRemoteEntry(options, 'virtual:exposes', 'build');
     const links: { href: string }[] = [];
+    const external =
+      page.external === 'host'
+        ? { __mfPreload: () => links.push({ href: 'https://host.test/alpha.js' }) }
+        : page.external;
 
     await new Function(
       'document',
       '__mfModuleCache',
       '__mfGetExternalSharedProvider',
+      'share',
+      'remotes',
       `return (async () => {
         const __mfModuleUrl = 'https://cdn.test/remoteEntry.js';
         const mfName = 'remote';
@@ -4399,8 +4414,11 @@ describe('virtualRemoteEntry', () => {
             scope: ['default'],
             shareConfig: { singleton: false },
             get: async () => () => ({}),
+            __mfPreload: () => __mfPreloadModules(['./alpha.js']),
+            ...share,
           },
         };
+        const scopeRoot = { options: { remotes } };
         const __mfGetSharedCacheDescriptor = (pkg, singleton, version) => ({
           canonical: 'default:' + (singleton ? pkg : pkg + '@' + version),
         });
@@ -4417,7 +4435,9 @@ describe('virtualRemoteEntry', () => {
         providerInit: new Map((page.providerInit ?? []).map((key: string) => [key, {}])),
         preloads: new Set(page.preloads),
       },
-      () => page.external
+      () => external,
+      page.share,
+      page.remotes
     );
 
     expect(links.map(({ href }) => href)).toEqual(expected);
