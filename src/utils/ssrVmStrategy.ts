@@ -28,16 +28,16 @@ import {
 } from './fetchWithTimeout';
 import { isAbsoluteUrl, isHttpUrl } from './buildPaths';
 import { findSharedKey, type SharedKeyLookup } from './sharedKeyMatcher';
-import { resolveSharedPath } from './ssrEntryLoader';
+import { resolveSharedPath, type ResolvedLoaderOptions } from './ssrEntryLoader';
 
-interface VmStrategyOptions {
-  resolvedShared: Record<string, string>;
-  shareScopeName: string;
+interface VmStrategyOptions
+  extends
+    Pick<
+      ResolvedLoaderOptions,
+      'resolvedShared' | 'shareScopeName' | 'cacheContext' | 'federationInstance'
+    >,
+    Partial<Pick<ResolvedLoaderOptions, 'fetchTimeoutMs' | 'fetchMaxBytes'>> {
   versionKey: string;
-  fetchTimeoutMs?: number;
-  fetchMaxBytes?: number;
-  cacheContext: object;
-  federationInstance?: object;
   /**
    * Remote entry URL (the one hosts configure and pass to `revalidate()`) that
    * owns this graph. Scopes cache invalidation to that remote. Defaults to the
@@ -68,10 +68,7 @@ interface VmApi {
       identifier?: string;
       context?: object;
       initializeImportMeta?: (meta: { url?: string }) => void;
-      importModuleDynamically?: (
-        specifier: string,
-        referencingModule: VmModule
-      ) => VmModule | Promise<VmModule>;
+      importModuleDynamically?: Linker;
     }
   ) => VmModule;
   SyntheticModule: new (

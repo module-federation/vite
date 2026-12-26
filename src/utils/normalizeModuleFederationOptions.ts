@@ -857,7 +857,6 @@ export interface NormalizedModuleFederationOptions extends Omit<
 > {
   exposes: Record<string, ExposesItem>;
   filename: string;
-  ssrFilename?: string;
   ssrEnvironment?: string;
   internalName: string;
   remotes: Record<string, NormalizedRemote>;
@@ -865,13 +864,11 @@ export interface NormalizedModuleFederationOptions extends Omit<
   shared: NormalizedShared;
   runtimePlugins: RuntimePluginEntry[];
   implementation: string;
-  manifest?: PluginManifestOptions | boolean;
   shareStrategy: ShareStrategy;
   virtualModuleDir: string;
   hostInitInjectLocation: HostInitInjectLocationOptions;
   bundleAllCSS: boolean;
   moduleParseTimeout: number;
-  moduleParseIdleTimeout?: number;
   experiments: NormalizedExperimentsOptions;
 }
 

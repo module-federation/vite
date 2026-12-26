@@ -148,7 +148,7 @@ function substituteExportsWildcard(target: unknown, patternMatch: string): unkno
 }
 
 /** Splits an exports pattern at its wildcard. Node substitutes only the first one, so a second never matches. */
-function splitExportsPattern(pattern: string): { base: string; trailer: string } | undefined {
+function splitExportsPattern(pattern: string) {
   const wildcardIndex = pattern.indexOf('*');
   if (wildcardIndex === -1) return undefined;
   const trailer = pattern.slice(wildcardIndex + 1);
@@ -159,7 +159,7 @@ function splitExportsPattern(pattern: string): { base: string; trailer: string }
 /** The text `value` substitutes for the wildcard of a pattern split by `splitExportsPattern`. */
 function matchExportsPatternPart(
   value: string,
-  { base, trailer }: { base: string; trailer: string }
+  { base, trailer }: NonNullable<ReturnType<typeof splitExportsPattern>>
 ): string | undefined {
   if (!value.startsWith(base) || !value.endsWith(trailer)) return undefined;
   if (value.length <= base.length + trailer.length) return undefined;
@@ -914,7 +914,7 @@ function walkDependents(
 
 function warnOnAmbiguousDependents(
   packageName: string,
-  candidates: { copy: InstalledPackageJson; via: string }[]
+  candidates: Pick<DependentCopy, 'copy' | 'via'>[]
 ) {
   const viaByVersion = new Map<unknown, string>();
   for (const { copy, via } of candidates) {
