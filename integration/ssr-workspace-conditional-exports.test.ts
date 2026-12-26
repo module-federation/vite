@@ -118,7 +118,12 @@ describe.each<Layout>(['direct', 'transitive'])(
       ['tree-shaken', { singleton: true, treeShaking: { mode: 'runtime-infer' } }],
     ])('bundles the entry of each separate build: %s', async (_name, share) => {
       const root = await createWorkspace(layout);
-      const config = { root, configFile: false, logLevel: 'silent' } as const;
+      const config = {
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        css: { postcss: {} },
+      } as const;
       const client = await build({
         ...config,
         plugins: createFederation(share),
@@ -144,6 +149,7 @@ describe.each<Layout>(['direct', 'transitive'])(
           root,
           configFile: false,
           logLevel: 'silent',
+          css: { postcss: {} },
           ssr: { noExternal: true, resolve: { conditions: ['custom-ssr'] } },
         };
         const client = await build({
@@ -169,6 +175,7 @@ describe.each<Layout>(['direct', 'transitive'])(
           root,
           configFile: false,
           logLevel: 'silent',
+          css: { postcss: {} },
           plugins: createFederation({ singleton: true }),
           builder: { sharedConfigBuild: true, sharedPlugins: true },
           environments: {
@@ -189,6 +196,7 @@ describe.each<Layout>(['direct', 'transitive'])(
         root,
         configFile: false,
         logLevel: 'silent',
+        css: { postcss: {} },
         appType: 'custom',
         server: { middlewareMode: true, watch: null, ws: false },
         optimizeDeps: { noDiscovery: true },
