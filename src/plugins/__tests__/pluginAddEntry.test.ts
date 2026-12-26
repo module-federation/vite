@@ -1745,7 +1745,18 @@ describe('pluginAddEntry', () => {
       'const __mfRemoteEntryPrefetchUrls = ["http://localhost:5001/remoteEntry.js"];'
     );
     expect(code).not.toContain('http://localhost:5002/remoteEntry.js');
-    expect(code).not.toContain('http://localhost:5003/mf-manifest.json');
+    // A manifest is read for its entry URL, not imported.
+    expect(code).toContain('of ["http://localhost:5003/mf-manifest.json"]');
+    // A runtime plugin can rewrite the request, and a remote can read a provided runtime at module scope.
+    for (const option of [
+      { runtimePlugins: ['./auth.js'] },
+      { runtimePlugins: [], experiments: { provideExternalRuntime: true } },
+    ]) {
+      Object.assign(federationOptions, option);
+      const other = (await runTransform(buildPlugin, '', '/src/main.ts')) as { code: string };
+      expect(other.code).toContain('__mfRemoteEntryPrefetchUrls');
+      expect(other.code).not.toContain('mf-manifest.json');
+    }
     // A prefetch failure must stay silent; loadRemote reports real errors later.
     expect(code).toContain(
       'import(/* @vite-ignore */ __mfRemoteEntryPrefetchUrl).catch(() => {});'
