@@ -736,6 +736,9 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
       if (${JSON.stringify(staticExposes)}.includes(url + path.slice(1)))
         for (const file of [...js.sync, ...css.sync])
           document.head.append(Object.assign(document.createElement("link"), file.endsWith(".css") ? { rel: "preload", as: "style" } : { rel: "modulepreload" }, { crossOrigin: "", href: base + file }));
+    // The entry imports the runtime chunk. Requesting it here saves a round trip.
+    const runtime = exposes[0]?.assets.js.sync.find((file) => file.includes("mf-runtime"));
+    if (runtime) import(/* @vite-ignore */ base + runtime).catch(() => {});
     return import(/* @vite-ignore */ base + remoteEntry.name);
   }).catch(() => {});
 }`

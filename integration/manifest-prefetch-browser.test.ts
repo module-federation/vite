@@ -1,3 +1,4 @@
+import { version } from 'vite';
 import { expect, it } from 'vitest';
 import { createFederationTest } from './helpers/federation';
 
@@ -26,6 +27,14 @@ it('requests a manifest, its remote entry and a static expose once, before host 
     page.on('request', (request) => requests.push(request.url()));
     const entryRequested = page.waitForRequest(remoteEntry, { timeout: 10_000 });
     const exposeRequested = page.waitForRequest(/exposed-module/, { timeout: 10_000 });
+    // Only Rolldown builds have a runtime chunk. It is requested before the entry has arrived.
+    const runtimeRequested =
+      Number.parseInt(version) >= 8 &&
+      page.waitForRequest(new RegExp(`${remote.origin}/.*mf-runtime`), { timeout: 10_000 });
+    await page.route(remoteEntry, async (route) => {
+      await runtimeRequested;
+      await route.continue();
+    });
     // Host init cannot run until both have been requested.
     await page.route(/hostInit/, async (route) => {
       await Promise.all([entryRequested, exposeRequested]);
