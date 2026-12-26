@@ -113,13 +113,13 @@ async function readGraphEdges(
   const edges: ModuleEdges = {
     remotes: [],
     staticImports: [],
-    dynamicImports: [...info.dynamicallyImportedIds],
+    dynamicImports: info.dynamicallyImportedIds.filter(shouldScanResolvedImport),
   };
 
   for (const importedId of info.importedIds) {
     const request = getRemoteRequest(importedId);
     if (request && isRemoteImport(request)) edges.remotes.push(request);
-    else edges.staticImports.push(importedId);
+    else if (shouldScanResolvedImport(importedId)) edges.staticImports.push(importedId);
   }
 
   return edges;
@@ -141,26 +141,36 @@ export async function collectRemoteDependencies(
   } = {}
 ): Promise<string[]> {
   const dependencies = new Set<string>();
-  const seen = new Set<string>();
+  const seen = new Set([id]);
   const readEdges = isGraphComplete ? readGraphEdges : readModuleEdges;
 
-  const visit = async (current: string): Promise<void> => {
-    if (seen.has(current) || !shouldScanResolvedImport(current)) return;
-    seen.add(current);
-
+  const readCachedEdges = (current: string) => {
     let edges = cache.get(current);
     if (!edges) {
       edges = readEdges(ctx, current, isRemoteImport);
       cache.set(current, edges);
     }
 
-    const { remotes, staticImports, dynamicImports } = await edges;
-    for (const remote of remotes) dependencies.add(remote);
-
-    const imports = followDynamicImports ? [...staticImports, ...dynamicImports] : staticImports;
-    await Promise.all(imports.map(visit));
+    return edges;
   };
 
-  await visit(id);
+  let pending = [id].filter(shouldScanResolvedImport);
+
+  while (pending.length > 0) {
+    const edges = await Promise.all(pending.map(readCachedEdges));
+    pending = [];
+
+    for (const { remotes, staticImports, dynamicImports } of edges) {
+      for (const remote of remotes) dependencies.add(remote);
+
+      const imports = followDynamicImports ? staticImports.concat(dynamicImports) : staticImports;
+      for (const imported of imports) {
+        if (seen.has(imported)) continue;
+        seen.add(imported);
+        pending.push(imported);
+      }
+    }
+  }
+
   return Array.from(dependencies).sort();
 }

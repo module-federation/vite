@@ -5,6 +5,7 @@ import {
   buildFileToShareKeyMap,
   collectCssAssets,
   createEmptyAssetMap,
+  createExposeMatcher,
   deduplicateAssets,
   isCSSFile,
   processModuleAssets,
@@ -92,12 +93,6 @@ describe('cssModuleHelpers', () => {
         },
       });
     });
-
-    it('deduplicates assets', () => {
-      trackAsset(map, 'module1', 'file.js', false, 'js');
-      trackAsset(map, 'module1', 'file.js', false, 'js');
-      expect(map.module1.js.sync).toEqual(['file.js']);
-    });
   });
 
   describe('isCSSFile', () => {
@@ -145,6 +140,17 @@ describe('cssModuleHelpers', () => {
 
       const result = collectCssAssets(bundle);
       expect(result.size).toBe(0);
+    });
+  });
+
+  describe('createExposeMatcher', () => {
+    it('prefers an exact expose path over one that omits the extension', () => {
+      const match = createExposeMatcher(['./src/App', './src/App.tsx', './src/Button'], '/root');
+
+      expect(match('/root/src/App.tsx')).toBe('./src/App.tsx');
+      expect(match('/root/src/App.jsx')).toBe('./src/App');
+      expect(match('/root/src/Button.ts')).toBe('./src/Button');
+      expect(match('/root/src/Button.css')).toBeUndefined();
     });
   });
 

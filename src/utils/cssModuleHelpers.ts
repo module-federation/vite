@@ -1,6 +1,7 @@
 import * as path from 'node:path';
 import { getPreBuildLibImportId } from '../virtualModules';
 import type { NormalizedModuleFederationOptions } from './normalizeModuleFederationOptions';
+import { normalizePathForImport } from './buildPaths';
 import type { OutputBundle, OutputChunk } from './viteTypes';
 
 export const ASSET_TYPES = ['js', 'css'] as const;
@@ -30,7 +31,7 @@ export const createEmptyAssetMap = (): AssetMap => ({
 });
 
 /**
- * Tracks an asset in the preload map with deduplication
+ * Tracks an asset in the preload map
  * @param map - The preload map to update
  * @param key - The module key to track under
  * @param fileName - The asset filename to track
@@ -47,10 +48,7 @@ export const trackAsset = (
   if (!map[key]) {
     map[key] = createEmptyAssetMap();
   }
-  const target = isAsync ? map[key][type].async : map[key][type].sync;
-  if (!target.includes(fileName)) {
-    target.push(fileName);
-  }
+  map[key][type][isAsync ? 'async' : 'sync'].push(fileName);
 };
 
 /**
@@ -98,7 +96,7 @@ const chunkContainsCssModules = (modules: Record<string, unknown>): boolean => {
 type ChunkAssetAnalysis = {
   importedCss: string[];
   containsCssModules: boolean;
-  dynamicAssets: Array<{ fileName: string; type: AssetType }>;
+  dynamicAssets: Map<string, AssetType>;
 };
 
 export const collectStaticChunks = (bundle: OutputBundle, roots: string[]): OutputChunk[] => {
@@ -131,7 +129,7 @@ const analyzeChunkAssets = (
   fileName: string,
   chunk: OutputChunk
 ): ChunkAssetAnalysis => {
-  const dynamicAssets: ChunkAssetAnalysis['dynamicAssets'] = [];
+  const dynamicAssets: ChunkAssetAnalysis['dynamicAssets'] = new Map();
   const visited = new Set<string>([fileName]);
   const queue = [fileName];
   const enqueue = (imported: string) => {
@@ -146,10 +144,7 @@ const analyzeChunkAssets = (
     for (const imported of currentChunk.imports ?? []) enqueue(imported);
     for (const dynamicImport of currentChunk.dynamicImports ?? []) {
       if (!bundle[dynamicImport]) continue;
-      dynamicAssets.push({
-        fileName: dynamicImport,
-        type: isCSSFile(dynamicImport) ? 'css' : 'js',
-      });
+      dynamicAssets.set(dynamicImport, isCSSFile(dynamicImport) ? 'css' : 'js');
       enqueue(dynamicImport);
     }
   }
@@ -161,6 +156,20 @@ const analyzeChunkAssets = (
   };
 };
 
+/** Matches a module path to the import of its expose, which may omit the file extension. */
+export const createExposeMatcher = (exposeImports: string[], root: string) => {
+  const importsByPath = new Map<string, string>();
+
+  for (const extension of ['', ...JS_EXTENSIONS]) {
+    for (const exposeImport of exposeImports) {
+      const modulePath = normalizePathForImport(path.resolve(root, exposeImport)) + extension;
+      if (!importsByPath.has(modulePath)) importsByPath.set(modulePath, exposeImport);
+    }
+  }
+
+  return (modulePath: string) => importsByPath.get(modulePath);
+};
+
 /**
  * Processes module assets and tracks them in the files map
  * @param bundle - The Rollup output bundle
@@ -170,38 +179,24 @@ const analyzeChunkAssets = (
 export const processModuleAssets = (
   bundle: OutputBundle,
   filesMap: PreloadMap,
-  moduleMatcher: (modulePath: string) => string | undefined,
-  options: { root?: string; stripKnownJsExtensions?: boolean } = {}
+  moduleMatcher: (modulePath: string) => string | undefined
 ) => {
   // Pre-collect all CSS assets in the bundle for fallback matching
   const bundleCssAssets = collectCssAssets(bundle);
-  // Memoize per starting chunk within one invocation. Multiple matched modules
-  // in the same chunk otherwise repeat an identical static-graph walk.
-  const chunkAnalysisCache = new Map<string, ChunkAssetAnalysis>();
 
   for (const [fileName, fileData] of Object.entries(bundle)) {
     if (fileData.type !== 'chunk') continue;
 
     if (!fileData.modules) continue;
 
-    for (const modulePath of Object.keys(fileData.modules)) {
-      const comparableModulePath = options.root
-        ? path.resolve(options.root, modulePath)
-        : modulePath;
-      const comparableModulePaths = [comparableModulePath];
-      if (options.stripKnownJsExtensions) {
-        const stripped = stripKnownJsExtension(comparableModulePath);
-        if (stripped !== comparableModulePath) comparableModulePaths.push(stripped);
-      }
+    // Multiple matched modules in the same chunk otherwise repeat an identical static-graph walk.
+    let analysis: ChunkAssetAnalysis | undefined;
 
-      const matchKey = comparableModulePaths.map(moduleMatcher).find(Boolean);
+    for (const modulePath of Object.keys(fileData.modules)) {
+      const matchKey = moduleMatcher(modulePath);
       if (!matchKey) continue;
 
-      let analysis = chunkAnalysisCache.get(fileName);
-      if (!analysis) {
-        analysis = analyzeChunkAssets(bundle, fileName, fileData);
-        chunkAnalysisCache.set(fileName, analysis);
-      }
+      analysis ??= analyzeChunkAssets(bundle, fileName, fileData);
 
       // Track main JS chunk
       trackAsset(filesMap, matchKey, fileName, false, 'js');
@@ -224,8 +219,8 @@ export const processModuleAssets = (
         }
       }
 
-      for (const asset of analysis.dynamicAssets) {
-        trackAsset(filesMap, matchKey, asset.fileName, true, asset.type);
+      for (const [dynamicAsset, type] of analysis.dynamicAssets) {
+        trackAsset(filesMap, matchKey, dynamicAsset, true, type);
       }
     }
   }
