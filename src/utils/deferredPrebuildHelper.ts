@@ -47,6 +47,8 @@ function isExportAllHelper(code: string, exportName: string): boolean {
 export function inlineDeferredPrebuildNamespaceHelper(bundle: CodeBundle): void {
   for (const chunk of Object.values(bundle)) {
     if (chunk.type !== 'chunk' || !chunk.fileName.includes(LOAD_SHARE_TAG)) continue;
+    if (!chunk.imports?.some((imported) => imported.includes(PREBUILD_TAG))) continue;
+
     let ast: ReturnType<typeof parseAst>;
     try {
       ast = parseAst(chunk.code);
@@ -103,10 +105,8 @@ export function inlineDeferredPrebuildNamespaceHelper(bundle: CodeBundle): void 
     for (const edit of edits.reverse()) {
       chunk.code = chunk.code.slice(0, edit.start) + edit.replacement + chunk.code.slice(edit.end);
     }
-    if (chunk.imports) {
-      chunk.imports = chunk.imports.filter(
-        (imported) => !removedImports.has(imported) || retainedImports.has(imported)
-      );
-    }
+    chunk.imports = chunk.imports.filter(
+      (imported) => !removedImports.has(imported) || retainedImports.has(imported)
+    );
   }
 }

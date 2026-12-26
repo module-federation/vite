@@ -643,9 +643,9 @@ function collectLinkedSharedEntries(
 ): string[] {
   const additions = new Set<string>();
 
-  for (const [packageName, share] of Object.entries(shared ?? {})) {
-    if (share?.shareConfig.import === false) continue;
-    const configuredImport = share?.shareConfig.import;
+  for (const [packageName, share] of Object.entries(shared)) {
+    if (share.shareConfig.import === false) continue;
+    const configuredImport = share.shareConfig.import;
     if (typeof configuredImport === 'string') {
       const entry = path.isAbsolute(configuredImport)
         ? configuredImport
@@ -661,7 +661,7 @@ function collectLinkedSharedEntries(
     if (entry && existsSync(entry)) additions.add(entry);
   }
 
-  for (const expose of Object.values(exposes ?? {})) {
+  for (const expose of Object.values(exposes)) {
     const source = expose.import;
     if (source.startsWith('.') || path.isAbsolute(source)) {
       const entry = path.resolve(projectRoot, source);
@@ -767,7 +767,7 @@ function registerEntryImports(
     );
   }
   if (recordShared) {
-    for (const expose of Object.values(options.exposes ?? {})) enqueue(expose.import);
+    for (const expose of Object.values(options.exposes)) enqueue(expose.import);
   }
 
   while (pending.length) {
@@ -967,7 +967,7 @@ function createEarlyVirtualModulesPlugin(
           // Prebundling bare remote specifiers rewrites imports like
           // `import("remote/x")` to optimized dep files. That bypasses the
           // remote namespace fixup path and can resolve same-named packages.
-          config.optimizeDeps.exclude.push(...Object.keys(remotes || {}));
+          config.optimizeDeps.exclude.push(...Object.keys(remotes));
         }
       }
 
@@ -1338,7 +1338,7 @@ export default __mfShared.default ?? __mfShared;`,
       if (alreadyInjected) return;
 
       const projectRequire = createRequire(pathToFileURL(path.join(config.root, 'package.json')));
-      const sharedKeys = Object.keys(options.shared ?? {});
+      const sharedKeys = Object.keys(options.shared);
       const commonSharedPkgs = [
         'react',
         'react-dom',

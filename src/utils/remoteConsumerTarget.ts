@@ -1,3 +1,4 @@
+import type { NormalizedModuleFederationOptions } from './normalizeModuleFederationOptions';
 import type { SsrEnvironmentConfig } from './ssrCapabilities';
 import type { HookContext } from './viteTypes';
 
@@ -80,7 +81,7 @@ export function resolveRemoteConsumer(
  */
 export function isDedicatedSsrEnvironment(
   ctx: HookContext | null | undefined,
-  options: { ssrEnvironment?: string }
+  options: Pick<NormalizedModuleFederationOptions, 'ssrEnvironment'>
 ): boolean {
   return !!options.ssrEnvironment && getPluginEnvironmentName(ctx) === options.ssrEnvironment;
 }

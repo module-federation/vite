@@ -426,7 +426,13 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: 'virtual:mf-host-init',
       inject: 'html',
-      federationOptions: { shared: { react: {} } } as any,
+      federationOptions: {
+        shared: { react: {} },
+        exposes: {},
+        remotes: {},
+        experiments: {},
+        runtimePlugins: [],
+      } as any,
     });
     const handlers: Function[] = [];
     const graph: Record<string, { file: string | null; type: string; deps: string[] }> = {
@@ -512,7 +518,13 @@ describe('pluginAddEntry', () => {
       entryName: 'hostInit',
       entryPath: 'virtual:mf-host-init',
       inject: 'html',
-      federationOptions: { shared: {} } as any,
+      federationOptions: {
+        shared: {},
+        exposes: {},
+        remotes: {},
+        experiments: {},
+        runtimePlugins: [],
+      } as any,
     });
     const use = vi.fn();
     const transformRequest = vi.fn();
@@ -906,6 +918,8 @@ describe('pluginAddEntry', () => {
       '<script type="module" src="/src/main.tsx"></script>'
     );
     const federationOptions = {
+      experiments: {},
+      runtimePlugins: [],
       name: 'remote',
       internalName: 'remote',
       shareStrategy: 'version-first' as const,
@@ -1690,6 +1704,8 @@ describe('pluginAddEntry', () => {
   it('prefetches module-type remote entries before host init for version-first', async () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-entry-prefetch-'));
     const federationOptions = {
+      experiments: {},
+      runtimePlugins: [],
       internalName: 'host',
       name: 'host',
       shareStrategy: 'version-first',
@@ -1773,6 +1789,8 @@ describe('pluginAddEntry', () => {
   it('prefetches configured remote entries without loadRemote of an unimported bare alias', async () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-register-prefetch-'));
     const federationOptions = {
+      experiments: {},
+      runtimePlugins: [],
       internalName: 'host',
       name: 'host',
       shareStrategy: 'version-first',
@@ -1876,6 +1894,8 @@ describe('pluginAddEntry', () => {
   it.each(['build', 'serve'] as const)('preloads loaded-first remotes (%s)', async (command) => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-loaded-first-build-'));
     const federationOptions = {
+      experiments: {},
+      runtimePlugins: [],
       internalName: 'host',
       name: 'host',
       shareStrategy: 'loaded-first',
@@ -1932,6 +1952,8 @@ describe('pluginAddEntry', () => {
   it('does not preload a dynamic-only remote in a loaded-first production host entry', async () => {
     const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-loaded-first-dynamic-'));
     const federationOptions = {
+      experiments: {},
+      runtimePlugins: [],
       internalName: 'host',
       name: 'host',
       shareStrategy: 'loaded-first',
@@ -3140,6 +3162,8 @@ describe('pluginAddEntry', () => {
       internalName: 'host',
       name: 'host',
       shareStrategy: 'version-first',
+      experiments: {},
+      runtimePlugins: [],
       shared: {},
       remotes: {
         remote: {
@@ -3237,6 +3261,8 @@ describe('pluginAddEntry', () => {
 
   it('injects init-chain modulepreloads beside the entry script with entry injection', () => {
     const federationOptions = {
+      experiments: {},
+      runtimePlugins: [],
       internalName: 'host',
       name: 'host',
       shareStrategy: 'version-first',
@@ -3555,6 +3581,8 @@ describe('pluginAddEntry', () => {
 
   it('respects an existing user link for a remote entry URL', () => {
     const federationOptions = {
+      experiments: {},
+      runtimePlugins: [],
       internalName: 'host',
       name: 'host',
       shareStrategy: 'version-first',

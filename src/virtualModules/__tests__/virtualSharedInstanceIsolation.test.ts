@@ -34,7 +34,7 @@ import {
 import { initVirtualModules } from '../index';
 import {
   getRuntimeInitStatusImportId,
-  getRuntimeRemoteAlias,
+  getRuntimeRemote,
   writeRuntimeInitStatus,
 } from '../virtualRuntimeInitStatus';
 import {
@@ -207,8 +207,26 @@ describe('shared virtual module instance isolation', () => {
   it('keeps scoped SSR remotes separate from the host-init import identity', () => {
     const optionsA = makeOptions();
     const optionsB = makeOptions('same-name-host', 'secondaryRemoteEntry.js');
-    const remotesA = [{ name: 'remote-a', entry: 'https://a.invalid/ssr.js', type: 'module' }];
-    const remotesB = [{ name: 'remote-b', entry: 'https://b.invalid/ssr.js', type: 'module' }];
+    const remotesA = [
+      {
+        alias: 'remote-a',
+        name: 'remote-a',
+        entry: 'https://a.invalid/ssr.js',
+        type: 'module',
+        entryGlobalName: 'remote-a',
+        shareScope: 'default',
+      },
+    ];
+    const remotesB = [
+      {
+        alias: 'remote-b',
+        name: 'remote-b',
+        entry: 'https://b.invalid/ssr.js',
+        type: 'module',
+        entryGlobalName: 'remote-b',
+        shareScope: 'default',
+      },
+    ];
 
     writeRuntimeInitStatus('serve', true, 'virtual:host-init-a', optionsA, remotesA);
     writeRuntimeInitStatus('serve', true, 'virtual:host-init-b', optionsB, remotesB);
@@ -244,7 +262,7 @@ describe('shared virtual module instance isolation', () => {
     initVirtualModules('serve', 'virtual:remoteEntry', true, options);
     const initCode = VirtualModule.findById(getRuntimeInitStatusImportId(options))?.code ?? '';
     const remoteCode = generateRemotes('remote/App', 'serve', true, 'server', options);
-    const aliased = getRuntimeRemoteAlias('remote', options);
+    const aliased = getRuntimeRemote('remote', options).id;
 
     expect(remoteCode).toContain(`runtime.loadRemote(${JSON.stringify(`${aliased}/App`)})`);
     expect(remoteCode).toContain(`"name":${JSON.stringify(aliased)}`);

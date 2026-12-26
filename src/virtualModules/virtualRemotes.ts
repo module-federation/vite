@@ -1,14 +1,11 @@
-import {
-  type NormalizedModuleFederationOptions,
-  type NormalizedRemote,
-} from '../utils/normalizeModuleFederationOptions';
+import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import type { RemoteConsumer } from '../utils/remoteConsumerTarget';
 import { SERVER_ENV_GUARD } from '../utils/ssrCapabilities';
 import VirtualModule, { MF_OWNER_INFIX } from '../utils/VirtualModule';
 import { getHostAutoInitPath } from './virtualRemoteEntry';
 import {
   getRuntimeInitBootstrapCode,
-  getRuntimeRemoteAlias,
+  getRuntimeRemote,
   getRuntimeRemoteCachePrefix,
   getRuntimeInitStatusImportId,
   getRuntimeModuleCacheBootstrapCode,
@@ -176,40 +173,6 @@ export function isDynamicOnlyRemote(remote: string, options: NormalizedModuleFed
     (dynamicRemotesByOptions.get(options)?.has(remote) ?? false) &&
     !(staticRemotesByOptions.get(options)?.has(remote) ?? false)
   );
-}
-
-function getRemoteAliasFromId(id: string, remotes: Record<string, NormalizedRemote>) {
-  return Object.keys(remotes)
-    .filter((name) => id === name || id.startsWith(name + '/'))
-    .sort((a, b) => b.length - a.length)[0];
-}
-
-export function getRemoteRegistration(
-  id: string,
-  remotes: Record<string, NormalizedRemote>,
-  options: NormalizedModuleFederationOptions
-) {
-  const alias = getRemoteAliasFromId(id, remotes);
-  if (!alias) return undefined;
-  const remote = remotes[alias];
-  return {
-    entryGlobalName: remote.entryGlobalName,
-    name: getRuntimeRemoteAlias(alias, options),
-    alias,
-    type: remote.type,
-    entry: remote.entry,
-    shareScope: remote.shareScope ?? 'default',
-  };
-}
-
-export function getRuntimeRemoteId(
-  id: string,
-  remotes: Record<string, NormalizedRemote>,
-  options: NormalizedModuleFederationOptions
-) {
-  const alias = getRemoteAliasFromId(id, remotes);
-  if (!alias) return id;
-  return `${getRuntimeRemoteAlias(alias, options)}${id.slice(alias.length)}`;
 }
 
 /**
@@ -448,13 +411,13 @@ export { __mfDefaultExport as default };`;
 
 /** `import(id)` as a call to the loader that host init, already on the page, exports. */
 export function getRemoteImportCode(id: string, options: NormalizedModuleFederationOptions) {
+  const { id: runtimeRemoteId, registration } = getRuntimeRemote(id, options);
   const args = [
     getRuntimeRemoteCachePrefix(options) + id,
-    getRuntimeRemoteId(id, options.remotes, options),
-    options.shareStrategy === 'loaded-first'
-      ? getRemoteRegistration(id, options.remotes, options)
-      : undefined,
+    runtimeRemoteId,
+    options.shareStrategy === 'loaded-first' ? registration : undefined,
   ];
+
   return `import(${JSON.stringify(getHostAutoInitPath(options))}).then((mod) => mod.importRemote(${args
     .map((arg) => JSON.stringify(arg))
     .join()}))`;
@@ -471,14 +434,13 @@ export function generateRemotes(
   const isLoadedFirst = options.shareStrategy === 'loaded-first';
   const initMode = resolveRemoteInitMode(options.shareStrategy, consumer);
   const deferRemoteLoad = shouldDeferRemoteLoad(initMode);
-  const runtimeRemoteId = getRuntimeRemoteId(id, options.remotes, options);
-  const remoteRegistration = getRemoteRegistration(id, options.remotes, options);
+  const { id: runtimeRemoteId, registration: remoteRegistration } = getRuntimeRemote(id, options);
   const registerRemoteCode =
     isLoadedFirst && remoteRegistration
       ? `runtime.registerRemotes([${JSON.stringify(remoteRegistration)}]);`
       : '';
   const hostAutoInitPath = getHostAutoInitPath(options);
-  const ssrRemotes = getSsrRuntimeRemotes(options.remotes, options);
+  const ssrRemotes = getSsrRuntimeRemotes(options);
   const browserHostInitCode = `import(${JSON.stringify(hostAutoInitPath)})
         .then((mod) => mod.hostInitPromise)
         .then(initResolve, initReject);`;

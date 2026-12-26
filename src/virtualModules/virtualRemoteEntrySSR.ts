@@ -164,7 +164,7 @@ export function generateRemoteEntrySSR(options: NormalizedModuleFederationOption
         initRes.initShareScopeMap(scopeName, scopeShare);
         await Promise.all(
           await initRes.initializeSharing(scopeName, {
-            strategy: ${JSON.stringify(options.shareStrategy ?? 'version-first')},
+            strategy: ${JSON.stringify(options.shareStrategy)},
             from: 'build',
             initScope,
           })

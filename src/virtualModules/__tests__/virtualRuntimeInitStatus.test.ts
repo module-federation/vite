@@ -276,7 +276,14 @@ describe('virtualRuntimeInitStatus', () => {
     const { writeRuntimeInitStatus } = await import('../virtualRuntimeInitStatus');
 
     writeRuntimeInitStatus('build', true, 'virtual:hostInit', options, [
-      { name: 'remote', entry: 'http://localhost:4174/remoteEntry.js', type: 'module' },
+      {
+        alias: 'remote',
+        name: 'remote',
+        entry: 'http://localhost:4174/remoteEntry.js',
+        type: 'module',
+        entryGlobalName: 'remote',
+        shareScope: 'default',
+      },
     ]);
 
     const code = writeSyncSpy.mock.calls.at(-1)?.[0] ?? '';
@@ -287,7 +294,14 @@ describe('virtualRuntimeInitStatus', () => {
   it('uses the SSR loader fallback when host init rejects', async () => {
     const { getRuntimeInitBootstrapCode } = await import('../virtualRuntimeInitStatus');
     const remotes = [
-      { name: 'remote', entry: 'http://localhost:4174/remoteEntry.js', type: 'module' },
+      {
+        alias: 'remote',
+        name: 'remote',
+        entry: 'http://localhost:4174/remoteEntry.js',
+        type: 'module',
+        entryGlobalName: 'remote',
+        shareScope: 'default',
+      },
     ];
     const loaderPlugin = { name: 'ssr-loader' };
     const runtime = { loadRemote: vi.fn() };
@@ -328,8 +342,7 @@ describe('virtualRuntimeInitStatus', () => {
   });
 
   it('maps configured remotes through the scoped runtime alias', async () => {
-    const { getRuntimeRemoteAlias, getSsrRuntimeRemotes } =
-      await import('../virtualRuntimeInitStatus');
+    const { getRuntimeRemote, getSsrRuntimeRemotes } = await import('../virtualRuntimeInitStatus');
     const { normalizeModuleFederationOptions } =
       await import('../../utils/normalizeModuleFederationOptions');
 
@@ -344,11 +357,11 @@ describe('virtualRuntimeInitStatus', () => {
       },
     });
 
-    expect(getSsrRuntimeRemotes(options.remotes, options)).toEqual([
+    expect(getSsrRuntimeRemotes(options)).toEqual([
       {
         alias: 'remote',
         entryGlobalName: 'remote',
-        name: getRuntimeRemoteAlias('remote', options),
+        name: getRuntimeRemote('remote', options).id,
         entry: 'http://localhost:4174/remoteEntry.js',
         type: 'module',
         shareScope: 'default',

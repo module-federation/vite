@@ -54,16 +54,6 @@ export class CodeRewriter {
   }
 }
 
-export function createSourceMap(code: string, source = ''): SourceMapLike {
-  return {
-    version: 3,
-    sources: [source],
-    sourcesContent: [code],
-    names: [],
-    mappings: generateMappings(code, code, []),
-  };
-}
-
 function applyReplacements(original: string, replacements: Replacement[]) {
   let code = '';
   let cursor = 0;

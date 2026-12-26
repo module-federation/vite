@@ -21,7 +21,7 @@ import type { HookContext } from './viteTypes';
 
 type ResolveIdHook = HookHandler<NonNullable<Plugin['resolveId']>>;
 type ResolveContext = Pick<ThisParameterType<ResolveIdHook>, 'resolve'> & HookContext;
-type ResolveOptions = Partial<Parameters<ResolveIdHook>[2]> & {
+export type ResolveOptions = Partial<Parameters<ResolveIdHook>[2]> & {
   // Hook metadata from older Vite versions still affects entry identity.
   scan?: boolean;
   attributes?: Record<string, string>;
@@ -45,15 +45,15 @@ const getEntryLookupKey = (source: string, importer: string | undefined) =>
 /**
  * Rolldown saves each this.resolve() call's options under the map's current size and deletes the
  * entry when the call settles, so an overlapping call can receive the wrong `custom` metadata.
- * Taking the first free key keeps every in-flight entry intact. A no-op when the internals differ.
+ * Taking the next free key keeps every in-flight entry intact. A no-op when the internals differ.
  */
 export function patchRolldownResolveOptionKeys(context: unknown) {
   const data = (context as { data?: Record<string, unknown> } | undefined)?.data;
   const map = data?.resolveOptionsMap;
   if (!data || !(map instanceof Map) || typeof data.saveResolveOptions !== 'function') return;
   if (data.__mfFreeKeyPatch) return;
+  let index = map.size;
   data.saveResolveOptions = (options: unknown) => {
-    let index = map.size;
     while (map.has(index)) index++;
     map.set(index, options);
     return index;

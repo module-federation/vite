@@ -2,7 +2,6 @@ import { chromium } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { createServer as createNetServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { InlineConfig } from 'vite';
@@ -158,20 +157,6 @@ async function createDevServer(
   return { origin };
 }
 
-async function getAvailablePort(): Promise<number> {
-  const server = createNetServer();
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(0, '127.0.0.1', resolve);
-  });
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Port probe did not bind');
-  await new Promise<void>((resolve, reject) => {
-    server.close((error) => (error ? reject(error) : resolve()));
-  });
-  return address.port;
-}
-
 async function stopChild(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
   child.kill('SIGTERM');
@@ -183,7 +168,6 @@ async function startCliServer(
   configFile: string,
   extraEnv: NodeJS.ProcessEnv = {}
 ): Promise<{ origin: string }> {
-  const port = await getAvailablePort();
   const cacheDir = await mkdtemp(path.join(tmpdir(), 'mf-vite-issue-913-cli-'));
   const output: string[] = [];
   const child = spawn(
@@ -195,12 +179,11 @@ async function startCliServer(
       '--host',
       '127.0.0.1',
       '--port',
-      String(port),
-      '--strictPort',
+      '0',
     ],
     {
       cwd: fixtureRoot,
-      env: { ...process.env, ...extraEnv, ISSUE_913_CACHE_DIR: cacheDir },
+      env: { ...process.env, ...extraEnv, ISSUE_913_CACHE_DIR: cacheDir, NO_COLOR: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
     }
   );
@@ -211,18 +194,13 @@ async function startCliServer(
     await rm(cacheDir, { recursive: true });
   });
 
-  const origin = `http://127.0.0.1:${port}`;
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
     if (child.exitCode !== null) {
       throw new Error(`Vite child exited with ${child.exitCode}:\n${output.join('')}`);
     }
-    try {
-      const response = await fetch(origin);
-      if (response.ok) return { origin };
-    } catch {
-      // The CLI has not started listening yet.
-    }
+    const origin = output.join('').match(/http:\/\/127\.0\.0\.1:\d+(?=\/)/)?.[0];
+    if (origin) return { origin };
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   throw new Error(`Vite child did not become ready:\n${output.join('')}`);

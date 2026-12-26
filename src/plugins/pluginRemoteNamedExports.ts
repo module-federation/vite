@@ -206,8 +206,9 @@ function applyRewrites(
   code: string,
   imports: ImportInfo[],
   id: string,
+  sourcemap: boolean,
   getImportCode?: (source: string) => string
-): { code: string; map: SourceMapLike } | undefined {
+): { code: string; map: SourceMapLike | null } | undefined {
   if (imports.length === 0) return;
 
   const ms = new CodeRewriter(code);
@@ -344,7 +345,7 @@ function applyRewrites(
   }
   return {
     code: ms.toString(),
-    map: ms.generateMap(id),
+    map: sourcemap ? ms.generateMap(id) : null,
   };
 }
 
@@ -682,12 +683,15 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
           if (remoteImport.kind === 'dynamic') markDynamicRemote(remoteImport.source, options);
         }
         // Server and dev wrappers have recovery and HMR paths of their own.
-        const isBrowserBuild =
-          viteConfig?.command === 'build' && !isServerBuildContext(this, viteConfig);
+        const isBuild = viteConfig?.command === 'build';
+        const isBrowserBuild = isBuild && !isServerBuildContext(this, viteConfig);
+        const { build } = this.environment?.config ?? viteConfig ?? {};
+
         return applyRewrites(
           code,
           imports,
           id,
+          !isBuild || Boolean(build?.sourcemap),
           isBrowserBuild ? (source) => getRemoteImportCode(source, options) : undefined
         );
       },

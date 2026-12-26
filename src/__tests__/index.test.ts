@@ -2263,7 +2263,7 @@ describe('vite:module-federation-early-init', () => {
       expect([...getUsedRemotesMap(owner._options).modules]).not.toContain('modules');
       expect([...getUsedRemotesMap(owner._options).modules]).not.toContain('modules/lazy');
       expect(getPreloadRemotes(owner._options)).toEqual(new Set(['modules/authSlice']));
-      expect(generateLocalSharedImportMap(owner._options)).toContain('alias: "modules"');
+      expect(generateLocalSharedImportMap(owner._options)).toContain('"alias":"modules"');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -2388,7 +2388,7 @@ describe('vite:module-federation-early-init', () => {
 
       expect(Object.keys(getUsedRemotesMap(owner._options))).toEqual(['remote']);
       expect([...getUsedRemotesMap(owner._options).remote]).toEqual(['remote/AppWebComponent']);
-      expect(generateLocalSharedImportMap(owner._options)).toContain('alias: "remote"');
+      expect(generateLocalSharedImportMap(owner._options)).toContain('"alias":"remote"');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -2428,7 +2428,7 @@ describe('vite:module-federation-early-init', () => {
 
       expect(Object.keys(getUsedRemotesMap(owner._options))).toEqual(['remote']);
       expect([...getUsedRemotesMap(owner._options).remote]).toEqual([]);
-      expect(generateLocalSharedImportMap(owner._options)).toContain('alias: "remote"');
+      expect(generateLocalSharedImportMap(owner._options)).toContain('"alias":"remote"');
     } finally {
       rmSync(root, { recursive: true, force: true });
     }

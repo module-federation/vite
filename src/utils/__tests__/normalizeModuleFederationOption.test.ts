@@ -767,6 +767,7 @@ describe('normalizeModuleFederationOption', () => {
             eager: false,
             requiredVersion: '*',
             singleton: false,
+            strictVersion: false,
           },
         },
         dep2: {
@@ -779,6 +780,7 @@ describe('normalizeModuleFederationOption', () => {
             eager: false,
             requiredVersion: '*',
             singleton: false,
+            strictVersion: false,
           },
         },
       });

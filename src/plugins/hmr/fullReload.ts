@@ -1,6 +1,9 @@
 import { formatDevServerHostForOrigin, watchFileEvents } from '../../utils/devServerHost';
 import { mfWarn } from '../../utils/logger';
-import type { NormalizedModuleFederationOptions } from '../../utils/normalizeModuleFederationOptions';
+import type {
+  NormalizedModuleFederationOptions,
+  NormalizedRemote,
+} from '../../utils/normalizeModuleFederationOptions';
 import { getBasePathname } from '../../utils/pathNormalization';
 import { shouldIgnoreFile } from '../pluginDevRemoteHmr';
 import type { DevServer } from '../../utils/viteTypes';
@@ -182,7 +185,7 @@ export function setupHostFullReloadRelay(
 
   const scheduleReconnect = (
     remoteName: string,
-    remote: { entry: string },
+    remote: Pick<NormalizedRemote, 'entry'>,
     attempt: number,
     reason: string
   ) => {
@@ -201,7 +204,11 @@ export function setupHostFullReloadRelay(
     reconnectTimers.set(remoteName, timer);
   };
 
-  const connectRemote = async (remoteName: string, remote: { entry: string }, attempt = 0) => {
+  const connectRemote = async (
+    remoteName: string,
+    remote: Pick<NormalizedRemote, 'entry'>,
+    attempt = 0
+  ) => {
     if (isTearingDown) return;
     const endpoint = getRemoteHmrEndpoint(remote.entry, server);
     if (!endpoint) {

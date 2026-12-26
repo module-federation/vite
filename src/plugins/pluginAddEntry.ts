@@ -9,6 +9,7 @@ import {
   resolveHashPlaceholderFileName,
 } from '../utils/buildPaths';
 import { findRemoteEntryFile } from '../utils/bundleHelpers';
+import { findRemoteName } from '../utils/entryScan';
 import { isCSSFile } from '../utils/cssModuleHelpers';
 import {
   insertWithSourcemap,
@@ -49,8 +50,6 @@ import {
 import {
   addUsedRemote,
   getPreloadRemotes,
-  getRemoteRegistration,
-  getRuntimeRemoteId,
   getUsedRemotesMap,
   isDynamicOnlyRemote,
   LOAD_REMOTE_TAG,
@@ -65,6 +64,7 @@ import {
 import {
   getModuleCacheGlobalKey,
   getRuntimeModuleCacheBootstrapCode,
+  getRuntimeRemote,
   getRuntimeRemoteCachePrefix,
 } from '../virtualModules/virtualRuntimeInitStatus';
 import type {
@@ -569,11 +569,8 @@ const __mfCurrentScript = document.currentScript;
     return Array.from(
       new Set(
         remoteSources.flatMap((remote) => {
-          const registration = getRemoteRegistration(
-            remote,
-            normalizedOptions.remotes,
-            federationOptions
-          );
+          const { registration } = getRuntimeRemote(remote, federationOptions);
+
           return registration &&
             /^(?:https?:)?\//.test(registration.entry) &&
             (/\.json(?:[?#]|$)/i.test(registration.entry)
@@ -684,14 +681,10 @@ const __mfCurrentScript = document.currentScript;
       ? remoteSources
           .sort()
           .map((remote) => {
-            const registration = isLoadedFirstClientBuild
-              ? getRemoteRegistration(remote, normalizedOptions.remotes, federationOptions)
-              : undefined;
-            return `__mfPreloadRemote(${JSON.stringify(
-              getRuntimeRemoteId(remote, normalizedOptions.remotes, federationOptions)
-            )}, ${JSON.stringify(remote)}${
-              registration ? `, ${JSON.stringify(registration)}` : ''
-            })`;
+            const { id, registration } = getRuntimeRemote(remote, federationOptions);
+            const args = [id, remote, isLoadedFirstClientBuild && registration].filter(Boolean);
+
+            return `__mfPreloadRemote(${args.map((arg) => JSON.stringify(arg)).join(', ')})`;
           })
           .join(',')
       : '';
@@ -717,9 +710,9 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
       shouldPreloadRemotes &&
       isBuildCommand() &&
       !isSsr &&
-      !normalizedOptions.experiments?.provideExternalRuntime &&
+      !normalizedOptions.experiments.provideExternalRuntime &&
       !filterRuntimePluginsForTarget(
-        normalizedOptions.runtimePlugins ?? [],
+        normalizedOptions.runtimePlugins,
         SSR_ONLY_RUNTIME_PLUGINS,
         false
       ).length
@@ -740,7 +733,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
     // its provider at module scope, so a providing host must finish initHost()
     // before warming entries. Awaiting the hostInit module alone is not enough:
     // it can publish the provider from an asynchronously imported container.
-    const deferredRemoteEntryPrefetchBlock = normalizedOptions.experiments?.provideExternalRuntime
+    const deferredRemoteEntryPrefetchBlock = normalizedOptions.experiments.provideExternalRuntime
       ? remoteEntryPrefetchBlock
       : '';
 
@@ -965,9 +958,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
     if (!fs.existsSync(file)) return;
     const code = fs.readFileSync(file, 'utf-8');
     for (const source of findModuleImportSources(code)) {
-      const remote = Object.keys(federationOptions.remotes).find(
-        (name) => source === name || source.startsWith(`${name}/`)
-      );
+      const remote = findRemoteName(source, Object.keys(federationOptions.remotes));
       if (remote) {
         addUsedRemote(remote, source, federationOptions);
       }

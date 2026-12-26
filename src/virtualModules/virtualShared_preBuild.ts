@@ -1257,7 +1257,7 @@ function computeSharedSingletonConsumedByPeer(
   options: NormalizedModuleFederationOptions,
   requireFederationRuntimeDependency: boolean
 ) {
-  const shared = options.shared || {};
+  const { shared } = options;
   // Subpath shares (for example `preact/hooks`) execute against their package
   // root during module evaluation. Keep the root singleton eager so that the
   // subpath cannot observe an as-yet-uninitialised lazy namespace.
@@ -1557,7 +1557,7 @@ export function getTreeShakingSharedProviderName(
   options: NormalizedModuleFederationOptions
 ): string {
   const ownerName = getSharedVirtualModuleState(options).ownerKey;
-  return `${ownerName ?? options.internalName ?? options.name}__tree_shaking__${packageNameEncode(pkg)}`;
+  return `${ownerName ?? options.internalName}__tree_shaking__${packageNameEncode(pkg)}`;
 }
 
 export function getTreeShakingSharedProviderImportId(

@@ -131,7 +131,7 @@ function getExportRecords(
   inferredUsage.forEach((byRequest, configuredKey) => {
     const wildcard = byRequest.get('*');
     const exact = byRequest.get(request);
-    const configuredRequest = getSharedRequest(configuredKey, options.shared?.[configuredKey]);
+    const configuredRequest = getSharedRequest(configuredKey, options.shared[configuredKey]);
     const keyBase = configuredRequest.endsWith('/')
       ? configuredRequest.slice(0, -1)
       : configuredRequest;

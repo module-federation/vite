@@ -25,6 +25,7 @@ import {
   collectCssAssets,
   collectStaticChunks,
   createEmptyAssetMap,
+  createExposeMatcher,
   deduplicateAssets,
   LOAD_TIMINGS,
   type PreloadMap,
@@ -217,7 +218,7 @@ function expandExposeAssets(
 
 function getTreeShakingBuildInfo(options: NormalizedModuleFederationOptions) {
   const enabled =
-    Object.values(options.shared || {}).some((share) => !!share.shareConfig.treeShaking) ||
+    Object.values(options.shared).some((share) => !!share.shareConfig.treeShaking) ||
     !!options.treeShakingSharedPlugins?.length ||
     !!options.treeShakingSharedExcludePlugins?.length;
   if (!enabled) return {};
@@ -461,13 +462,7 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
           );
 
           // Process exposed modules
-          const exposePaths = exposesModules.map((expose) => path.resolve(root, expose));
-          processModuleAssets(
-            bundle,
-            filesMap,
-            (modulePath) => exposesModules[exposePaths.indexOf(modulePath)],
-            { root, stripKnownJsExtensions: true }
-          );
+          processModuleAssets(bundle, filesMap, createExposeMatcher(exposesModules, root));
           expandExposeAssets(filesMap, exposesModules, bundle, foundRemoteEntryFile, mfOptions);
 
           // Process shared modules

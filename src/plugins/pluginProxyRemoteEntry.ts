@@ -9,6 +9,7 @@ import {
   collectCssAssets,
   collectStaticChunks,
   createEmptyAssetMap,
+  createExposeMatcher,
   type PreloadMap,
   processModuleAssets,
 } from '../utils/cssModuleHelpers';
@@ -335,14 +336,15 @@ export default function ({
 
         const filesMap: PreloadMap = {};
         const exposeEntries = Object.entries(options.exposes);
-        const exposePaths = exposeEntries.map(([, expose]) => path.resolve(root, expose.import));
         const allCssAssets = options.bundleAllCSS ? collectCssAssets(bundle) : new Set<string>();
 
         processModuleAssets(
           bundle,
           filesMap,
-          (modulePath) => exposeEntries[exposePaths.indexOf(modulePath)]?.[1].import,
-          { root, stripKnownJsExtensions: true }
+          createExposeMatcher(
+            exposeEntries.map(([, expose]) => expose.import),
+            root
+          )
         );
 
         const exposeChunks = (cssInjection: CssInjection) =>

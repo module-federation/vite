@@ -55,15 +55,24 @@ function hashConfig(value: unknown): bigint {
 // The `filename` of the first instance in this process that got each owner id.
 const ownerIdFilenames = new Map<bigint, string | undefined>();
 
+const scopeKeys = new WeakMap<object, string>();
+
 export function getFederationScopeKey(
   options: Pick<NormalizedModuleFederationOptions, 'internalName'> &
     Partial<NormalizedModuleFederationOptions>
 ): string {
+  const knownKey = scopeKeys.get(options);
+  if (knownKey) return knownKey;
+
   // `filename` often changes on every build (`remoteEntry.<hash>.js`), so it only enters the
   // key when it is the one thing that tells two instances in this process apart.
   const { filename, ...identity } = options;
   let ownerId = hashConfig(identity);
   if (!ownerIdFilenames.has(ownerId)) ownerIdFilenames.set(ownerId, filename);
   else if (ownerIdFilenames.get(ownerId) !== filename) ownerId = hashConfig(options);
-  return `${options.internalName}${MF_OWNER_INFIX}${ownerId}`;
+
+  const scopeKey = `${options.internalName}${MF_OWNER_INFIX}${ownerId}`;
+  scopeKeys.set(options, scopeKey);
+
+  return scopeKey;
 }

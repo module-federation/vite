@@ -628,6 +628,8 @@ describe('pluginMFManifest', () => {
           name: 'catalogContainer',
           entry: 'https://cdn.example.com/remoteEntry.js',
           type: 'module',
+          entryGlobalName: 'catalogContainer',
+          shareScope: 'default',
         },
       },
       usedRemotes: { catalog: new Set(['catalog/Product']) },
@@ -663,7 +665,15 @@ describe('pluginMFManifest', () => {
 
   it('falls back to a wildcard when a remote entry is empty', async () => {
     const emitted = await runGenerateBundleWithManifest(true, {
-      remotes: { catalog: { name: 'catalogContainer', entry: '', type: 'module' } },
+      remotes: {
+        catalog: {
+          name: 'catalogContainer',
+          entry: '',
+          type: 'module',
+          entryGlobalName: 'catalogContainer',
+          shareScope: 'default',
+        },
+      },
       usedRemotes: { catalog: new Set(['catalog/Product']) },
     });
 
@@ -732,7 +742,13 @@ describe('pluginMFManifest', () => {
       manifest: true,
       exposes: { './exposed': { import: './src/exposed.js' } },
       remotes: {
-        catalog: { name: 'catalogContainer', entry: '/catalog/mf-manifest.json', type: 'module' },
+        catalog: {
+          name: 'catalogContainer',
+          entry: '/catalog/mf-manifest.json',
+          type: 'module',
+          entryGlobalName: 'catalogContainer',
+          shareScope: 'default',
+        },
       },
       shared: {},
       publicPath: 'auto',

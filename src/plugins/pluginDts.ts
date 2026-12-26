@@ -127,8 +127,8 @@ const buildDtsModuleFederationConfig = (
     // A string remote without a `name@` prefix keeps the whole entry as its global name.
     const entryLooksLikeUrl =
       remote.entryGlobalName === remote.entry ||
-      remote.entryGlobalName?.startsWith('http') ||
-      remote.entryGlobalName?.includes('.json');
+      remote.entryGlobalName.startsWith('http') ||
+      remote.entryGlobalName.includes('.json');
     const entryGlobalName = entryLooksLikeUrl
       ? remote.name || key
       : remote.entryGlobalName || remote.name || key;
