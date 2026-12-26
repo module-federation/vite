@@ -28,17 +28,18 @@ import {
 } from './fetchWithTimeout';
 import { isAbsoluteUrl, isHttpUrl } from './buildPaths';
 import { findSharedKey, type SharedKeyLookup } from './sharedKeyMatcher';
+import type { SsrEntryLoaderConfig } from './normalizeModuleFederationOptions';
 import { resolveSharedPath } from './ssrEntryLoader';
-import type { ResolvedLoaderOptions } from './ssrEntryLoaderOptions';
 
-interface VmStrategyOptions
-  extends
-    Pick<
-      ResolvedLoaderOptions,
-      'resolvedShared' | 'shareScopeName' | 'cacheContext' | 'federationInstance'
-    >,
-    Partial<Pick<ResolvedLoaderOptions, 'fetchTimeoutMs' | 'fetchMaxBytes'>> {
+export interface VmStrategyOptions extends Pick<
+  SsrEntryLoaderConfig,
+  'fetchTimeoutMs' | 'fetchMaxBytes'
+> {
+  resolvedShared: Record<string, string>;
+  shareScopeName: string;
   versionKey: string;
+  cacheContext: object;
+  federationInstance?: object;
   /**
    * Remote entry URL (the one hosts configure and pass to `revalidate()`) that
    * owns this graph. Scopes cache invalidation to that remote. Defaults to the
