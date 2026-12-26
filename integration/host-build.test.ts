@@ -355,9 +355,9 @@ describe('host build', () => {
     );
     expect(bootstrapCode).not.toContain('remote1/Module');
     expect(localSharedImportMap!.code).toMatch(
-      /name: "__mfe_internal__hostApp__mf_owner__\d+__remote1"/
+      /"name": ?"__mfe_internal__hostApp__mf_owner__\d+__remote1"/
     );
-    expect(localSharedImportMap!.code).toContain('alias: "remote1"');
+    expect(localSharedImportMap!.code).toMatch(/"alias": ?"remote1"/);
   });
 
   it('still preloads a version-first bare remote when the host imports the root expose', async () => {
@@ -390,9 +390,11 @@ describe('host build', () => {
     const localSharedImportMap = findChunk(output, 'localSharedImportMap');
     expect(localSharedImportMap).toBeDefined();
     expect(localSharedImportMap!.code).toMatch(
-      /name: "__mfe_internal__hostApp__mf_owner__\d+__remote1"/
+      /"name": ?"__mfe_internal__hostApp__mf_owner__\d+__remote1"/
     );
-    expect(localSharedImportMap!.code).toContain('entry: "http://localhost:3001/remoteEntry.js"');
+    expect(localSharedImportMap!.code).toMatch(
+      /"entry": ?"http:\/\/localhost:3001\/remoteEntry.js"/
+    );
   });
 
   it('adds federation bootstrap script to HTML <head> when hostInitInjectLocation is html', async () => {

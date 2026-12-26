@@ -2766,7 +2766,7 @@ describe('pluginProxySharedModule_preBuild', () => {
   it('does not materialize unused providers during build setup', () => {
     const plugins = proxySharedModule({
       shared: makeShared(),
-      federationOptions: { exposes: {} } as any,
+      federationOptions: { exposes: {}, remotes: {}, shared: {} } as any,
     });
     const proxyPlugin = getProxyPlugin(plugins);
 
@@ -2791,7 +2791,11 @@ describe('pluginProxySharedModule_preBuild', () => {
   it('does not materialize unused providers of an exposing build during setup', () => {
     const plugins = proxySharedModule({
       shared: makeShared(),
-      federationOptions: { exposes: { './App': { import: './src/App' } } } as any,
+      federationOptions: {
+        exposes: { './App': { import: './src/App' } },
+        remotes: {},
+        shared: {},
+      } as any,
     });
     const proxyPlugin = getProxyPlugin(plugins);
 

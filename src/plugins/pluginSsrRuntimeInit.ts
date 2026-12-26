@@ -77,7 +77,7 @@ export default function pluginSsrRuntimeInit(
                 `plugin${index}(${Array.isArray(plugin) ? serializeRuntimeOptions(plugin[1]) : ''})`
             )
             .join(',');
-          const fallbackRemotes = toSafeJsLiteral(getSsrRuntimeRemotes(options.remotes, options));
+          const fallbackRemotes = toSafeJsLiteral(getSsrRuntimeRemotes(options));
           return {
             code: `
             import { init } from ${toSafeJsLiteral(options.implementation)};

@@ -217,7 +217,7 @@ function expandExposeAssets(
 
 function getTreeShakingBuildInfo(options: NormalizedModuleFederationOptions) {
   const enabled =
-    Object.values(options.shared || {}).some((share) => !!share.shareConfig.treeShaking) ||
+    Object.values(options.shared).some((share) => !!share.shareConfig.treeShaking) ||
     !!options.treeShakingSharedPlugins?.length ||
     !!options.treeShakingSharedExcludePlugins?.length;
   if (!enabled) return {};

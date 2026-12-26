@@ -117,12 +117,9 @@ function tryResolveFromProjectRoot(
   }
 }
 
-function isBuildConfigImporter(importer: string | undefined): boolean {
-  if (!importer) return false;
-  return /(^|\/)(?:nuxt|vite|vitest|webpack|rollup|rspack)\.config\.[cm]?[jt]sx?$/.test(
-    importer.replace(/\\/g, '/')
-  );
-}
+// Avoid recursive loadShare/prebuild/local map resolution loops.
+const UNPROXIED_IMPORTER_RE =
+  /(?:^|[\\/])(?:nuxt|vite|vitest|webpack|rollup|rspack)\.config\.[cm]?[jt]sx?$|localSharedImportMap|hostAutoInit|__H_A_I__/;
 
 /**
  * Reads the dependencies of an installed package from its package.json.
@@ -998,7 +995,9 @@ export function proxySharedModule(options: {
         async handler(source, importer, resolveOptions) {
           if (
             isSharedEntryLookup(source, importer, resolveOptions) ||
-            resolveOptions.custom?.__mfTreeShakingGraph
+            resolveOptions.custom?.__mfTreeShakingGraph ||
+            isAssetLikeImport(source) ||
+            (importer && UNPROXIED_IMPORTER_RE.test(importer))
           ) {
             return;
           }
@@ -1006,6 +1005,10 @@ export function proxySharedModule(options: {
           if (!sharedSource) return;
           const key = findSharedKey(sharedSource, shared);
           if (!key) return;
+
+          // Hard-stop proxying bare React in dev. Vite's RSC pipeline expects
+          // the native server React entry.
+          if (useDirectReactImport && (key === 'react' || source === 'react')) return;
 
           const shouldSkipTaggedImporterProxy = (
             sharedKey: string,
@@ -1044,10 +1047,7 @@ export function proxySharedModule(options: {
           // second instance next to the one the host provides. Such a share is always proxied.
           if (importerPackage && shared[key].shareConfig.import !== false) {
             const importerIsUnsharedWorkspacePackage =
-              !isNodeModulePath(importer!) &&
-              !Object.keys(shared).some(
-                (sharedKey) => getPackageName(sharedKey) === importerPackage
-              );
+              !isNodeModulePath(importer!) && !isConfiguredSharedPackage(importerPackage, shared);
             const request = getSharedRequest(key, shared[key]);
             const runtimeDependencyRequest =
               request.endsWith('/') && matchesSharedSource(sharedSource, key, shared[key])
@@ -1061,17 +1061,6 @@ export function proxySharedModule(options: {
                 )
               : isSharedPackageDependency(request, importerPackage);
             if (keepsOrdinaryEdge) return;
-          }
-          if (useDirectReactImport && key === 'react') return;
-          if (isAssetLikeImport(source)) return;
-          if (isBuildConfigImporter(importer)) return;
-          // Hard-stop proxying bare React in dev. Vite's RSC pipeline expects
-          // the native server React entry.
-          if (useDirectReactImport && source === 'react') return;
-          // Avoid recursive loadShare/prebuild/local map resolution loops.
-          if (importer && importer.includes('localSharedImportMap')) return;
-          if (importer && (importer.includes('hostAutoInit') || importer.includes('__H_A_I__'))) {
-            return;
           }
           if (shouldSkipTaggedImporterProxy(key, LOAD_SHARE_TAG)) return;
           if (shouldSkipTaggedImporterProxy(key, PREBUILD_TAG)) {
