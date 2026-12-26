@@ -1049,14 +1049,10 @@ function generateRuntimeSharedCacheSeedCode(
       pending.catch(() => __mfModuleCache.providerInit.delete(key));
       return pending;
     };
-    const __mfSharePreloads = ${JSON.stringify(command === 'build' ? getSharePreloadsPlaceholder(options) : {})};
-    const __mfPreloadLocalProviders = (seedKeys) => {
+    const __mfPreloadProviders = (seedKeys) => {
       const preloaded = (__mfModuleCache.preloads ||= new Set());
 
       for (const pkg of seedKeys) {
-        const files = __mfSharePreloads[pkg];
-        if (!files) continue;
-
         const share = usedShared[pkg];
         const descriptor = __mfGetSharedCacheDescriptor(pkg, share.shareConfig?.singleton, share.version, share.scope);
         const singletonDescriptor = __mfGetSharedCacheDescriptor(pkg, true, share.version, share.scope);
@@ -1066,15 +1062,26 @@ function generateRuntimeSharedCacheSeedCode(
           __mfModuleCache.providerInit.has(descriptor.canonical) ||
           __mfReadSharedCache(__mfModuleCache.share, descriptor) !== undefined ||
           __mfReadSharedCache(__mfModuleCache.share, singletonDescriptor) !== undefined ||
-          (typeof __mfGetExternalSharedProvider === "function" && __mfGetExternalSharedProvider(pkg, share))
+          share.treeShaking
+        ) continue;
+
+        const externalProvider =
+          share.canLiveRebind !== false &&
+          typeof __mfGetExternalSharedProvider === "function" &&
+          __mfGetExternalSharedProvider(pkg, share);
+        const provider = externalProvider || share;
+
+        if (
+          !provider.__mfPreload ||
+          (externalProvider && scopeRoot?.options?.remotes?.length > 1)
         ) continue;
 
         preloaded.add(descriptor.canonical);
-        __mfPreloadModules(files);
+        provider.__mfPreload();
       }
     };
     var __mfSeedLocalShared = async (seedKeys) => {
-      __mfPreloadLocalProviders(seedKeys);
+      __mfPreloadProviders(seedKeys);
       const requested = new Set(seedKeys);
       // A dependent of a share left to the late bridge would evaluate against an empty
       // wrapper (#1541); leave it to its wrapper's own fallback load instead.
@@ -1638,6 +1645,7 @@ export function generateRemoteEntry(
   };
   ${getRuntimeModuleCacheBootstrapCode(exportConditions)}
 
+  const __mfSharePreloads = ${JSON.stringify(command === 'build' ? getSharePreloadsPlaceholder(options) : {})};
   const __mfExposePreloads = ${JSON.stringify(command === 'build' ? getExposePreloadsPlaceholder(options) : {})};
 
   const __mfPreloadModules = (files) => {
@@ -1820,6 +1828,11 @@ export function generateRemoteEntry(
     }`
     }
     const {usedShared, usedRemotes} = await getLocalSharedImportMap()
+
+    for (const [pkg, files] of Object.entries(__mfSharePreloads)) {
+      if (usedShared[pkg]) usedShared[pkg].__mfPreload = () => __mfPreloadModules(files);
+    }
+
     function isWebpackProvider(provider) {
       if (typeof provider?.get !== 'function') return false;
       const source = Function.prototype.toString.call(provider.get);
@@ -2519,6 +2532,8 @@ export function generateRemoteEntry(
     // Calling provider.get() marks a provider as loaded. Wait until the Runtime has
     // finalized normal same-version precedence before materializing an external share.
     const __mfBridgeSharedProviders = async () => {
+      __mfPreloadProviders(__mfDeferredSeedKeys);
+
       for (const batch of __mfMaterializedShareBatches) await Promise.all(batch.map(async (pkg) => {
         const usedShare = usedShared[pkg];
         if (!usedShare || usedShare.materialize === false || usedShare.treeShaking) return;
