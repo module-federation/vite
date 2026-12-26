@@ -25,7 +25,8 @@
  * generated runtimePlugins list in virtualRemotes.ts.
  */
 
-import { simpleJoinRemoteEntry } from '@module-federation/sdk';
+import { type BasicStatsMetaData, simpleJoinRemoteEntry } from '@module-federation/sdk';
+import type { RemoteInfo as RuntimeRemoteInfo } from '@module-federation/runtime/types';
 import {
   DEFAULT_SSR_FETCH_MAX_BYTES,
   DEFAULT_SSR_FETCH_TIMEOUT_MS,
@@ -38,10 +39,8 @@ import { decodeViteId, EXTERNAL_URL_RE, isAbsoluteUrl, isHttpUrl } from './build
 import { createCodePositionMap } from './codePositionMap';
 import { CodeRewriter } from './codeRewriter';
 import { mfWarn } from './logger';
-import type {
-  SsrEntryLoaderConfig,
-  SsrEntryLoaderStrategy,
-} from './normalizeModuleFederationOptions';
+import type { SsrEntryLoaderConfig } from './normalizeModuleFederationOptions';
+import type { VmStrategyOptions } from './ssrVmStrategy';
 import type { RunnerInvokeResult } from './viteTypes';
 
 // No static Node.js imports — this module is safe to import in the browser.
@@ -309,7 +308,7 @@ async function getOrCreateRunner(
   resolvedShared: Record<string, string>,
   fetchTimeoutMs: number,
   fetchMaxBytes: number
-): Promise<unknown> {
+): Promise<CachedModuleRunner | null> {
   const cacheKey = getRunnerCacheKey(remoteOrigin, resolvedShared, fetchTimeoutMs, fetchMaxBytes);
   const cached = runnerCache.get(cacheKey);
   if (cached) return cached.promise;
@@ -386,32 +385,23 @@ async function toFileImportUrl(filePath: string): Promise<string> {
 
 // RemoteInfo mirrors the shape from @module-federation/runtime-core so the
 // loadEntry hook is compatible with the runtime's lifecycle signature.
-interface RemoteInfo {
-  name: string;
-  entry: string;
-  type?: string;
-  entryGlobalName?: string;
-}
+type RemoteInfo = Pick<RuntimeRemoteInfo, 'name' | 'entry'> &
+  Partial<Pick<RuntimeRemoteInfo, 'type' | 'entryGlobalName'>>;
 
-interface ManifestEntry {
-  name: string;
-  path: string;
-  type: string;
-}
+type ManifestEntry = BasicStatsMetaData['remoteEntry'];
 
 interface RemoteContainer {
   init: unknown;
   get: unknown;
 }
 
-interface ManifestMetaData {
-  ssrRemoteEntry?: ManifestEntry;
-  remoteEntry?: ManifestEntry;
-  buildInfo?: { buildVersion?: string };
+interface ManifestMetaData extends Partial<
+  Pick<BasicStatsMetaData, 'ssrRemoteEntry' | 'remoteEntry' | 'globalName'>
+> {
+  buildInfo?: Partial<Pick<BasicStatsMetaData['buildInfo'], 'buildVersion'>>;
   publicPath?: string;
   ssrPublicPath?: string;
   getPublicPath?: string;
-  globalName?: string;
 }
 
 interface Manifest {
@@ -1697,9 +1687,7 @@ async function loadSSRRemoteEntry(
         if (process.env.NODE_ENV !== 'production') return null;
       } else {
         try {
-          const mod = await (runner as { import: (id: string) => Promise<unknown> }).import(
-            urlObj.pathname
-          );
+          const mod = await runner.import(urlObj.pathname);
           if (mod && typeof mod === 'object' && 'init' in mod) {
             return mod as RemoteContainer;
           }
@@ -1801,16 +1789,11 @@ interface SsrEntryLoaderOptions extends SsrEntryLoaderConfig {
   shareScopeName?: string;
 }
 
-interface ResolvedLoaderOptions {
-  resolvedShared: Record<string, string>;
-  strategy: SsrEntryLoaderStrategy;
-  shareScopeName: string;
-  maxAgeMs?: number;
-  fetchTimeoutMs: number;
-  fetchMaxBytes: number;
-  cacheContext: object;
-  federationInstance?: object;
-}
+interface ResolvedLoaderOptions
+  extends
+    Required<Omit<SsrEntryLoaderOptions, 'maxAgeMs'>>,
+    Pick<SsrEntryLoaderOptions, 'maxAgeMs'>,
+    Pick<VmStrategyOptions, 'cacheContext' | 'federationInstance'> {}
 
 /**
  * Build-time `resolvedShared` paths point into the build machine's

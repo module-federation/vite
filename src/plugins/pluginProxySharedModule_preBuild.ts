@@ -47,6 +47,7 @@ import {
   isSharedEntryLookup,
   patchRolldownResolveOptionKeys,
   resolveInternally,
+  type ResolveOptions,
 } from '../utils/sharedSource';
 import { PromiseStore } from '../utils/PromiseStore';
 import { getSharedExportConditions } from '../utils/sharedExportConditions';
@@ -640,7 +641,7 @@ export function proxySharedModule(options: {
   );
   const getRuntimeDependencyConditions = (
     context: HookContext,
-    resolveOptions: { ssr?: boolean }
+    resolveOptions: Pick<ResolveOptions, 'ssr'>
   ): string[] => {
     const environment = context.environment;
     const environmentConfig = environment?.config;
@@ -721,7 +722,7 @@ export function proxySharedModule(options: {
   };
 
   const emitTreeShakingProvider = (
-    context: { emitFile: (file: Rollup.EmittedFile) => string },
+    context: Pick<Rollup.PluginContext, 'emitFile'>,
     pkg: string,
     shareItem: ShareItem
   ) => {

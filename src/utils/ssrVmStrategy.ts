@@ -28,14 +28,16 @@ import {
 } from './fetchWithTimeout';
 import { isAbsoluteUrl, isHttpUrl } from './buildPaths';
 import { findSharedKey, type SharedKeyLookup } from './sharedKeyMatcher';
+import type { SsrEntryLoaderConfig } from './normalizeModuleFederationOptions';
 import { resolveSharedPath } from './ssrEntryLoader';
 
-interface VmStrategyOptions {
+export interface VmStrategyOptions extends Pick<
+  SsrEntryLoaderConfig,
+  'fetchTimeoutMs' | 'fetchMaxBytes'
+> {
   resolvedShared: Record<string, string>;
   shareScopeName: string;
   versionKey: string;
-  fetchTimeoutMs?: number;
-  fetchMaxBytes?: number;
   cacheContext: object;
   federationInstance?: object;
   /**
@@ -68,10 +70,7 @@ interface VmApi {
       identifier?: string;
       context?: object;
       initializeImportMeta?: (meta: { url?: string }) => void;
-      importModuleDynamically?: (
-        specifier: string,
-        referencingModule: VmModule
-      ) => VmModule | Promise<VmModule>;
+      importModuleDynamically?: Linker;
     }
   ) => VmModule;
   SyntheticModule: new (

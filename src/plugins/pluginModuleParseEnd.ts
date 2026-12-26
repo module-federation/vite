@@ -7,6 +7,7 @@
 import type { Rollup } from 'vite';
 import { resolveExposeImport } from '../utils/buildPaths';
 import { mfWarn } from '../utils/logger';
+import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import { resolveInternally } from '../utils/sharedSource';
 import type { ModuleResolution, VitePlugin } from '../utils/viteTypes';
 
@@ -161,9 +162,10 @@ function scheduleParseCompletionCheck(controller: ModuleParseController) {
   }, 10);
 }
 
-interface ModuleParseOptions {
-  moduleParseTimeout: number;
-  moduleParseIdleTimeout?: number;
+interface ModuleParseOptions extends Pick<
+  NormalizedModuleFederationOptions,
+  'moduleParseTimeout' | 'moduleParseIdleTimeout'
+> {
   exposedModuleImports?: string[];
 }
 
@@ -191,7 +193,7 @@ export function getConfiguredInputImports(input: unknown): string[] {
 }
 
 export default function (
-  excludeFn: Function,
+  excludeFn: (id: string) => boolean,
   options: ModuleParseOptions,
   controller = createModuleParseController()
 ): VitePlugin[] {
