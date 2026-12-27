@@ -46,7 +46,7 @@ interface ProxyRemoteEntryParams {
 // The end of Vite's `__vite__mapDeps` table: `(i,m=…,d=(m.f||(m.f=[…])))=>i.map(i=>d[i])`.
 // Vite 8.5 adds the table before minification, so names and spacing vary.
 const MAP_DEPS_LOOKUP =
-  /\.f\s*\|\|[\s\S]*?=>\s*[\w$]+\.map\(\s*\(?([\w$]+)\)?\s*=>\s*[\w$]+\[\1\]\s*\)/;
+  /\.f\s*\|\|\s*(?:=|\(\s*[\w$]+\.f\s*=)\s*\[[\s\S]*?=>\s*[\w$]+\.map\(\s*\(?([\w$]+)\)?\s*=>\s*[\w$]+\[\1\]\s*\)/;
 
 /**
  * Stops Vite's `__vitePreload` from appending the CSS of `cssInjection: 'manual'` exposes to
