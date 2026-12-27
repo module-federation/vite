@@ -1,7 +1,6 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs';
 import * as path from 'node:path';
-import { tmpdir } from 'os';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { createTempProject, pkg } from './tempProject';
 import { shareItem } from './helpers';
 import type { NormalizedShared } from '../normalizeModuleFederationOptions';
 import {
@@ -52,19 +51,11 @@ describe('getSharedSourceFilter', () => {
 });
 
 describe('createSharedSourceResolver', () => {
-  const tempDirs: string[] = [];
-
-  afterEach(() => {
-    for (const dir of tempDirs) rmSync(dir, { force: true, recursive: true });
-  });
-
   it('lets Vite resolve a shared package that is not installed under the project root', async () => {
     // e.g. `resolve.alias: { 'mf-test-vendored-only': '/vendor/node_modules/mf-test-vendored-only' }` with the package absent from the
     // project's node_modules, or a non-hoisted pnpm dependency. Node cannot find it from `root`,
     // but `context.resolve()` can; the exports pre-filter must not gate that lookup.
-    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'mf-vite-shared-source-')));
-    tempDirs.push(root);
-    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'host' }));
+    const root = createTempProject({ 'package.json': { name: 'host' } });
 
     const vendoredEntry = '/vendor/node_modules/mf-test-vendored-only/index.js';
     const resolve = vi.fn(async (id: string) => ({
@@ -88,9 +79,7 @@ describe('createSharedSourceResolver', () => {
 
   // rolldown <= 1.2.10 can mix up options when this.resolve() calls overlap.
   it('recognizes an entry lookup until the last overlapping lookup for it settles', async () => {
-    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'mf-vite-shared-source-')));
-    tempDirs.push(root);
-    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'host' }));
+    const root = createTempProject({ 'package.json': { name: 'host' } });
 
     const entry = '/vendor/node_modules/mf-test-lookup/index.js';
     const importer = path.join(root, 'package.json');
@@ -153,9 +142,7 @@ describe('createSharedSourceResolver', () => {
   });
 
   it('matches an aliased share by its request, not its property name', async () => {
-    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'mf-vite-shared-source-')));
-    tempDirs.push(root);
-    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'host' }));
+    const root = createTempProject({ 'package.json': { name: 'host' } });
 
     const entry = '/vendor/node_modules/mf-test-aliased/index.js';
     const resolve = vi.fn(async (id: string) => ({
@@ -173,15 +160,11 @@ describe('createSharedSourceResolver', () => {
   });
 
   it('skips Vite resolution for a subpath the installed package does not export', async () => {
-    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'mf-vite-shared-source-')));
-    tempDirs.push(root);
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg('mf-test-private-subpath', { exports: { '.': './index.js' } }),
+    });
     const packageDir = path.join(root, 'node_modules', 'mf-test-private-subpath');
-    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'host' }));
-    mkdirSync(packageDir, { recursive: true });
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({ name: 'mf-test-private-subpath', exports: { '.': './index.js' } })
-    );
 
     const source = path.join(packageDir, 'internal', 'file.js');
     const resolve = vi.fn(async (id: string) => ({ id, external: false }));
@@ -199,20 +182,16 @@ describe('createSharedSourceResolver', () => {
   });
 
   it('matches an entry a directory-remapping package publishes under another name', async () => {
-    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'mf-vite-shared-source-')));
-    tempDirs.push(root);
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(
+        'mf-test-remap',
+        { exports: { './*.js': { import: './dist/*.js' }, './*': { import: './dist/*.js' } } },
+        { 'dist/button.js': 'export default 1;' }
+      ),
+    });
     const packageDir = path.join(root, 'node_modules', 'mf-test-remap');
-    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'host' }));
-    mkdirSync(path.join(packageDir, 'dist'), { recursive: true });
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({
-        name: 'mf-test-remap',
-        exports: { './*.js': { import: './dist/*.js' }, './*': { import: './dist/*.js' } },
-      })
-    );
     const file = path.join(packageDir, 'dist', 'button.js');
-    writeFileSync(file, 'export default 1;');
 
     // The file is only importable as `mf-test-remap/button.js`; `mf-test-remap/dist/button.js`
     // would resolve to ./dist/dist/button.js, which the package does not publish.
@@ -238,9 +217,7 @@ describe('createSharedSourceResolver', () => {
   });
 
   it('does not match different node_modules roots unless suffix matching is enabled', async () => {
-    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'mf-vite-shared-source-')));
-    tempDirs.push(root);
-    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'host' }));
+    const root = createTempProject({ 'package.json': { name: 'host' } });
 
     const source = '/consumer/node_modules/mf-test-suffix-match/index.js';
     const provider = '/provider/node_modules/mf-test-suffix-match/index.js';
