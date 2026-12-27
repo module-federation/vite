@@ -1,9 +1,8 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ModuleFederationRuntimePlugin } from '@module-federation/runtime';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { createTempProject } from './tempProject';
 import ssrEntryLoaderPlugin from '../ssrEntryLoader';
 
 let createInstance: typeof import('@module-federation/runtime').createInstance;
@@ -151,15 +150,12 @@ it.each([
 });
 
 it('uses the configured global name for a direct local CommonJS entry', async () => {
-  const directory = await mkdtemp(join(tmpdir(), 'mf-vite-cjs-'));
-  try {
-    const entry = join(directory, 'remoteEntry.ssr.js');
-    await writeFile(entry, `module.exports.${producerName} = ${container};`);
-    const result = await ssrEntryLoaderPlugin().loadEntry({
-      remoteInfo: { name: 'remote', entry, entryGlobalName: producerName, type: 'commonjs-module' },
-    });
-    expect(result).toEqual({ init: expect.any(Function), get: expect.any(Function) });
-  } finally {
-    await rm(directory, { recursive: true, force: true });
-  }
+  const directory = createTempProject({
+    'remoteEntry.ssr.js': `module.exports.${producerName} = ${container};`,
+  });
+  const entry = join(directory, 'remoteEntry.ssr.js');
+  const result = await ssrEntryLoaderPlugin().loadEntry({
+    remoteInfo: { name: 'remote', entry, entryGlobalName: producerName, type: 'commonjs-module' },
+  });
+  expect(result).toEqual({ init: expect.any(Function), get: expect.any(Function) });
 });
