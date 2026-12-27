@@ -1,35 +1,21 @@
-import { chromium } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
-import type { InlineConfig } from 'vite';
-import { createServer as createViteServer, version as viteVersion } from 'vite';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { federation } from '../src';
+import { version as viteVersion } from 'vite';
+import { describe, expect, it, onTestFinished } from 'vitest';
+import { createFederationTest } from './helpers/federation';
+import { createWorkspace } from './helpers/workspace';
 
 const REPO_ROOT = path.resolve(import.meta.dirname, '..');
-const FIXTURE_PARENT = path.join(REPO_ROOT, 'examples/vite-webpack-rspack/remote');
 const VITE_CLI = path.join(REPO_ROOT, 'node_modules/vite/bin/vite.js');
 
-const cleanupTasks: Array<() => Promise<void>> = [];
-let fixtureRoot: string;
-let cleanupFixture: (() => Promise<void>) | undefined;
+const nodeModules = 'examples/vite-webpack-rspack/remote/node_modules';
 
-beforeEach(async () => {
-  fixtureRoot = await mkdtemp(path.join(FIXTURE_PARENT, '.issue-913-'));
-  await mkdir(path.join(fixtureRoot, 'src'));
-  const pluginEntry = path.join(REPO_ROOT, 'src/index.ts');
-  const ssrEntryLoaderEntry = path.join(REPO_ROOT, 'src/utils/ssrEntryLoader.ts');
-  await Promise.all([
-    writeFile(
-      path.join(fixtureRoot, 'index.html'),
-      '<div id="root"></div>\n<script type="module" src="/src/main.js"></script>\n'
-    ),
-    writeFile(
-      path.join(fixtureRoot, 'src/main.js'),
-      `import React from 'react';
+const INDEX_HTML = '<div id="root"></div>\n<script type="module" src="/src/main.js"></script>\n';
+
+const issue913Files = {
+  'index.html': INDEX_HTML,
+  'src/main.js': `import React from 'react';
 import { createRoot } from 'react-dom/client';
 
 window.__issue913HostReact = React;
@@ -37,11 +23,8 @@ const { default: RemoteHookComponent } = await import('issue913Remote/HookCompon
 createRoot(document.querySelector('#root')).render(
   React.createElement(RemoteHookComponent, { hostReact: React })
 );
-`
-    ),
-    writeFile(
-      path.join(fixtureRoot, 'src/RemoteHookComponent.js'),
-      `import React, { useState } from 'react';
+`,
+  'src/RemoteHookComponent.js': `import React, { useState } from 'react';
 
 window.__issue913RemoteReact = React;
 export default function RemoteHookComponent({ hostReact }) {
@@ -52,110 +35,8 @@ export default function RemoteHookComponent({ hostReact }) {
     \`${'${React.version}:${renderCount}:${String(hostReact === React)}'}\`
   );
 }
-`
-    ),
-    writeFile(
-      path.join(fixtureRoot, 'vite.remote.config.js'),
-      `import { federation } from ${JSON.stringify(pluginEntry)};
-
-export default {
-  cacheDir: process.env.ISSUE_913_CACHE_DIR,
-  resolve: {
-    alias: {
-      '@module-federation/vite/ssrEntryLoader': ${JSON.stringify(ssrEntryLoaderEntry)},
-    },
-  },
-  plugins: [federation({
-    name: 'issue913Remote',
-    filename: 'remoteEntry.js',
-    exposes: { './HookComponent': './src/RemoteHookComponent.js' },
-    dts: false,
-    shared: {
-      react: { singleton: true },
-      'react-dom': { singleton: true },
-    },
-  })],
+`,
 };
-`
-    ),
-    writeFile(
-      path.join(fixtureRoot, 'vite.host.config.js'),
-      `import { federation } from ${JSON.stringify(pluginEntry)};
-
-export default {
-  cacheDir: process.env.ISSUE_913_CACHE_DIR,
-  resolve: {
-    alias: {
-      '@module-federation/vite/ssrEntryLoader': ${JSON.stringify(ssrEntryLoaderEntry)},
-    },
-  },
-  plugins: [federation({
-    name: 'issue913Host',
-    remotes: {
-      issue913Remote: {
-        type: 'module',
-        name: 'issue913Remote',
-        entry: \`${'${process.env.ISSUE_913_REMOTE_ORIGIN}'}/remoteEntry.js\`,
-      },
-    },
-    dts: false,
-    shared: {
-      react: { singleton: true },
-      'react-dom': { singleton: true },
-    },
-  })],
-};
-`
-    ),
-  ]);
-  cleanupFixture = () => rm(fixtureRoot, { recursive: true });
-});
-
-afterEach(async () => {
-  // The fixture root must be removed only after all servers/processes close,
-  // so it isn't part of the concurrently-run cleanupTasks below.
-  const cleanups = cleanupTasks.splice(0).reverse();
-  const cleanupResults = await Promise.allSettled(cleanups.map((cleanup) => cleanup()));
-
-  await cleanupFixture?.();
-  cleanupFixture = undefined;
-
-  const failedCleanup = cleanupResults.find(
-    (result): result is PromiseRejectedResult => result.status === 'rejected'
-  );
-  if (failedCleanup) throw failedCleanup.reason;
-});
-
-async function createDevServer(
-  name: string,
-  options: Parameters<typeof federation>[0],
-  root = fixtureRoot,
-  logLevel: 'silent' | 'info' = 'silent',
-  build?: InlineConfig['build']
-): Promise<{ origin: string }> {
-  const cacheDir = await mkdtemp(path.join(tmpdir(), `mf-vite-${name}-`));
-  const viteServer = await createViteServer({
-    root,
-    cacheDir,
-    logLevel,
-    build,
-    plugins: [federation(options)],
-    server: {
-      cors: true,
-      host: '127.0.0.1',
-      port: 0,
-    },
-  });
-  await viteServer.listen();
-  const address = viteServer.httpServer?.address();
-  if (!address || typeof address === 'string') throw new Error('Vite HTTP server did not bind');
-  const origin = `http://127.0.0.1:${address.port}`;
-  cleanupTasks.push(async () => {
-    await viteServer.close();
-    await rm(cacheDir, { recursive: true });
-  });
-  return { origin };
-}
 
 async function stopChild(child: ChildProcess): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
@@ -165,34 +46,24 @@ async function stopChild(child: ChildProcess): Promise<void> {
 }
 
 async function startCliServer(
+  root: string,
   configFile: string,
   extraEnv: NodeJS.ProcessEnv = {}
 ): Promise<{ origin: string }> {
-  const cacheDir = await mkdtemp(path.join(tmpdir(), 'mf-vite-issue-913-cli-'));
+  const cacheDir = path.join(root, 'node_modules', `.vite-${configFile}`);
   const output: string[] = [];
   const child = spawn(
     process.execPath,
-    [
-      VITE_CLI,
-      '--config',
-      configFile,
-      '--host',
-      '127.0.0.1',
-      '--port',
-      '0',
-    ],
+    [VITE_CLI, '--config', configFile, '--host', '127.0.0.1', '--port', '0'],
     {
-      cwd: fixtureRoot,
+      cwd: root,
       env: { ...process.env, ...extraEnv, ISSUE_913_CACHE_DIR: cacheDir, NO_COLOR: '1' },
       stdio: ['ignore', 'pipe', 'pipe'],
     }
   );
   child.stdout?.on('data', (chunk) => output.push(String(chunk)));
   child.stderr?.on('data', (chunk) => output.push(String(chunk)));
-  cleanupTasks.push(async () => {
-    await stopChild(child);
-    await rm(cacheDir, { recursive: true });
-  });
+  onTestFinished(() => stopChild(child), 60_000);
 
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
@@ -234,127 +105,51 @@ async function fetchModuleGraph(origin: string, entry: string): Promise<Map<stri
 
 describe(`singleton React dev fallback (Vite ${viteVersion})`, () => {
   it('boots on first load with a nested static remote import (#1056)', async () => {
-    const remoteRoot = path.join(fixtureRoot, 'issue1056-remote');
-    await mkdir(path.join(fixtureRoot, 'src/store'), { recursive: true });
-    await mkdir(path.join(remoteRoot, 'src'), { recursive: true });
-    await Promise.all([
-      writeFile(
-        path.join(fixtureRoot, 'index.html'),
-        '<script type="module" src="/src/main.js"></script>\n'
-      ),
-      writeFile(path.join(fixtureRoot, 'src/main.js'), "import './store';\n"),
-      writeFile(
-        path.join(fixtureRoot, 'src/store/index.js'),
-        "import value from 'issue1056Remote/value';\nwindow.__issue1056Result = value;\n"
-      ),
-      writeFile(path.join(remoteRoot, 'src/value.js'), "export default 'ready';\n"),
-    ]);
-    const remote = await createDevServer(
-      'issue-1056-remote',
-      {
-        name: 'issue1056Remote',
-        filename: 'remoteEntry.js',
-        exposes: { './value': path.join(remoteRoot, 'src/value.js') },
-        dts: false,
-      },
-      remoteRoot
-    );
-    const host = await createDevServer(
-      'issue-1056-host',
-      {
-        name: 'issue1056Host',
-        remotes: {
-          issue1056Remote: {
-            type: 'module',
-            name: 'issue1056Remote',
-            entry: `${remote.origin}/remoteEntry.js`,
-          },
-        },
-        dts: false,
-      },
-      fixtureRoot,
-      'info'
-    );
-    const browser = await chromium.launch({ channel: 'chrome', headless: true });
-    cleanupTasks.push(() => browser.close());
-    const page = await browser.newPage();
-    const pageErrors: string[] = [];
-    const consoleErrors: string[] = [];
-    const failedRequests: string[] = [];
-    const errorResponses: string[] = [];
-    page.on('pageerror', (error) => pageErrors.push(error.stack || error.message));
-    page.on('console', (message) => {
-      if (message.type() === 'error') consoleErrors.push(message.text());
+    const { devApp, open } = await createFederationTest();
+    const remote = await devApp({
+      remove: ['index.html'],
+      files: { 'src/value.js': "export default 'ready';\n" },
+      federation: { name: 'issue1056Remote', exposes: { './value': './src/value.js' } },
     });
-    page.on('requestfailed', (request) => {
-      failedRequests.push(`${request.url()}: ${request.failure()?.errorText}`);
-    });
-    page.on('response', (response) => {
-      if (response.status() >= 400) {
-        errorResponses.push(`${response.status()} ${response.url()}`);
-      }
+    const host = await devApp({
+      files: {
+        'index.html': '<script type="module" src="/src/main.js"></script>\n',
+        'src/main.js': "import './store';\n",
+        'src/store/index.js':
+          "import value from 'issue1056Remote/value';\nwindow.__issue1056Result = value;\n",
+      },
+      remotes: { issue1056Remote: remote },
+      federation: { name: 'issue1056Host' },
     });
 
-    await page.goto(host.origin, { waitUntil: 'domcontentloaded' });
-    try {
-      await page.waitForFunction(() => window.__issue1056Result === 'ready', undefined, {
-        timeout: 15_000,
-      });
-    } catch (error) {
-      throw new Error(
-        JSON.stringify(
-          { cause: String(error), pageErrors, consoleErrors, failedRequests, errorResponses },
-          null,
-          2
-        )
-      );
-    }
-
+    const { pageErrors, waitFor } = await open(host);
+    await waitFor(() => window.__issue1056Result === 'ready');
     expect(pageErrors).toEqual([]);
   }, 60_000);
 
   it('boots on first load when a remote-only singleton imports jsx-dev-runtime (#1104)', async () => {
-    const exposedEntry = path.join(fixtureRoot, 'src/Issue1104App.js');
-    await Promise.all([
-      writeFile(
-        path.join(fixtureRoot, 'src/main.js'),
-        `import { jsxDEV } from 'react/jsx-dev-runtime';
+    const { devApp, open } = await createFederationTest();
+    const host = await devApp({
+      nodeModules,
+      files: {
+        'index.html': INDEX_HTML,
+        'src/main.js': `import { jsxDEV } from 'react/jsx-dev-runtime';
 
 const element = jsxDEV('div', { children: 'ready' }, undefined, false, undefined, undefined);
 window.__issue1104Result = element.type === 'div' ? 'ready' : 'invalid';
 document.body.textContent = window.__issue1104Result;
-`
-      ),
-      writeFile(exposedEntry, 'export default function Issue1104App() { return null; }\n'),
-    ]);
-
-    const host = await createDevServer(
-      'issue-1104-host',
-      {
-        name: 'issue1104Host',
-        exposes: { './App': exposedEntry },
-        dts: false,
-        shared: {
-          react: { singleton: true },
-        },
+`,
+        'src/Issue1104App.js': 'export default function Issue1104App() { return null; }\n',
       },
-      fixtureRoot
-    );
-    const browser = await chromium.launch({ channel: 'chrome', headless: true });
-    cleanupTasks.push(() => browser.close());
-    const page = await browser.newPage();
-    const pageErrors: string[] = [];
-    page.on('pageerror', (error) => pageErrors.push(error.stack || error.message));
+      federation: {
+        name: 'issue1104Host',
+        exposes: { './App': './src/Issue1104App.js' },
+        shared: { react: { singleton: true } },
+      },
+    });
 
-    await page.goto(host.origin, { waitUntil: 'domcontentloaded' });
-    try {
-      await page.waitForFunction(() => window.__issue1104Result === 'ready', undefined, {
-        timeout: 15_000,
-      });
-    } catch (error) {
-      throw new Error(JSON.stringify({ cause: String(error), pageErrors }, null, 2));
-    }
-
+    const { pageErrors, waitFor } = await open(host);
+    await waitFor(() => window.__issue1104Result === 'ready');
     expect(pageErrors).toEqual([]);
   }, 60_000);
 
@@ -371,62 +166,43 @@ document.body.textContent = window.__issue1104Result;
   it.each(['rollupOptions', 'rolldownOptions'] as const)(
     'boots on first load when build.%s.input targets a non-HTML file',
     async (inputOption) => {
-      const exposedEntry = path.join(fixtureRoot, 'src/IssueBuildInputApp.js');
-      await Promise.all([
-        writeFile(
-          path.join(fixtureRoot, 'src/main.js'),
-          `import { jsxDEV } from 'react/jsx-dev-runtime';
+      const { devApp, open } = await createFederationTest();
+      const host = await devApp({
+        nodeModules,
+        files: {
+          'index.html': INDEX_HTML,
+          'src/main.js': `import { jsxDEV } from 'react/jsx-dev-runtime';
 
 const element = jsxDEV('div', { children: 'ready' }, undefined, false, undefined, undefined);
 window.__issueBuildInputResult = element.type === 'div' ? 'ready' : 'invalid';
 document.body.textContent = window.__issueBuildInputResult;
-`
-        ),
-        writeFile(exposedEntry, 'export default function IssueBuildInputApp() { return null; }\n'),
-      ]);
-
-      const host = await createDevServer(
-        `issue-build-input-${inputOption}-host`,
-        {
-          name: 'issueBuildInputHost',
-          exposes: { './App': exposedEntry },
-          dts: false,
-          shared: {
-            react: { singleton: true },
-          },
+`,
+          'src/IssueBuildInputApp.js':
+            'export default function IssueBuildInputApp() { return null; }\n',
         },
-        fixtureRoot,
-        'silent',
         // The build target (the exposed module) deliberately differs from the
         // dev entry (src/main.js) that index.html actually loads.
-        { [inputOption]: { input: exposedEntry } }
-      );
-      const browser = await chromium.launch({ channel: 'chrome', headless: true });
-      cleanupTasks.push(() => browser.close());
-      const page = await browser.newPage();
-      const pageErrors: string[] = [];
-      page.on('pageerror', (error) => pageErrors.push(error.stack || error.message));
+        viteConfig: { build: { [inputOption]: { input: './src/IssueBuildInputApp.js' } } },
+        federation: {
+          name: 'issueBuildInputHost',
+          exposes: { './App': './src/IssueBuildInputApp.js' },
+          shared: { react: { singleton: true } },
+        },
+      });
 
-      await page.goto(host.origin, { waitUntil: 'domcontentloaded' });
-      try {
-        await page.waitForFunction(() => window.__issueBuildInputResult === 'ready', undefined, {
-          timeout: 15_000,
-        });
-      } catch (error) {
-        throw new Error(JSON.stringify({ cause: String(error), pageErrors }, null, 2));
-      }
-
+      const { pageErrors, waitFor } = await open(host);
+      await waitFor(() => window.__issueBuildInputResult === 'ready');
       expect(pageErrors).toEqual([]);
-    }, 60_000);
+    },
+    60_000
+  );
 
   it('serves an optimized ESM React provider', async () => {
-    const { origin } = await createDevServer('issue-913-provider', {
-      name: 'issue913Provider',
-      filename: 'remoteEntry.js',
-      dts: false,
-      shared: {
-        react: { singleton: true },
-      },
+    const { devApp } = await createFederationTest();
+    const { origin } = await devApp({
+      nodeModules,
+      files: issue913Files,
+      federation: { name: 'issue913Provider', shared: { react: { singleton: true } } },
     });
 
     const modules = await fetchModuleGraph(origin, '/src/RemoteHookComponent.js');
@@ -443,128 +219,136 @@ document.body.textContent = window.__issueBuildInputResult;
   });
 
   it('keeps one React instance while rendering a remote hook component', async () => {
-    const remote = await startCliServer('vite.remote.config.js');
-    const host = await startCliServer('vite.host.config.js', {
+    const { createProject } = await createWorkspace();
+    const { open } = await createFederationTest();
+    const pluginEntry = path.join(REPO_ROOT, 'src/index.ts');
+    const ssrEntryLoaderEntry = path.join(REPO_ROOT, 'src/utils/ssrEntryLoader.ts');
+    const root = await createProject('issue913', {
+      nodeModules,
+      files: {
+        ...issue913Files,
+        'vite.remote.config.js': `import { federation } from ${JSON.stringify(pluginEntry)};
+
+export default {
+  cacheDir: process.env.ISSUE_913_CACHE_DIR,
+  resolve: {
+    alias: {
+      '@module-federation/vite/ssrEntryLoader': ${JSON.stringify(ssrEntryLoaderEntry)},
+    },
+  },
+  plugins: [federation({
+    name: 'issue913Remote',
+    filename: 'remoteEntry.js',
+    exposes: { './HookComponent': './src/RemoteHookComponent.js' },
+    dts: false,
+    shared: {
+      react: { singleton: true },
+      'react-dom': { singleton: true },
+    },
+  })],
+};
+`,
+        'vite.host.config.js': `import { federation } from ${JSON.stringify(pluginEntry)};
+
+export default {
+  cacheDir: process.env.ISSUE_913_CACHE_DIR,
+  resolve: {
+    alias: {
+      '@module-federation/vite/ssrEntryLoader': ${JSON.stringify(ssrEntryLoaderEntry)},
+    },
+  },
+  plugins: [federation({
+    name: 'issue913Host',
+    remotes: {
+      issue913Remote: {
+        type: 'module',
+        name: 'issue913Remote',
+        entry: \`${'${process.env.ISSUE_913_REMOTE_ORIGIN}'}/remoteEntry.js\`,
+      },
+    },
+    dts: false,
+    shared: {
+      react: { singleton: true },
+      'react-dom': { singleton: true },
+    },
+  })],
+};
+`,
+      },
+    });
+    const remote = await startCliServer(root, 'vite.remote.config.js');
+    const host = await startCliServer(root, 'vite.host.config.js', {
       ISSUE_913_REMOTE_ORIGIN: remote.origin,
     });
 
-    const browser = await chromium.launch({ channel: 'chrome', headless: true });
-    cleanupTasks.push(() => browser.close());
-    const page = await browser.newPage();
-    const pageErrors = new Set<string>();
-    const consoleErrors = new Set<string>();
-    const requestFailures = new Set<string>();
-    const errorResponses = new Set<string>();
-    const requests = new Set<string>();
-    page.on('pageerror', (error) => pageErrors.add(error.stack || error.message));
-    page.on('console', (message) => {
-      if (message.type() === 'error') consoleErrors.add(message.text());
-    });
-    page.on('requestfailed', (request) => {
-      requestFailures.add(`${request.url()}: ${request.failure()?.errorText}`);
-    });
-    page.on('response', (response) => {
-      if (response.status() >= 400) errorResponses.add(`${response.status()} ${response.url()}`);
-    });
-    page.on('request', (request) => requests.add(request.url()));
-    await page.goto(host.origin, { waitUntil: 'domcontentloaded' });
-
-    try {
-      await page.locator('#singleton-result').waitFor({ timeout: 15_000 });
-    } catch (error) {
-      throw new Error(
-        JSON.stringify(
-          {
-            cause: String(error),
-            pageErrors: [...pageErrors],
-            consoleErrors: [...consoleErrors],
-            requestFailures: [...requestFailures],
-            errorResponses: [...errorResponses],
-            requests: [...requests],
-            content: await page.content(),
-          },
-          null,
-          2
-        )
-      );
-    }
+    const requests: string[] = [];
+    const { page, pageErrors, consoleErrors, waitFor } = await open(host, (page) =>
+      page.on('request', (request) => requests.push(request.url()))
+    );
+    await waitFor(() => document.querySelector('#singleton-result'));
     await expect(page.locator('#singleton-result').textContent()).resolves.toMatch(
       /^\d+\.\d+\.\d+:1:true$/
     );
     await expect(
       page.evaluate(() => window.__issue913HostReact === window.__issue913RemoteReact)
     ).resolves.toBe(true);
-    expect([...requests].some((url) => url.includes('/react/compiler-runtime.js'))).toBe(false);
-    expect([...pageErrors]).toEqual([]);
+    expect(requests.some((url) => url.includes('/react/compiler-runtime.js'))).toBe(false);
+    expect(pageErrors).toEqual([]);
     expect(
-      [...consoleErrors].filter((error) => /invalid hook call|module is not defined/i.test(error))
+      consoleErrors.filter((error) => /invalid hook call|module is not defined/i.test(error))
     ).toEqual([]);
   }, 60_000);
 });
 
 describe('runtime-registered TypeScript source singleton', () => {
   it('shares named exports and module state with two registered remotes', async () => {
-    const sharedEntry = path.join(fixtureRoot, 'src/shared-lib.ts');
-    await Promise.all([
-      writeFile(
-        path.join(fixtureRoot, 'index.html'),
-        '<div id="root"></div>\n<script type="module" src="/src/singleton-main.ts"></script>\n'
-      ),
-      writeFile(
-        sharedEntry,
-        `export const MODULE_INSTANCE_ID = Math.random().toString(36);
+    const { createProject } = await createWorkspace();
+    const { devApp, open } = await createFederationTest();
+    const sharedRoot = await createProject('shared-lib', {
+      files: {
+        'shared-lib.ts': `export const MODULE_INSTANCE_ID = Math.random().toString(36);
 export const registry = new WeakMap<object, any>();
 export const registerRef = (key: object, value: any) => registry.set(key, value);
 export const getRef = (key: object) => registry.get(key);
-`
-      ),
-      writeFile(
-        path.join(fixtureRoot, 'src/RemoteOne.ts'),
-        `import { MODULE_INSTANCE_ID, getRef } from 'issue978-shared';
-export const getRemoteInfo = (key: object) => ({
-  instanceId: MODULE_INSTANCE_ID,
-  value: getRef(key),
-});
-`
-      ),
-      writeFile(
-        path.join(fixtureRoot, 'src/RemoteTwo.ts'),
-        `import { MODULE_INSTANCE_ID, getRef } from 'issue978-shared';
-export const getRemoteInfo = (key: object) => ({
-  instanceId: MODULE_INSTANCE_ID,
-  value: getRef(key),
-});
-`
-      ),
-    ]);
-
+`,
+      },
+    });
     const shared = {
       'issue978-shared': {
-        import: sharedEntry,
+        import: path.join(sharedRoot, 'shared-lib.ts'),
         singleton: true,
         requiredVersion: false,
       },
-    } satisfies Parameters<typeof federation>[0]['shared'];
-    const remoteOne = await createDevServer('issue-978-remote-one', {
-      name: 'issue978RemoteOne',
-      filename: 'remoteEntry.js',
-      manifest: true,
-      exposes: { './info': path.join(fixtureRoot, 'src/RemoteOne.ts') },
-      dts: false,
-      shared,
+    } as const;
+    const remoteInfo = `import { MODULE_INSTANCE_ID, getRef } from 'issue978-shared';
+export const getRemoteInfo = (key: object) => ({
+  instanceId: MODULE_INSTANCE_ID,
+  value: getRef(key),
+});
+`;
+    const remoteOne = await devApp({
+      files: { 'src/RemoteOne.ts': remoteInfo },
+      federation: {
+        name: 'issue978RemoteOne',
+        manifest: true,
+        exposes: { './info': './src/RemoteOne.ts' },
+        shared,
+      },
     });
-    const remoteTwo = await createDevServer('issue-978-remote-two', {
-      name: 'issue978RemoteTwo',
-      filename: 'remoteEntry.js',
-      manifest: true,
-      exposes: { './info': path.join(fixtureRoot, 'src/RemoteTwo.ts') },
-      dts: false,
-      shared,
+    const remoteTwo = await devApp({
+      files: { 'src/RemoteTwo.ts': remoteInfo },
+      federation: {
+        name: 'issue978RemoteTwo',
+        manifest: true,
+        exposes: { './info': './src/RemoteTwo.ts' },
+        shared,
+      },
     });
-
-    await writeFile(
-      path.join(fixtureRoot, 'src/singleton-main.ts'),
-      `import { loadRemote, registerRemotes } from '@module-federation/runtime';
+    const host = await devApp({
+      files: {
+        'index.html':
+          '<div id="root"></div>\n<script type="module" src="/src/singleton-main.ts"></script>\n',
+        'src/singleton-main.ts': `import { loadRemote, registerRemotes } from '@module-federation/runtime';
 import { MODULE_INSTANCE_ID, getRef, registerRef } from 'issue978-shared';
 
 const key = {};
@@ -588,24 +372,13 @@ window.__issue978Result = {
   remoteTwoValue: two.value,
   hostValue: getRef(key),
 };
-`
-    );
+`,
+      },
+      federation: { name: 'issue978Host', shared },
+    });
 
-    const host = await createDevServer('issue-978-host', {
-      name: 'issue978Host',
-      remotes: {},
-      dts: false,
-      shared,
-    });
-    const browser = await chromium.launch({ channel: 'chrome', headless: true });
-    cleanupTasks.push(() => browser.close());
-    const page = await browser.newPage();
-    const pageErrors: string[] = [];
-    page.on('pageerror', (error) => pageErrors.push(error.stack || error.message));
-    await page.goto(host.origin, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(() => window.__issue978Result !== undefined, undefined, {
-      timeout: 15_000,
-    });
+    const { page, pageErrors, waitFor } = await open(host);
+    await waitFor(() => window.__issue978Result !== undefined);
 
     const result = await page.evaluate(() => window.__issue978Result);
     expect(result).toMatchObject({

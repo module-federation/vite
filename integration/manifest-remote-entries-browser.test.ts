@@ -1,9 +1,5 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
-import path from 'node:path';
-import { createServer } from 'vite';
 import { expect, it } from 'vitest';
-import { federation } from '../src';
-import { buildFixtureTo, createBrowser, serveDirectory } from './helpers/browser';
+import { createFederationTest } from './helpers/federation';
 
 interface PreloadResult {
   url: string;
@@ -16,73 +12,50 @@ interface TestWindow extends Window {
   loadWidget(): Promise<void>;
 }
 
-it.each(['build', 'serve'] as const)(
+it.each([
+  ['build', 'app'],
+  ['serve', 'devApp'],
+] as const)(
   'loads and preloads nested manifest remotes in the browser (%s)',
-  async (command) => {
-    const workspace = await mkdtemp(path.join(import.meta.dirname, '.manifest-remotes-'));
-    const closeServers: Array<() => Promise<void>> = [];
-    let browser: Awaited<ReturnType<typeof createBrowser>> | undefined;
-
-    async function startApp(
-      options: Parameters<typeof federation>[0],
-      files: Record<string, string>
-    ) {
-      const root = path.join(workspace, options.name);
-      await mkdir(root);
-      await Promise.all(
-        Object.entries({ 'index.html': '<!doctype html>', ...files }).map(([name, source]) =>
-          writeFile(path.join(root, name), source)
-        )
-      );
-
-      const mfOptions = { manifest: true, filename: 'remoteEntry.js', dts: false, ...options };
-      if (command === 'build') {
-        const outDir = path.join(root, 'dist');
-        await buildFixtureTo(root, outDir, mfOptions);
-        const server = await serveDirectory(outDir);
-        closeServers.push(server.close);
-        return server.origin;
-      }
-
-      const server = await createServer({
-        root,
-        plugins: [federation(mfOptions)],
-        logLevel: 'silent',
-        server: { host: '127.0.0.1', port: 0, cors: true, ws: false },
-      });
-      closeServers.push(() => server.close());
-      await server.listen();
-      return server.resolvedUrls!.local[0].replace(/\/$/, '');
-    }
-
-    try {
-      const nestedOrigin = await startApp(
-        { name: 'nested', exposes: { './Value': './value.js' } },
-        { 'value.js': 'export const value = "nested value";' }
-      );
-      const nestedEntry = `${nestedOrigin}/mf-manifest.json`;
-      const nested = { name: 'nested', type: 'module', entry: nestedEntry };
-      const remoteOrigin = await startApp(
-        { name: 'middle', exposes: { './Widget': './widget.js' }, remotes: { nested } },
-        {
-          'index.html': '<script type="module" src="/widget.js"></script>',
-          'widget.js': 'export { value } from "nested/Value";',
-        }
-      );
-      const remoteEntry = `${remoteOrigin}/mf-manifest.json`;
-      const middle = { name: 'middle', type: 'module', entry: remoteEntry };
-      const hostOrigin = await startApp(
-        { name: 'manifestHost', remotes: { middle }, shareStrategy: 'loaded-first' },
-        {
-          'index.html': '<div id="result"></div><script type="module" src="/app.js"></script>',
-          'app.js': `
+  async (_command, start) => {
+    const { open, [start]: startApp } = await createFederationTest();
+    const nested = await startApp({
+      files: {
+        'index.html': '<!doctype html>',
+        'value.js': 'export const value = "nested value";',
+      },
+      federation: { name: 'nested', manifest: true, exposes: { './Value': './value.js' } },
+    });
+    const nestedEntry = `${nested.origin}/mf-manifest.json`;
+    const nestedRemote = { name: 'nested', type: 'module', entry: nestedEntry };
+    const middle = await startApp({
+      files: {
+        'index.html': '<script type="module" src="/widget.js"></script>',
+        'widget.js': 'export { value } from "nested/Value";',
+      },
+      federation: {
+        name: 'middle',
+        manifest: true,
+        exposes: { './Widget': './widget.js' },
+        remotes: { nested: nestedRemote },
+      },
+    });
+    const middleRemote = {
+      name: 'middle',
+      type: 'module',
+      entry: `${middle.origin}/mf-manifest.json`,
+    };
+    const host = await startApp({
+      files: {
+        'index.html': '<div id="result"></div><script type="module" src="/app.js"></script>',
+        'app.js': `
             import { createInstance } from '@module-federation/runtime';
 
             let matchedVersion;
             let preloadResults;
             const runtime = createInstance({
               name: 'manifestPreloadHost',
-              remotes: ${JSON.stringify([middle, nested])},
+              remotes: ${JSON.stringify([middleRemote, nestedRemote])},
               plugins: [{
                 name: 'record-preload',
                 afterLoadSnapshot({ moduleInfo, remoteSnapshot }) {
@@ -108,32 +81,31 @@ it.each(['build', 'serve'] as const)(
               document.querySelector('#result').textContent = widget.value;
             };
           `,
-        }
-      );
+      },
+      federation: {
+        name: 'manifestHost',
+        manifest: true,
+        remotes: { middle: middleRemote },
+        shareStrategy: 'loaded-first',
+      },
+    });
 
-      browser = await createBrowser();
-      const page = await browser.newPage();
-      await page.goto(hostOrigin);
-      await page.waitForFunction(() => 'preloadNested' in window);
-      const { matchedVersion, results } = await page.evaluate(() =>
-        (window as TestWindow).preloadNested()
-      );
-      await page.evaluate(() => (window as TestWindow).loadWidget());
-      expect(await page.locator('#result').textContent()).toBe('nested value');
-      expect(matchedVersion).toBe(nestedEntry);
-      expect(results.filter(({ url }) => new URL(url).origin === nestedOrigin)).toEqual(
-        expect.arrayContaining([
-          expect.objectContaining({
-            resourceType: 'js',
-            status: 'success',
-          }),
-        ])
-      );
-    } finally {
-      await browser?.close();
-      await Promise.all(closeServers.map((close) => close()));
-      await rm(workspace, { recursive: true, force: true });
-    }
+    const { page, waitFor } = await open(host);
+    await waitFor(() => 'preloadNested' in window);
+    const { matchedVersion, results } = await page.evaluate(() =>
+      (window as TestWindow).preloadNested()
+    );
+    await page.evaluate(() => (window as TestWindow).loadWidget());
+    expect(await page.locator('#result').textContent()).toBe('nested value');
+    expect(matchedVersion).toBe(nestedEntry);
+    expect(results.filter(({ url }) => new URL(url).origin === nested.origin)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          resourceType: 'js',
+          status: 'success',
+        }),
+      ])
+    );
   },
   45_000
 );
