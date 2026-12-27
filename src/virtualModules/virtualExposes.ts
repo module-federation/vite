@@ -97,6 +97,8 @@ ${options.bundleAllCSS ? '' : '      return;\n'}`
           return new Promise((resolve, reject) => {
             const link = document.createElement("link");
             link.rel = "stylesheet";
+            // Same mode as the preload hints, otherwise the browser downloads the file again.
+            link.crossOrigin = '';
             link.href = href;
             link.onload = () => resolve();
             link.onerror = () => {
