@@ -127,30 +127,35 @@ ${options.bundleAllCSS ? '' : '      return;\n'}`
             .then((mod) => mod.__mf_remote_pending)`;
           })
           .join(',');
+        const preload = remoteDependencyPreloads ? `() => [${remoteDependencyPreloads}]` : 'null';
         return `
-        ${JSON.stringify(key)}: async () => {
-          ${needsCssInjection ? `await injectCssAssets(${JSON.stringify(key)})` : ''}
-          await Promise.all([${remoteDependencyPreloads}])
-          const importModule = await loadExposedModule(
-            ${JSON.stringify(key)},
-            () => import(${JSON.stringify(options.exposes[key].import)})
-          )
+        ${JSON.stringify(key)}: createExpose(
+          ${JSON.stringify(key)},
+          () => import(${JSON.stringify(options.exposes[key].import)}),
+          ${preload}, ${reactIslandExposes.has(key)}
+        )`;
+      })
+      .join(',')}
+    }
+
+      function createExpose(exposeKey, loader, preload, isIsland) {
+        return async () => {
+          ${needsCssInjection ? 'await injectCssAssets(exposeKey)' : ''}
+          await Promise.all(preload ? preload() : [])
+          const importModule = await loadExposedModule(exposeKey, loader)
           const dependencyPending = importModule && importModule.__mf_remote_dependency_pending;
           if (dependencyPending && typeof dependencyPending.then === "function") {
             await dependencyPending;
           }
           const exportModule = {}
           Object.assign(exportModule, importModule)
-          ${generateReactIslandBrowserDefinition(reactIslandExposes.has(key))}
+          ${reactIslandExposes.size ? `if (isIsland) { ${generateReactIslandBrowserDefinition(true)} }` : ''}
           Object.defineProperty(exportModule, "__esModule", {
             value: true,
             enumerable: false
           })
           return exportModule
         }
-      `;
-      })
-      .join(',')}
-  }
+      }
   `;
 }
