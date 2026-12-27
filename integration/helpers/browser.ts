@@ -11,7 +11,7 @@ export type StaticServer = {
   close: () => Promise<void>;
 };
 
-export async function serveDirectory(root: string): Promise<StaticServer> {
+export async function serveDirectory(root: string, { corsCss = true } = {}): Promise<StaticServer> {
   const server = createServer(async (request, response) => {
     const pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
     // Chrome asks for this on every navigation; a 404 would show up as a console error.
@@ -38,7 +38,7 @@ export async function serveDirectory(root: string): Promise<StaticServer> {
             ? 'text/css'
             : 'application/octet-stream';
       response.writeHead(200, {
-        'access-control-allow-origin': '*',
+        ...(corsCss || !filePath.endsWith('.css') ? { 'access-control-allow-origin': '*' } : {}),
         'content-type': contentType,
       });
       response.end(content);

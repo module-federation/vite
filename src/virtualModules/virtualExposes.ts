@@ -94,20 +94,29 @@ ${options.bundleAllCSS ? '' : '      return;\n'}`
             return Promise.resolve();
           }
 
-          return new Promise((resolve, reject) => {
+          const loadStylesheet = (crossOrigin) => new Promise((resolve, reject) => {
             const link = document.createElement("link");
             link.rel = "stylesheet";
-            // Same mode as the preload hints, otherwise the browser downloads the file again.
-            link.crossOrigin = '';
+            link.crossOrigin = crossOrigin;
             link.href = href;
             link.onload = () => resolve();
             link.onerror = () => {
-              injectedCssHrefs.delete(href);
               link.remove();
+              // The server may not send CORS headers for CSS.
+              if (crossOrigin !== null) {
+                resolve(loadStylesheet(null));
+                return;
+              }
+              injectedCssHrefs.delete(href);
               reject(new Error(\`[Module Federation] Failed to load CSS asset: \${href}\`));
             };
             document.head.appendChild(link);
           });
+          // Same mode as the preload hint, otherwise the browser downloads the file again.
+          const preloadHint = document.querySelector(
+            \`link[rel="preload"][href="\${href}"]\`
+          );
+          return loadStylesheet(preloadHint ? preloadHint.crossOrigin : null);
         })
       );
     }`
