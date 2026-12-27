@@ -880,6 +880,23 @@ describe('pluginAddEntry', () => {
       }
     );
 
+    it('reuses preload code for multiple static imports of a loaded-first alias', async () => {
+      const code = await transform(
+        'build',
+        host(`import 'a/Z'; import 'a/sub/One'; import 'a/A'; import 'a/sub/Two';`, {
+          shareStrategy: 'loaded-first',
+          remotes: { a: remote('a'), 'a/sub': remote('sub') },
+        }),
+        '/src/main.ts'
+      );
+
+      expect(code.match(/"alias":"a"/g)).toHaveLength(1);
+      expect(code.match(/"alias":"a\/sub"/g)).toHaveLength(1);
+      expect(code).toContain(
+        '[__mfLoad0("/A"),__mfLoad0("/Z"),__mfLoad1("/One"),__mfLoad1("/Two")]'
+      );
+    });
+
     // loaded-first defers remote loading to the runtime — the host bootstrap
     // must not preload, so an offline remote can never blank the host.
     it.each(['build', 'serve'] as const)(

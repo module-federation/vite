@@ -686,17 +686,37 @@ const __mfCurrentScript = document.currentScript;
     // Preload actually imported modules only. A configured remote alias is
     // registered for initializeSharing, but does not imply a root (`.`) expose.
     // Failures remain non-blocking for version-first through Promise.allSettled.
-    const remotePreloads = shouldPreloadRemotes
-      ? remoteSources
-          .sort()
-          .map((remote) => {
-            const { id, registration } = getRuntimeRemote(remote, federationOptions);
-            const args = [id, remote, isLoadedFirstClientBuild && registration].filter(Boolean);
-
-            return `__mfPreloadRemote(${args.map((arg) => JSON.stringify(arg)).join(', ')})`;
-          })
-          .join(',')
-      : '';
+    const aliasCounts = new Map<string, number>();
+    const preloads = shouldPreloadRemotes
+      ? remoteSources.sort().map((remote) => {
+          const { id, registration } = getRuntimeRemote(remote, federationOptions);
+          if (isLoadedFirstClientBuild && registration) {
+            const { alias } = registration;
+            aliasCounts.set(alias, (aliasCounts.get(alias) ?? 0) + 1);
+          }
+          return { remote, id, registration };
+        })
+      : [];
+    const helpers = new Map<string, string>();
+    const definitions: string[] = [];
+    const remotePreloads = preloads
+      .map(({ remote, id, registration }) => {
+        // Share the code, but still pass a fresh registration for each static import.
+        if (registration && (aliasCounts.get(registration.alias) ?? 0) > 1) {
+          const { alias, name } = registration;
+          if (!helpers.has(alias)) {
+            const helper = `__mfLoad${helpers.size}`;
+            helpers.set(alias, helper);
+            definitions.push(
+              `const ${helper} = path => __mfPreloadRemote(${JSON.stringify(name)} + path, ${JSON.stringify(alias)} + path, ${JSON.stringify(registration)});\n  `
+            );
+          }
+          return `${helpers.get(alias)}(${JSON.stringify(remote.slice(alias.length))})`;
+        }
+        const args = [id, remote, isLoadedFirstClientBuild && registration].filter(Boolean);
+        return `__mfPreloadRemote(${args.map((arg) => JSON.stringify(arg)).join(', ')})`;
+      })
+      .join(',');
 
     // Ordinary remote entry fetches are independent of host init, but loadRemote() only
     // runs after `await initHost()` finishes its shared preloads, so remote
@@ -826,7 +846,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
     }
     return __mfModuleCache.remote[pendingKey];
   };
-  const __mfRemotePreloads = [${remotePreloads}];
+  ${definitions.join('')}const __mfRemotePreloads = [${remotePreloads}];
   await ${isLoadedFirstClientBuild ? 'Promise.all' : 'Promise.allSettled'}(__mfRemotePreloads);`
       : `await initHost();\n${deferredRemoteEntryPrefetchBlock}`;
 
