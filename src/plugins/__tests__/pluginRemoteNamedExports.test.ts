@@ -620,6 +620,21 @@ describe('pluginRemoteNamedExports', () => {
   // ── file extension matching ──────────────────────────────────
 
   describe('file extensions', () => {
+    // Astro scripts end in a virtual `lang.ts`, and the dev entry bootstrap appends its own parameter.
+    it.each(['', '&mf-entry-bootstrap'])(
+      'processes Astro script ids with suffix "%s"',
+      async (suffix) => {
+        const id = `/src/index.astro?astro&type=script&index=0&lang.ts${suffix}`;
+        const plugin = pluginRemoteNamedExports(OPTIONS);
+        const code = 'const mod = await import("remoteApp/widget");';
+
+        expect((plugin.transform as any).filter.id.test(id)).toBe(true);
+        expect((await callTransform(plugin, createContext(), code, id))?.code).toContain(
+          '__moduleExports'
+        );
+      }
+    );
+
     for (const ext of ['.js', '.ts', '.tsx', '.jsx', '.mjs', '.cjs', '.mts', '.vue', '.svelte']) {
       it(`processes ${ext} files`, async () => {
         const needsFallback = ext === '.vue' || ext === '.svelte';
