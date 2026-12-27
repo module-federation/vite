@@ -6,9 +6,15 @@ it('requests a manifest, its remote entry and a static expose once, before host 
   const { app, open } = await createFederationTest();
   const remote = await app({
     fixture: 'basic-remote',
+    files: {
+      'exposed-module.js': "import './shared.js'; export const REMOTE_NAME = 'remoteApp';",
+      'other.js': "import './shared.js'; export default 'other';",
+      'shared.js': "import './style.css'; console.log('shared')",
+      'style.css': 'body { color: red }',
+    },
     federation: {
       name: 'remote1',
-      exposes: { './Module': './exposed-module.js' },
+      exposes: { './Module': './exposed-module.js', './Other': './other.js' },
       manifest: true,
     },
   });
@@ -16,6 +22,11 @@ it('requests a manifest, its remote entry and a static expose once, before host 
   const remoteEntry = `${remote.origin}/remoteEntry.js`;
   const host = await app({
     fixture: 'loaded-first-static-host',
+    files: {
+      'entry.js': `import { REMOTE_NAME } from 'remote1/Module';
+        import other from 'remote1/Other';
+        document.querySelector('#app').textContent = REMOTE_NAME + other;`,
+    },
     federation: {
       name: 'host',
       remotes: { remote1: { name: 'remote1', type: 'module', entry } },
@@ -23,7 +34,7 @@ it('requests a manifest, its remote entry and a static expose once, before host 
   });
 
   const requests: string[] = [];
-  const { waitFor } = await open(host, async (page) => {
+  const { page, waitFor } = await open(host, async (page) => {
     page.on('request', (request) => requests.push(request.url()));
     const entryRequested = page.waitForRequest(remoteEntry, { timeout: 10_000 });
     const exposeRequested = page.waitForRequest(/exposed-module/, { timeout: 10_000 });
@@ -41,7 +52,8 @@ it('requests a manifest, its remote entry and a static expose once, before host 
       await route.continue();
     });
   });
-  await waitFor(() => document.body.textContent?.includes('remoteApp'));
+  await waitFor(() => document.body.textContent?.includes('remoteAppother'));
+  expect(await page.locator('link[rel="preload"][as="style"]').count()).toBe(1);
   expect(requests.filter((url) => url === entry)).toHaveLength(1);
   expect(requests.filter((url) => url === remoteEntry)).toHaveLength(1);
   expect(requests.filter((url) => url.includes('exposed-module'))).toHaveLength(1);
