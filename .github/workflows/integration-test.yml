@@ -54,5 +54,9 @@ jobs:
       - name: Build package for source-based integration tests
         run: pnpm build
 
+      - name: Warm up Chrome
+        timeout-minutes: 3
+        run: google-chrome --headless --no-sandbox --dump-dom about:blank
+
       - name: Run Integration Tests
         run: MFE_VITE_PACKAGE=vite-under-test pnpm test:integration
