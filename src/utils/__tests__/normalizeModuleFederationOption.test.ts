@@ -1,4 +1,6 @@
+import path from 'node:path';
 import { afterEach, beforeEach, vi } from 'vitest';
+import { createTempProject, pkg, writeFiles } from './tempProject';
 import {
   ModuleFederationOptions,
   getNormalizeShareItem,
@@ -21,6 +23,8 @@ vi.mock('../logger', async (importOriginal) => {
     mfWarn: (...args: unknown[]) => mfWarnSpy(...args),
   };
 });
+
+const reactPackage = pkg('react', { version: '19.2.7', main: 'index.js' }, { 'index.js': '' });
 
 describe('normalizeModuleFederationOption', () => {
   const minimalOptions: ModuleFederationOptions = {
@@ -955,24 +959,10 @@ describe('normalizeModuleFederationOption', () => {
     });
 
     it('ignores package-manager protocol requiredVersion and falls back to installed version', () => {
-      const path = require('node:path');
-      const fs = require('node:fs');
-      const fixtureRoot = path.join(
-        require('node:os').tmpdir(),
-        'mf-vite-protocol-required-version'
-      );
-      fs.rmSync(fixtureRoot, { force: true, recursive: true });
-      const reactDir = path.join(fixtureRoot, 'node_modules/react');
-      fs.mkdirSync(reactDir, { recursive: true });
-      fs.writeFileSync(
-        path.join(fixtureRoot, 'package.json'),
-        JSON.stringify({ name: 'consumer-app', dependencies: { react: 'catalog:' } })
-      );
-      fs.writeFileSync(
-        path.join(reactDir, 'package.json'),
-        JSON.stringify({ name: 'react', version: '19.2.7', main: 'index.js' })
-      );
-      fs.writeFileSync(path.join(reactDir, 'index.js'), '');
+      const fixtureRoot = createTempProject({
+        'package.json': { name: 'consumer-app', dependencies: { react: 'catalog:' } },
+        ...reactPackage,
+      });
 
       setPackageDetectionCwd(fixtureRoot);
 
@@ -1041,29 +1031,18 @@ describe('normalizeModuleFederationOption', () => {
     });
 
     describe('version inference fixture', () => {
-      const path = require('node:path');
-      const fs = require('node:fs');
-      const fixtureRoot = path.join(require('node:os').tmpdir(), 'mf-vite-version-inference');
+      let fixtureRoot: string;
 
       function writeFixture(dependencies: Record<string, string>) {
-        fs.rmSync(fixtureRoot, { force: true, recursive: true });
-        const reactDir = path.join(fixtureRoot, 'node_modules/react');
-        fs.mkdirSync(reactDir, { recursive: true });
-        fs.writeFileSync(
-          path.join(fixtureRoot, 'package.json'),
-          JSON.stringify({ name: 'consumer-app', dependencies })
-        );
-        fs.writeFileSync(
-          path.join(reactDir, 'package.json'),
-          JSON.stringify({ name: 'react', version: '19.2.7', main: 'index.js' })
-        );
-        fs.writeFileSync(path.join(reactDir, 'index.js'), '');
+        fixtureRoot = createTempProject({
+          'package.json': { name: 'consumer-app', dependencies },
+          ...reactPackage,
+        });
         setPackageDetectionCwd(fixtureRoot);
       }
 
       afterEach(() => {
         setPackageDetectionCwd(process.cwd());
-        fs.rmSync(fixtureRoot, { force: true, recursive: true });
       });
 
       it('infers the version from the share key when import is a local path', () => {
@@ -1080,15 +1059,12 @@ describe('normalizeModuleFederationOption', () => {
 
       it('does not look up the pnpm store for a share imported from a project path (#1588)', () => {
         writeFixture({});
-        const storeDir = path.join(
-          fixtureRoot,
-          'node_modules/.pnpm/@acme+shared@1.0.0/node_modules/@acme/shared'
-        );
-        fs.mkdirSync(storeDir, { recursive: true });
-        fs.writeFileSync(
-          path.join(storeDir, 'package.json'),
-          JSON.stringify({ name: '@acme/shared', version: '1.0.0' })
-        );
+        writeFiles(fixtureRoot, {
+          'node_modules/.pnpm/@acme+shared@1.0.0/node_modules/@acme/shared/package.json': {
+            name: '@acme/shared',
+            version: '1.0.0',
+          },
+        });
         const normalize = (shared: Record<string, object>) =>
           normalizeModuleFederationOptions({ ...minimalOptions, shared }).shared;
 
@@ -1181,13 +1157,10 @@ describe('normalizeModuleFederationOption', () => {
         // A package only the fixture installs: the plugin's own node_modules
         // cannot satisfy the fallback lookup.
         writeFixture({ 'version-lib': '^1.0.0' });
-        const libDir = path.join(fixtureRoot, 'node_modules/version-lib');
-        fs.mkdirSync(libDir, { recursive: true });
-        fs.writeFileSync(
-          path.join(libDir, 'package.json'),
-          JSON.stringify({ name: 'version-lib', version: '1.2.3', main: 'index.js' })
+        writeFiles(
+          fixtureRoot,
+          pkg('version-lib', { version: '1.2.3', main: 'index.js' }, { 'index.js': '' })
         );
-        fs.writeFileSync(path.join(libDir, 'index.js'), '');
         const shared = normalizeModuleFederationOptions({
           ...minimalOptions,
           shared: { 'version-lib': { singleton: true } },
@@ -1195,13 +1168,7 @@ describe('normalizeModuleFederationOption', () => {
         expect(shared['version-lib'].version).toBe('1.2.3');
 
         // A sibling of the fixture: walking up from it never reaches the fixture's node_modules.
-        const emptyRoot = path.join(require('node:os').tmpdir(), 'mf-vite-version-inference-empty');
-        fs.mkdirSync(emptyRoot, { recursive: true });
-        try {
-          resolveSharedVersions(shared, emptyRoot);
-        } finally {
-          fs.rmSync(emptyRoot, { force: true, recursive: true });
-        }
+        resolveSharedVersions(shared, createTempProject());
         expect(shared['version-lib'].version).toBe('1.2.3');
         expect(shared['version-lib'].shareConfig.requiredVersion).toBe('^1.2.3');
       });
@@ -1301,21 +1268,10 @@ describe('normalizeModuleFederationOption', () => {
     });
 
     it('prefers the installed package version over an inferred requiredVersion', () => {
-      const path = require('node:path');
-      const fs = require('node:fs');
-      const fixtureRoot = path.join(require('node:os').tmpdir(), 'mf-vite-required-version');
-      fs.rmSync(fixtureRoot, { force: true, recursive: true });
-      const reactDir = path.join(fixtureRoot, 'node_modules/react');
-      fs.mkdirSync(reactDir, { recursive: true });
-      fs.writeFileSync(
-        path.join(fixtureRoot, 'package.json'),
-        JSON.stringify({ name: 'consumer-app', dependencies: { react: '19.2.7' } })
-      );
-      fs.writeFileSync(
-        path.join(reactDir, 'package.json'),
-        JSON.stringify({ name: 'react', version: '19.2.7', main: 'index.js' })
-      );
-      fs.writeFileSync(path.join(reactDir, 'index.js'), '');
+      const fixtureRoot = createTempProject({
+        'package.json': { name: 'consumer-app', dependencies: { react: '19.2.7' } },
+        ...reactPackage,
+      });
 
       setPackageDetectionCwd(fixtureRoot);
 
@@ -1462,27 +1418,14 @@ describe('normalizeModuleFederationOption', () => {
       // and the searchPackageVersion fallback must succeed.
       mfErrorSpy.mockClear();
 
-      const path = require('node:path');
-      const fs = require('node:fs');
-      const fixtureRoot = path.join(require('node:os').tmpdir(), 'mf-vite-subpath-share');
-      fs.rmSync(fixtureRoot, { force: true, recursive: true });
-      const pnpmPkgDir = path.join(
-        fixtureRoot,
-        'node_modules/.pnpm/@scope+web-client@7.0.0/node_modules/@scope/web-client'
-      );
-      fs.mkdirSync(pnpmPkgDir, { recursive: true });
-      fs.writeFileSync(
-        path.join(fixtureRoot, 'package.json'),
-        JSON.stringify({ name: 'consumer-app', dependencies: {} })
-      );
-      fs.writeFileSync(
-        path.join(pnpmPkgDir, 'package.json'),
-        JSON.stringify({
+      const fixtureRoot = createTempProject({
+        'package.json': { name: 'consumer-app', dependencies: {} },
+        'node_modules/.pnpm/@scope+web-client@7.0.0/node_modules/@scope/web-client/package.json': {
           name: '@scope/web-client',
           version: '7.0.0',
           exports: { '.': './index.js', './graph': './graph.js' },
-        })
-      );
+        },
+      });
 
       setPackageDetectionCwd(fixtureRoot);
 
@@ -1502,27 +1445,19 @@ describe('normalizeModuleFederationOption', () => {
     });
 
     it('does not implicitly share dependencies', () => {
-      const fixtureRoot = require('node:path').join(
-        require('node:os').tmpdir(),
-        'mf-vite-no-auto-share'
-      );
-      require('node:fs').rmSync(fixtureRoot, { force: true, recursive: true });
-      require('node:fs').mkdirSync(fixtureRoot, { recursive: true });
-      require('node:fs').writeFileSync(
-        require('node:path').join(fixtureRoot, 'package.json'),
-        JSON.stringify({
+      const fixtureRoot = createTempProject({
+        'package.json': {
           name: 'consumer-app',
           dependencies: { vue: '^3.5.29' },
           peerDependencies: { react: '^19.0.0' },
-        })
-      );
+        },
+      });
       setPackageDetectionCwd(fixtureRoot);
 
       try {
         expect(normalizeModuleFederationOptions(minimalOptions).shared).toEqual({});
       } finally {
         setPackageDetectionCwd(process.cwd());
-        require('node:fs').rmSync(fixtureRoot, { force: true, recursive: true });
       }
     });
   });
