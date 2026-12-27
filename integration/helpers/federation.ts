@@ -1,10 +1,12 @@
 /**
- * Builds, serves and opens federated apps in a browser.
+ * Builds or serves federated apps and opens them in a browser.
  *
  * `createFederationTest()` returns functions that are bound to the current test:
  *
  * - `app()` creates a project (see workspace.ts), builds it with the plugin and serves the result.
  *   Pass a served app in `remotes` to make a host load it, by the name the host registers it under.
+ * - `devApp()` takes the same options as `app()`, but starts a dev server. `writeFiles()` changes the
+ *   running app, and `restart()` starts a new server that reuses the optimizer cache.
  * - `serveFiles()` serves files as they are, for hosts that are not built by Vite.
  * - `open()` opens an app in a new page and collects its errors. Its `prepare` callback runs before
  *   the page navigates, to register routes, listeners or init scripts. The returned `waitFor()`
@@ -13,17 +15,25 @@
  * When the test finishes, the browser closes before the servers, because servers wait for open
  * connections.
  *
- * `createViteConfig()` is the config that `app()` builds with, for tests that call Vite themselves.
- * Paths in `alias` are relative to `root`.
+ * `createViteConfig()` is the config that `app()` and `devApp()` use, for tests that call Vite
+ * themselves. Paths in `alias` are relative to `root`.
  */
 import type { Page } from '@playwright/test';
+import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import type { RollupOutput } from 'rollup';
-import { build, mergeConfig, type InlineConfig, type UserConfig } from 'vite';
+import {
+  build,
+  createServer,
+  mergeConfig,
+  type InlineConfig,
+  type UserConfig,
+  type ViteDevServer,
+} from 'vite';
 import { onTestFinished } from 'vitest';
 import { federation } from '../../src';
 import { createBrowser, serveDirectory, type StaticServer } from './browser';
-import { createWorkspace, type ProjectOptions } from './workspace';
+import { createWorkspace, writeFiles, type Files, type ProjectOptions } from './workspace';
 
 type FederationOptions = Parameters<typeof federation>[0];
 
@@ -35,12 +45,19 @@ interface ViteConfigOptions {
 }
 
 interface AppOptions extends ProjectOptions, Omit<ViteConfigOptions, 'root'> {
-  remotes?: Record<string, App>;
+  remotes?: Record<string, Pick<StaticServer, 'origin'>>;
 }
 
 interface App extends StaticServer {
   outDir: string;
   output: RollupOutput['output'];
+}
+
+interface DevApp {
+  origin: string;
+  server: ViteDevServer;
+  writeFiles: (files: Files) => Promise<void>;
+  restart: () => Promise<DevApp>;
 }
 
 export function createViteConfig({
@@ -52,6 +69,7 @@ export function createViteConfig({
   return mergeConfig<InlineConfig, UserConfig>(
     {
       root,
+      cacheDir: path.join(root, 'node_modules/.vite'),
       logLevel: 'silent',
       resolve: {
         alias: Object.fromEntries(
@@ -59,6 +77,7 @@ export function createViteConfig({
         ),
       },
       build: { target: 'chrome91' },
+      server: { host: '127.0.0.1', port: 0, cors: true },
       plugins: [federation({ filename: 'remoteEntry.js', dts: false, ...options })],
     },
     viteConfig
@@ -68,16 +87,16 @@ export function createViteConfig({
 export async function createFederationTest() {
   const { createProject } = await createWorkspace();
   const browser = await createBrowser();
-  const servers: StaticServer[] = [];
+  const servers = new Set<Pick<StaticServer, 'close'>>();
 
   onTestFinished(async () => {
     await browser.close();
-    await Promise.all(servers.map((server) => server.close()));
+    await Promise.all([...servers].map((server) => server.close()));
   }, 60_000);
 
   async function serve(directory: string) {
     const server = await serveDirectory(directory);
-    servers.push(server);
+    servers.add(server);
     return server;
   }
 
@@ -85,33 +104,56 @@ export async function createFederationTest() {
     return serve(await createProject('static', { files }));
   }
 
-  async function app({
+  async function createApp({
     federation: options,
     remotes = {},
     alias,
     viteConfig,
     ...project
-  }: AppOptions): Promise<App> {
-    const root = await createProject(options.name, project);
+  }: AppOptions): Promise<ViteConfigOptions> {
     const servedRemotes = Object.entries(remotes).map(([name, { origin }]) => [
       name,
       { name, type: 'module', entry: `${origin}/remoteEntry.js` },
     ]);
+    return {
+      root: await createProject(options.name, project),
+      federation: {
+        ...options,
+        remotes: { ...options.remotes, ...Object.fromEntries(servedRemotes) },
+      },
+      alias,
+      viteConfig,
+    };
+  }
 
-    const { output } = (await build(
-      createViteConfig({
-        root,
-        federation: {
-          ...options,
-          remotes: { ...options.remotes, ...Object.fromEntries(servedRemotes) },
-        },
-        alias,
-        viteConfig,
-      })
-    )) as unknown as RollupOutput;
+  async function app(options: AppOptions): Promise<App> {
+    const config = await createApp(options);
+    const { output } = (await build(createViteConfig(config))) as unknown as RollupOutput;
 
-    const outDir = path.join(root, 'dist');
+    const outDir = path.join(config.root, 'dist');
     return { ...(await serve(outDir)), outDir, output };
+  }
+
+  async function startDevServer(config: ViteConfigOptions): Promise<DevApp> {
+    const server = await createServer(createViteConfig(config));
+    servers.add(server);
+    await server.listen();
+    const { port } = server.httpServer!.address() as AddressInfo;
+
+    return {
+      origin: `http://127.0.0.1:${port}`,
+      server,
+      writeFiles: (files) => writeFiles(config.root, files),
+      async restart() {
+        servers.delete(server);
+        await server.close();
+        return startDevServer(config);
+      },
+    };
+  }
+
+  async function devApp(options: AppOptions): Promise<DevApp> {
+    return startDevServer(await createApp(options));
   }
 
   async function open({ origin }: Pick<StaticServer, 'origin'>, prepare?: (page: Page) => unknown) {
@@ -125,7 +167,7 @@ export async function createFederationTest() {
     });
     page.on('requestfailed', (request) => failedRequests.push(request.url()));
     page.on('response', (response) => {
-      if (!response.ok()) failedRequests.push(`${response.status()} ${response.url()}`);
+      if (response.status() >= 400) failedRequests.push(`${response.status()} ${response.url()}`);
     });
 
     await prepare?.(page);
@@ -144,5 +186,5 @@ export async function createFederationTest() {
     return { page, pageErrors, consoleErrors, waitFor };
   }
 
-  return { app, open, serveFiles };
+  return { app, devApp, open, serveFiles };
 }
