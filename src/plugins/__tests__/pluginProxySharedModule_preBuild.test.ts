@@ -2254,7 +2254,7 @@ describe('pluginProxySharedModule_preBuild', () => {
     expect(writeLoadShareModuleMock).toHaveBeenCalled();
   });
 
-  it('does not proxy imports from another shared public subpath of the same package', async () => {
+  it('proxies root imports from a shared public subpath of the same package unless eager', async () => {
     hasPackageDependencyMock.mockReturnValue(false);
     getPackageExportSpecifiersForFileMock.mockImplementation((pkg, p) => {
       if (pkg === 'vue' && p === 'dist/sub/index.js') return ['vue/sub'];
@@ -2293,16 +2293,19 @@ describe('pluginProxySharedModule_preBuild', () => {
       { command: 'build', mode: 'production' } as ConfigEnv
     );
 
-    const resolution = await callHook(
-      sharedResolvePlugin.resolveId,
-      { resolve: async (id: string) => ({ id: `/resolved/${id}` }) } as any,
-      'vue',
-      '/repo/apps/remotes/node_modules/vue/dist/sub/index.js',
-      { isEntry: false }
-    );
+    const resolveRoot = () =>
+      callHook(
+        sharedResolvePlugin.resolveId,
+        { resolve: async (id: string) => ({ id: `/resolved/${id}` }) } as any,
+        'vue',
+        '/repo/apps/remotes/node_modules/vue/dist/sub/index.js',
+        { isEntry: false }
+      );
 
-    expect(resolution).toBeUndefined();
-    expect(writeLoadShareModuleMock).not.toHaveBeenCalled();
+    expect(await resolveRoot()).toEqual({ id: '/resolved/mock-import-id' });
+
+    explicitlyShared.vue.shareConfig.eager = true;
+    expect(await resolveRoot()).toBeUndefined();
   });
 
   it('keeps walking the dependency tree past an unresolvable optional peer when detecting cycles', async () => {

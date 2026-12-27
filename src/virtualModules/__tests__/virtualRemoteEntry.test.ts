@@ -3109,7 +3109,7 @@ describe('virtualRemoteEntry', () => {
     // The map is generated after the build has resolved every share, hostInit before (#1630).
     expect(code).toContain('const __mfHostInitShareBatches = [...shareBatches];');
     expect(mod.generateLocalSharedImportMap(normalizedOptionsMock)).toContain(
-      'const shareBatches = [["@repro/shared-lib/media"],["@repro/shared-lib"],["@repro/core"]];'
+      'const shareBatches = [["@repro/shared-lib"],["@repro/core","@repro/shared-lib/media"]];'
     );
     expect(code).toContain('for (const __mfHostInitShareBatch of __mfHostInitShareBatches)');
   });
@@ -3187,7 +3187,7 @@ describe('virtualRemoteEntry', () => {
     expect(order).toEqual(['start:pkg-a', 'start:pkg-b', 'end:pkg-a', 'end:pkg-b']);
   });
 
-  it('seeds package subpath shares and shared dependencies before their consumers', async () => {
+  it('seeds package roots and shared dependencies before their consumers', async () => {
     const share = (name: string) => shareItem(name, { singleton: true });
     normalizedSharedMock.mockReturnValue({
       '@repro/core': share('@repro/core'),
@@ -3221,11 +3221,10 @@ describe('virtualRemoteEntry', () => {
     expect(seedOrderMatch).not.toBeNull();
     const seedOrder = JSON.parse(seedOrderMatch![1]) as string[];
 
-    // A package's modules can consume its own shared subpath exports through
-    // self-referencing bare specifiers at module-evaluation time, so the
-    // subpath must be cached before the package root is evaluated.
-    expect(seedOrder.indexOf('@repro/shared-lib/media')).toBeLessThan(
-      seedOrder.indexOf('@repro/shared-lib')
+    // A subpath imports its package root through the shared copy at module-evaluation time, so the
+    // root must be cached first.
+    expect(seedOrder.indexOf('@repro/shared-lib')).toBeLessThan(
+      seedOrder.indexOf('@repro/shared-lib/media')
     );
     // Shared dependencies seed before their consumers (@repro/core depends
     // on @repro/shared-lib).

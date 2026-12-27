@@ -621,12 +621,8 @@ function getSharePrerequisites(ordered: string[], options: NormalizedModuleFeder
     const prerequisites = getSharePackageDependencies(pkg).flatMap((dependency) =>
       roots.has(dependency) ? [dependency] : (subpaths.get(dependency) ?? [])
     );
-    if (pkg !== packageName && (packageName === 'react' || packageName === 'react-dom')) {
-      const root = roots.get(packageName);
-      if (root) prerequisites.push(root);
-    } else if (pkg === packageName && packageName !== 'react' && packageName !== 'react-dom') {
-      prerequisites.push(...(subpaths.get(packageName) ?? []));
-    }
+    const root = roots.get(packageName);
+    if (root && root !== pkg) prerequisites.push(root);
     prerequisitesByShare.set(pkg, prerequisites);
   }
   return prerequisitesByShare;
@@ -690,23 +686,11 @@ function orderSharedDependenciesFirst(
       if (sharedDependency === dependency) visit(dependency);
       else subpathKeysByPackageName.get(dependency)?.forEach(visit);
     });
-    // Most packages can consume their own shared subpath exports through
-    // self-referencing bare specifiers at module-evaluation time, so subpath
-    // share keys must come before their package root (see #767, #805).
-    // React's subpath implementations have the opposite dependency: React 18
-    // evaluates react/jsx-runtime against ReactSharedInternals from the root
-    // package. Initializing the subpath first crashes in dev (see #924).
-    if (pkg === packageName) {
-      const subpaths = subpathKeysByPackageName.get(packageName) || [];
-      const rootMustBeInitializedFirst = packageName === 'react' || packageName === 'react-dom';
-      if (rootMustBeInitializedFirst) {
-        visiting.delete(pkg);
-        visited.add(pkg);
-        ordered.push(pkg);
-        subpaths.forEach(visit);
-        return;
-      }
-      subpaths.forEach(visit);
+    // A subpath imports its package root through the shared copy, while the root keeps imports
+    // of its own subpaths internal, so the root comes first (see #924).
+    if (pkg !== packageName) {
+      const root = sharedKeyByPackageName.get(packageName);
+      if (root === packageName) visit(root);
     }
     visiting.delete(pkg);
     visited.add(pkg);
