@@ -117,8 +117,18 @@ export async function collectRemoteImports(
   root: string
 ): Promise<Record<string, string>> {
   const imports: Record<string, string> = {};
+  const entries = [...new Set(Object.values(remotes).map((remote) => remote.entry))];
+  const reads = new Map<string, Promise<HostProvidesAllSharedManifest>>();
   for (const [alias, remote] of Object.entries(remotes)) {
-    const manifest = await readHostProvidesAllSharedManifest(remote.entry, root);
+    if (!reads.has(remote.entry)) {
+      // Start a bounded batch, but surface errors in configuration order.
+      for (const entry of entries.slice(reads.size, reads.size + 8)) {
+        const read = readHostProvidesAllSharedManifest(entry, root);
+        read.catch(() => {}); // A previous entry may fail before we await this one.
+        reads.set(entry, read);
+      }
+    }
+    const manifest = await reads.get(remote.entry)!;
     const publicPath = remotePublicPath(manifest, remote.entry);
     for (const expose of manifest.exposes) {
       const file = expose.assets.js.sync[0];
