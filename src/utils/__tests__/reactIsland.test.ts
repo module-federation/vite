@@ -1,7 +1,5 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import * as path from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { createTempProject } from './tempProject';
 import {
   generateReactIslandConsumerClient,
   generateReactIslandConsumerServer,
@@ -12,20 +10,6 @@ import {
   resolveReactIslandConsumerId,
 } from '../reactIsland';
 import { getDefaultMockOptions } from './helpers';
-
-const temporaryDirectories: string[] = [];
-
-function temporaryProject() {
-  const directory = mkdtempSync(path.join(tmpdir(), 'mf-react-island-'));
-  temporaryDirectories.push(directory);
-  return directory;
-}
-
-afterEach(() => {
-  for (const directory of temporaryDirectories.splice(0)) {
-    rmSync(directory, { recursive: true, force: true });
-  }
-});
 
 describe('react island source classification', () => {
   it('recognizes default React components but not non-UI or named-only modules', () => {
@@ -44,12 +28,10 @@ describe('react island source classification', () => {
   });
 
   it('follows a simple local default re-export in island mode and disables islands when react is shared', () => {
-    const root = temporaryProject();
-    writeFileSync(
-      path.join(root, 'Button.tsx'),
-      `export default function Button() { return <button /> }`
-    );
-    writeFileSync(path.join(root, 'index.ts'), `export { default } from './Button'`);
+    const root = createTempProject({
+      'Button.tsx': `export default function Button() { return <button /> }`,
+      'index.ts': `export { default } from './Button'`,
+    });
 
     const options = getDefaultMockOptions({
       exposes: { './Button': { import: './index.ts' } as any },
@@ -68,12 +50,10 @@ describe('react island source classification', () => {
   });
 
   it('does not classify exposes when experiments.ssrMode is absent', () => {
-    const root = temporaryProject();
-    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'plain-vite-remote' }));
-    writeFileSync(
-      path.join(root, 'Button.tsx'),
-      `export default function Button() { return <button /> }`
-    );
+    const root = createTempProject({
+      'package.json': { name: 'plain-vite-remote' },
+      'Button.tsx': `export default function Button() { return <button /> }`,
+    });
 
     const options = getDefaultMockOptions({
       exposes: { './Button': { import: './Button.tsx' } as any },
