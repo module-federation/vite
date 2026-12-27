@@ -15,7 +15,10 @@ describe('virtualExposesSSR', () => {
   it('renders a local React expose as serialized island HTML without top-level await', async () => {
     const code = generateExposesSSR(
       getDefaultMockOptions({
-        exposes: { './Counter': { import: './Counter.tsx' } as any },
+        exposes: {
+          './Counter': { import: './Counter.tsx' } as any,
+          './plain': { import: './Counter.tsx' } as any,
+        },
       }),
       new Set(['./Counter'])
     );
@@ -30,7 +33,15 @@ describe('virtualExposesSSR', () => {
       }
       return Promise.reject(new Error(`unexpected import: ${id}`));
     });
+    expect(code.match(/__esModule/g)).toHaveLength(1);
     const exposes = await toRunnableModule(code)(dynamicImport);
+    const plain = await exposes['./plain']();
+    expect(plain).not.toHaveProperty('__mf_island');
+    expect(plain).not.toBe(await exposes['./plain']());
+    expect(Object.getOwnPropertyDescriptor(plain, '__esModule')).toMatchObject({
+      value: true,
+      enumerable: false,
+    });
     const module = (await exposes['./Counter']()) as any;
     const html = await module.__mf_island.renderToHtml({ count: 2 });
 

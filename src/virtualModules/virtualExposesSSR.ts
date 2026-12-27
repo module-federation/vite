@@ -30,21 +30,18 @@ export function generateExposesSSR(
     export default {
     ${Object.keys(options.exposes)
       .map((key) => {
-        return `
-        ${JSON.stringify(key)}: async () => {
-          const importModule = await import(${JSON.stringify(options.exposes[key].import)})
-          const exportModule = {}
-          Object.assign(exportModule, importModule)
-          ${generateReactIslandSSRDefinition(reactIslandExposes.has(key))}
-          Object.defineProperty(exportModule, "__esModule", {
-            value: true,
-            enumerable: false
-          })
-          return exportModule
-        }
-      `;
+        const source = JSON.stringify(options.exposes[key].import);
+        return `${JSON.stringify(key)}: async () => wrap(await import(${source})${reactIslandExposes.has(key) ? ', true' : ''})`;
       })
       .join(',')}
-  }
+    }
+    function wrap(importModule, isIsland) {
+      const exportModule = Object.assign({}, importModule)
+      ${reactIslandExposes.size ? `if (isIsland) { ${generateReactIslandSSRDefinition(true)} }` : ''}
+      return Object.defineProperty(exportModule, "__esModule", {
+        value: true,
+        enumerable: false
+      })
+    }
   `;
 }
