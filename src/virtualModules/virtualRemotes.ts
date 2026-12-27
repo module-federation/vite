@@ -441,14 +441,13 @@ export function generateRemotes(
       ? `runtime.registerRemotes([${JSON.stringify(remoteRegistration)}]);`
       : '';
   const hostAutoInitPath = getHostAutoInitPath(options);
-  const ssrRemotes = getSsrRuntimeRemotes(options);
   const browserHostInitCode = `import(${JSON.stringify(hostAutoInitPath)})
         .then((mod) => mod.hostInitPromise)
         .then(initResolve, initReject);`;
-  const devRuntimeBootstrap = `${getRuntimeInitBootstrapCode(
+  const devRuntimeBootstrap = () => `${getRuntimeInitBootstrapCode(
     enableSsrInit,
     getRuntimeInitStatusImportId(options),
-    ssrRemotes,
+    enableSsrInit ? getSsrRuntimeRemotes(options) : undefined,
     hostAutoInitPath,
     exportConditions
   )}
@@ -465,7 +464,7 @@ export function generateRemotes(
       ? `${getRuntimeModuleCacheBootstrapCode(exportConditions)}
     const __mfHostInitPromise = () => import(${JSON.stringify(hostAutoInitPath)})
       .then((mod) => mod.hostInitPromise);`
-      : `${devRuntimeBootstrap}
+      : `${devRuntimeBootstrap()}
     ${devHostInitLine}`;
   const remoteLoadRuntimePromise = command === 'build' ? '__mfHostInitPromise()' : 'initPromise';
   const remoteCacheKey = `${getRuntimeRemoteCachePrefix(options)}${id}`;
