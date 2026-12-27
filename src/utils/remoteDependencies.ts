@@ -66,7 +66,8 @@ async function withoutTypeOnlyImports(id: string, code: string): Promise<string>
 async function readModuleEdges(
   ctx: ResolveContext,
   id: string,
-  isRemoteImport: (source: string) => boolean
+  isRemoteImport: (source: string) => boolean,
+  followDynamicImports: boolean
 ): Promise<ModuleEdges> {
   let code: string;
   try {
@@ -79,6 +80,7 @@ async function readModuleEdges(
   const edges: ModuleEdges = { remotes: [], staticImports: [], dynamicImports: [] };
 
   const collectEdge = async ({ source, dynamic }: ImportSource) => {
+    if (dynamic && !followDynamicImports) return;
     if (isRemoteImport(source)) {
       if (!dynamic) edges.remotes.push(source);
       return;
@@ -105,10 +107,11 @@ async function readModuleEdges(
 async function readGraphEdges(
   ctx: ResolveContext,
   id: string,
-  isRemoteImport: (source: string) => boolean
+  isRemoteImport: (source: string) => boolean,
+  followDynamicImports: boolean
 ): Promise<ModuleEdges> {
   const info = ctx.getModuleInfo(id);
-  if (!info) return readModuleEdges(ctx, id, isRemoteImport);
+  if (!info) return readModuleEdges(ctx, id, isRemoteImport, followDynamicImports);
 
   const edges: ModuleEdges = {
     remotes: [],
@@ -145,10 +148,12 @@ export async function collectRemoteDependencies(
   const readEdges = isGraphComplete ? readGraphEdges : readModuleEdges;
 
   const readCachedEdges = (current: string) => {
-    let edges = cache.get(current);
+    // Static-only scans omit lazy edges, so a full scan must use a separate key.
+    const key = followDynamicImports ? current : '\0static:' + current;
+    let edges = cache.get(key);
     if (!edges) {
-      edges = readEdges(ctx, current, isRemoteImport);
-      cache.set(current, edges);
+      edges = readEdges(ctx, current, isRemoteImport, followDynamicImports);
+      cache.set(key, edges);
     }
 
     return edges;
