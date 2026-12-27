@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { getDefaultMockOptions } from '../../utils/__tests__/helpers';
+import {
+  createSharedConfig,
+  getDefaultMockOptions,
+  shareItem,
+} from '../../utils/__tests__/helpers';
 import { addUsedShares } from '../virtualRemoteEntry';
 import {
   generateRemoteEntrySSR,
@@ -14,13 +18,7 @@ type SsrEntry = {
 };
 
 function singleton(name: string) {
-  return {
-    name,
-    version: '19.0.0',
-    scope: 'default',
-    from: '',
-    shareConfig: { singleton: true, requiredVersion: '^19.0.0' },
-  };
+  return shareItem(name, { version: '19.0.0', singleton: true });
 }
 
 function evaluateGeneratedEntry(
@@ -185,22 +183,10 @@ describe('virtualRemoteEntrySSR', () => {
   it('caches host-provided SSR singletons during container init', () => {
     const options = getDefaultMockOptions({
       name: 'remote',
-      shared: {
-        react: {
-          name: 'react',
-          version: '19.0.0',
-          scope: 'default',
-          from: '',
-          shareConfig: { singleton: true, requiredVersion: '^19.0.0' },
-        },
-        lodash: {
-          name: 'lodash',
-          version: '4.17.21',
-          scope: 'default',
-          from: '',
-          shareConfig: { singleton: false, requiredVersion: '^4.17.21' },
-        },
-      },
+      shared: createSharedConfig({
+        react: { version: '19.0.0', singleton: true },
+        lodash: { version: '4.17.21' },
+      }),
     } as any);
 
     const code = generateRemoteEntrySSR(options);
@@ -384,19 +370,13 @@ describe('virtualRemoteEntrySSR', () => {
   });
 
   it('keys an aliased prefix share by its shareKey, expanding by its request', () => {
-    const aliased = {
-      name: 'my-react',
+    const aliased = shareItem('my-react', {
       version: '19.0.0',
-      scope: 'default',
-      from: '',
-      shareConfig: {
-        singleton: true,
-        import: false,
-        requiredVersion: '^19.0.0',
-        request: 'react/',
-        shareKey: 'shared-react/',
-      },
-    };
+      singleton: true,
+      import: false,
+      request: 'react/',
+      shareKey: 'shared-react/',
+    });
     const options = getDefaultMockOptions({
       name: 'remote',
       shared: { 'my-react': aliased },
@@ -414,13 +394,11 @@ describe('virtualRemoteEntrySSR', () => {
   });
 
   it('expands react/ prefix into concrete SSR loadShare targets, never the prefix string', async () => {
-    const reactNamespace = {
-      name: 'react/',
+    const reactNamespace = shareItem('react/', {
       version: '19.0.0',
-      scope: 'default',
-      from: '',
-      shareConfig: { singleton: true, import: false, requiredVersion: '^19.0.0' },
-    };
+      singleton: true,
+      import: false,
+    });
     const options = getDefaultMockOptions({
       name: 'remote',
       shared: { 'react/': reactNamespace },
