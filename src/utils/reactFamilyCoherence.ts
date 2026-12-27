@@ -1,5 +1,8 @@
 import { mfWarn } from './logger';
-import type { NormalizedShared } from './normalizeModuleFederationOptions';
+import type {
+  NormalizedModuleFederationOptions,
+  NormalizedShared,
+} from './normalizeModuleFederationOptions';
 import { getCommonSharedSubpaths, removeTrailingSlash } from './pathNormalization';
 import { REACT_DOM_CLIENT_SHARE } from './reactShares';
 import { getSharedRequest } from './sharedKeyMatcher';
@@ -39,4 +42,51 @@ export function warnIfReactFamilySharesDiffer(shared: NormalizedShared): void {
     `The React shared entries are not coherent. ${differences.join(' ')} ` +
       'These settings can cause React family entries to use different providers.'
   );
+}
+
+/**
+ * A renderer captures the internals of the React it evaluates with, so a host may only upgrade
+ * React together with its renderer. Expects the helpers of the host init code in scope.
+ */
+export function generateReactFamilyCoherenceCode({
+  shared,
+  shareStrategy,
+}: Pick<NormalizedModuleFederationOptions, 'shared' | 'shareStrategy'>): string {
+  if (!shared.react) return '';
+
+  return `
+          const __mfKeepsReactFamily = (() => {
+            const family = ['react', '${REACT_DOM_CLIENT_SHARE}', 'react-dom']
+              .map((pkg) => usedShared[pkg])
+              .filter((share) => share && share.materialize !== false && share.shareConfig?.import !== false && !share.treeShaking);
+            const [react, renderer] = family;
+
+            if (react?.name !== 'react' || renderer?.name !== '${REACT_DOM_CLIENT_SHARE}') return false;
+            if (!family.some((share) => __mfHasAlternativeSharedVersion(share.name, share))) return false;
+
+            const getVersions = (share) => runtime.shareScopeMap?.[__mfGetShareScopeNames(share)[0]]?.[share.name];
+            const [version, ...others] = family.map((share) => {
+              const versions = getVersions(share);
+              const provider = __mfSelectSharedProvider(versions, share.name, share, '${shareStrategy}');
+              return __mfFindSharedProviderEntry(versions, provider)?.version;
+            });
+            const cachedRenderer = __mfReadSharedCache(
+              __mfModuleCache.share,
+              __mfGetSharedCacheDescriptor(renderer.name, renderer.shareConfig?.singleton, renderer.version, renderer.scope)
+            );
+
+            if (version === react.version) return false;
+            if (others.every((other) => other === version) && (!cachedRenderer || cachedRenderer.version)) return false;
+
+            for (const provider of Object.values(getVersions(react))) {
+              if (!provider.shareConfig?.singleton) continue;
+              try {
+                __mfSelectSharedProvider({ [react.version]: react }, react.name, provider, '${shareStrategy}');
+              } catch (error) {
+                console.error('[Module Federation]', error);
+              }
+            }
+            return true;
+          })();
+          const __mfKeepsLocalShare = (pkg) => __mfKeepsReactFamily && /^react(-dom)?(\\/|$)/.test(pkg);`;
 }
