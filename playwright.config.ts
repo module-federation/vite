@@ -39,9 +39,10 @@ export default defineConfig({
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
     },
+    // The host already runs on 5175, and Vite 8.4 refuses a second preview of a project by default.
     {
       command:
-        'EAGER_SHARED=true EAGER_MANIFEST_PORT=5185 pnpm --filter examples-vite-vite-host run preview',
+        'EAGER_SHARED=true EAGER_MANIFEST_PORT=5185 pnpm --filter examples-vite-vite-host run preview --bypass-lock',
       url: 'http://localhost:5185',
       reuseExistingServer: !process.env.CI,
       timeout: 120_000,
