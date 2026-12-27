@@ -43,7 +43,10 @@ interface ProxyRemoteEntryParams {
   getParsePromise?: () => Promise<ParseCompletion>;
 }
 
-const MAP_DEPS_LOOKUP = ')))=>i.map(i=>d[i])';
+// The end of Vite's `__vite__mapDeps` table: `(i,m=…,d=(m.f||(m.f=[…])))=>i.map(i=>d[i])`.
+// Vite 8.5 adds the table before minification, so names and spacing vary.
+const MAP_DEPS_LOOKUP =
+  /\.f\s*\|\|[\s\S]*?=>\s*[\w$]+\.map\(\s*\(?([\w$]+)\)?\s*=>\s*[\w$]+\[\1\]\s*\)/;
 
 /**
  * Stops Vite's `__vitePreload` from appending the CSS of `cssInjection: 'manual'` exposes to
@@ -85,9 +88,9 @@ function dropCssPreloadDeps(
   // Basenames are content-hashed, so a suffix match also covers base- or renderBuiltUrl-prefixed deps.
   const filter = `.filter(u=>!${JSON.stringify(manualOnlyCss)}.some(f=>u===f||u.endsWith("/"+f)))`;
   for (const chunk of Object.values(bundle)) {
-    if (chunk.type !== 'chunk' || !chunk.code.includes(MAP_DEPS_LOOKUP)) continue;
+    if (chunk.type !== 'chunk') continue;
     if (!manualOnlyCss.some((css) => chunk.code.includes(css))) continue;
-    chunk.code = chunk.code.replace(MAP_DEPS_LOOKUP, MAP_DEPS_LOOKUP + filter);
+    chunk.code = chunk.code.replace(MAP_DEPS_LOOKUP, (lookup: string) => lookup + filter);
   }
 }
 
