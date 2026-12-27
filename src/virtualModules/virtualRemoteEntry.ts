@@ -2873,6 +2873,31 @@ export function generateHostAutoInitCode(
             ));
           };`
       : '';
+  const hostKeepsReactFamily = hasConfiguredShared && Boolean(resolvedOptions.shared.react);
+  const keepsReactFamilyCode = `
+          const __mfKeepsReactFamily = (() => {
+            const family = ['react', ${toSafeJsLiteral(REACT_DOM_CLIENT_SHARE)}, 'react-dom']
+              .map((pkg) => usedShared[pkg])
+              .filter((share) => share && share.materialize !== false && share.shareConfig?.import !== false && !share.treeShaking);
+            const [react, renderer] = family;
+
+            if (react?.name !== 'react' || renderer?.name !== ${toSafeJsLiteral(REACT_DOM_CLIENT_SHARE)}) return false;
+            if (!family.some((share) => __mfHasAlternativeSharedVersion(share.name, share))) return false;
+
+            const [version, ...others] = family.map((share) => {
+              const versions = runtime.shareScopeMap?.[__mfGetShareScopeNames(share)[0]]?.[share.name];
+              const provider = __mfSelectSharedProvider(versions, share.name, share, ${toSafeJsLiteral(resolvedOptions.shareStrategy)});
+              return __mfFindSharedProviderEntry(versions, provider)?.version;
+            });
+            const cachedRenderer = __mfReadSharedCache(
+              __mfModuleCache.share,
+              __mfGetSharedCacheDescriptor(renderer.name, renderer.shareConfig?.singleton, renderer.version, renderer.scope)
+            );
+
+            return version !== react.version && (
+              others.some((other) => other !== version) || Boolean(cachedRenderer && !cachedRenderer.version)
+            );
+          })();`;
   return `
     ${hostInitSharedProviderHelperImport}
     ${getRuntimeModuleCacheBootstrapCode(exportConditions)}
@@ -2904,6 +2929,7 @@ export function generateHostAutoInitCode(
             if (lateKeys.length) __mfHostInitShareBatches.push(lateKeys);
           }
           ${hostInitSharedProviderHelperCode}
+          ${hostKeepsReactFamily ? keepsReactFamilyCode : ''}
           // Hosts on one page share the module cache. Negotiate one host at a time so
           // none adopts another's half-upgraded set of singletons.
           const __mfPinnedShareOwners = (__mfModuleCache.pinnedShareOwners ||= new Set());
@@ -2938,6 +2964,15 @@ export function generateHostAutoInitCode(
                 return true;
               };
               if (__mfKeepsCachedSingleton()) return;
+              ${
+                hostKeepsReactFamily
+                  ? `if (
+                __mfKeepsReactFamily &&
+                /^react(-dom)?(\\/|$)/.test(pkg) &&
+                __mfReadSharedCache(__mfModuleCache.share, cacheDescriptor) !== undefined
+              ) return;`
+                  : ''
+              }
               if (
                 __mfReadSharedCache(__mfModuleCache.share, cacheDescriptor) !== undefined &&
                 ${

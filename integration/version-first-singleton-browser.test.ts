@@ -220,35 +220,48 @@ describe('version-first singleton static import browser bootstrap', () => {
     });
   }, 60_000);
 
-  it('keeps eager React fallbacks coherent across patch versions', async () => {
-    const { app, open } = await createFederationTest();
-    const reactOptions = {
-      shareStrategy: 'version-first',
-      shared: {
-        react: { singleton: true, requiredVersion: '^19.2.4' },
-        'react-dom/client': { singleton: true, requiredVersion: '^19.2.4' },
-      },
-      hostInitInjectLocation: 'entry',
-    } as const;
+  it.each<[string, 'entry' | 'html', Record<string, string>]>([
+    ['an older React', 'entry', {}],
+    ['a newer React', 'html', pkg('react', { version: '19.2.9' })],
+    [
+      'a newer React and renderer',
+      'html',
+      { ...pkg('react', { version: '19.2.9' }), ...pkg('react-dom', { version: '19.2.9' }) },
+    ],
+  ])(
+    'renders a remote component when the remote has %s',
+    async (_remote, hostInitInjectLocation, files) => {
+      const { app, open } = await createFederationTest();
+      const reactOptions = {
+        shareStrategy: 'version-first',
+        shared: {
+          react: { singleton: true, requiredVersion: '^19.2.4' },
+          'react-dom/client': { singleton: true, requiredVersion: '^19.2.4' },
+        },
+        hostInitInjectLocation,
+      } as const;
 
-    const remote = await app({
-      fixture: 'react-skew-remote',
-      federation: {
-        name: 'reactSkewRemote',
-        exposes: { './Module': './exposed-module.js' },
-        ...reactOptions,
-      },
-    });
-    const host = await app({
-      fixture: 'react-skew-host',
-      remotes: { remote },
-      federation: { name: 'reactSkewHost', ...reactOptions },
-    });
+      const remote = await app({
+        fixture: 'react-skew-remote',
+        files,
+        federation: {
+          name: 'reactSkewRemote',
+          exposes: { './Module': './exposed-module.js' },
+          ...reactOptions,
+        },
+      });
+      const host = await app({
+        fixture: 'react-skew-host',
+        remotes: { remote },
+        federation: { name: 'reactSkewHost', ...reactOptions },
+      });
 
-    const { pageErrors, waitFor } = await open(host);
-    await waitFor(() => document.querySelector('#app')?.textContent === 'rendered');
-    expect(pageErrors).toEqual([]);
-  }, 60_000);
+      const { pageErrors, waitFor } = await open(host);
+      await waitFor(() => document.querySelector('#app')?.textContent === 'rendered');
+      expect(pageErrors).toEqual([]);
+    },
+    60_000
+  );
 
   it('keeps the host React provider when a nested same-version leaf sorts after it', async () => {
     // host 19.2.8 -> nested host remote_a 19.2.4 -> leaf remote_c 19.2.8.
