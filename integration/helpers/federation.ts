@@ -77,6 +77,7 @@ export function createViteConfig({
         ),
       },
       build: { target: 'chrome91' },
+      optimizeDeps: { include: [], exclude: [] },
       server: { host: '127.0.0.1', port: 0, cors: true },
       plugins: [federation({ filename: 'remoteEntry.js', dts: false, ...options })],
     },
