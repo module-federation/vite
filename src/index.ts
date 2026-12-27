@@ -36,6 +36,7 @@ import aliasToArrayPlugin from './utils/aliasToArrayPlugin';
 import { watchFileEvents } from './utils/devServerHost';
 import { escapeRegExp } from './utils/regexEscape';
 import { isServerContext } from './utils/remoteConsumerTarget';
+import { addBundledPackage } from './utils/shareDependents';
 import { collectRemoteDependencies, type RemoteDependencyCache } from './utils/remoteDependencies';
 import {
   collectLoadShareProxyChunks,
@@ -1098,6 +1099,7 @@ function createEarlyVirtualModulesPlugin(
                 )
                   return;
                 if (resolveOptions?.kind !== 'entry-point') addUsedShares(source, options);
+                addBundledPackage(importer, options);
                 if (isReactRequire || isReactDomRequire || isConsumeOnlyRequire) {
                   writeSharedModules(source, shareItem);
                   return { id: `module-federation:optimized-require-${source}` };
@@ -1138,6 +1140,7 @@ function createEarlyVirtualModulesPlugin(
                     return;
                   if (importerPackage && isSharedPackageDependency(key, importerPackage)) return;
                   addUsedShares(args.path, options);
+                  addBundledPackage(args.importer, options);
                   if (args.kind === 'import-statement' || args.kind === 'dynamic-import') {
                     const shareItem = shared[key];
                     const loadSharePath = getLoadShareModulePath(args.path, options);
@@ -1957,7 +1960,10 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         if (!hasOptimizer || !hasShared(options)) return;
         const recoverOptimizedDepShares = async () => {
           const depsDir = path.join(server.config.cacheDir, 'deps');
-          let metadata: Record<string, Record<string, { file?: unknown }> | undefined>;
+          let metadata: Record<
+            string,
+            Record<string, { file?: unknown; src?: unknown }> | undefined
+          >;
           try {
             metadata = JSON.parse(await readFile(path.join(depsDir, '_metadata.json'), 'utf8'));
           } catch {
@@ -1968,6 +1974,9 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
           for (const entries of [metadata.optimized, metadata.chunks]) {
             for (const entry of Object.values(entries ?? {})) {
               if (typeof entry?.file === 'string') files.add(entry.file);
+              if (typeof entry?.src === 'string') {
+                addBundledPackage(path.resolve(depsDir, entry.src), options);
+              }
             }
           }
           const sources = await Promise.all(

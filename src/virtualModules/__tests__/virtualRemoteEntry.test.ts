@@ -1881,7 +1881,7 @@ describe('virtualRemoteEntry', () => {
     );
     expect(hostInit).toContain('__mfPinnedShareOwners.add(owner);');
     expect(hostInit.indexOf('if (__mfKeepsCachedSingleton()) return;')).toBeLessThan(
-      hostInit.indexOf('await runtime.loadShare(pkg')
+      hostInit.indexOf('runtime.loadShare(pkg')
     );
     // Also after a load: the sibling may have seeded it in the meantime.
     expect(hostInit).toMatch(
@@ -2151,7 +2151,7 @@ describe('virtualRemoteEntry', () => {
     expect(hostInit).toContain('__mfSelectSharedProvider(');
     expect(hostInit).toContain('([, provider]) => provider?.shareConfig?.import !== false');
     expect(hostInit.indexOf('if (share.shareConfig?.import === false) {')).toBeLessThan(
-      hostInit.indexOf('await runtime.loadShare(pkg, {')
+      hostInit.indexOf('runtime.loadShare(pkg, {')
     );
   });
 
@@ -3251,6 +3251,7 @@ describe('virtualRemoteEntry', () => {
     const options = {
       internalName: '__mfe_internal__dependency_subpath_build',
       name: 'dependency-subpath-build',
+      remotes: {},
       shared: {
         '@repro/core': share('@repro/core'),
         '@repro/shared-lib': share('@repro/shared-lib'),

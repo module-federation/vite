@@ -1,10 +1,7 @@
 import { mfWarn } from './logger';
-import type {
-  NormalizedModuleFederationOptions,
-  NormalizedShared,
-} from './normalizeModuleFederationOptions';
+import type { NormalizedShared } from './normalizeModuleFederationOptions';
 import { getCommonSharedSubpaths, removeTrailingSlash } from './pathNormalization';
-import { REACT_DOM_CLIENT_SHARE, REACT_FAMILY_SHARE_RE } from './reactShares';
+import { REACT_DOM_CLIENT_SHARE } from './reactShares';
 import { getSharedRequest } from './sharedKeyMatcher';
 
 const REACT_FAMILY_REQUESTS = new Set([
@@ -46,47 +43,34 @@ export function warnIfReactFamilySharesDiffer(shared: NormalizedShared): void {
 
 /**
  * A renderer captures the internals of the React it evaluates with, so a host may only upgrade
- * React together with its renderer. Expects the helpers of the host init code in scope.
+ * React together with its renderer. Expects the code of `generateKeptPackagesCode` in scope.
  */
-export function generateReactFamilyCoherenceCode({
-  shared,
-  shareStrategy,
-}: Pick<NormalizedModuleFederationOptions, 'shared' | 'shareStrategy'>): string {
+export function generateReactFamilyCoherenceCode(shared: NormalizedShared): string {
   if (!shared.react) return '';
 
   return `
-          const __mfKeepsReactFamily = (() => {
+          const __mfCanUpgradeReactFamily = () => {
+            if (__mfKeptPackages.has('react') || __mfKeptPackages.has('react-dom')) return false;
+
             const family = ['react', '${REACT_DOM_CLIENT_SHARE}', 'react-dom']
               .map((pkg) => usedShared[pkg])
               .filter((share) => share && share.materialize !== false && share.shareConfig?.import !== false && !share.treeShaking);
             const [react, renderer] = family;
 
-            if (react?.name !== 'react' || renderer?.name !== '${REACT_DOM_CLIENT_SHARE}') return false;
-            if (!family.some((share) => __mfHasAlternativeSharedVersion(share.name, share))) return false;
+            if (react?.name !== 'react' || renderer?.name !== '${REACT_DOM_CLIENT_SHARE}') return true;
+            if (!family.some((share) => __mfHasAlternativeSharedVersion(share.name, share))) return true;
 
-            const getVersions = (share) => runtime.shareScopeMap?.[__mfGetShareScopeNames(share)[0]]?.[share.name];
-            const [version, ...others] = family.map((share) => {
-              const versions = getVersions(share);
-              const provider = __mfSelectSharedProvider(versions, share.name, share, '${shareStrategy}');
-              return __mfFindSharedProviderEntry(versions, provider)?.version;
-            });
+            const [version, ...others] = family.map(__mfSelectShareVersion);
             const cachedRenderer = __mfReadSharedCache(
               __mfModuleCache.share,
               __mfGetSharedCacheDescriptor(renderer.name, renderer.shareConfig?.singleton, renderer.version, renderer.scope)
             );
 
-            if (version === react.version) return false;
-            if (others.every((other) => other === version) && (!cachedRenderer || cachedRenderer.version)) return false;
-
-            for (const provider of Object.values(getVersions(react))) {
-              if (!provider.shareConfig?.singleton) continue;
-              try {
-                __mfSelectSharedProvider({ [react.version]: react }, react.name, provider, '${shareStrategy}');
-              } catch (error) {
-                console.error('[Module Federation]', error);
-              }
-            }
-            return true;
-          })();
-          const __mfKeepsLocalShare = (pkg) => __mfKeepsReactFamily && ${REACT_FAMILY_SHARE_RE}.test(pkg);`;
+            if (version === react.version) return true;
+            return others.every((other) => other === version) && (!cachedRenderer || cachedRenderer.version);
+          };
+          if (!__mfCanUpgradeReactFamily()) {
+            if (!__mfKeptPackages.has('react')) __mfKeepLocalShare(usedShared.react);
+            __mfKeptPackages.add('react-dom');
+          }`;
 }

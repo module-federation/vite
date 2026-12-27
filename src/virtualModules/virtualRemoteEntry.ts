@@ -21,6 +21,7 @@ import { getImportedLocalShares, getLocalShareSourceFile } from '../utils/localS
 import { getCommonSharedSubpaths } from '../utils/pathNormalization';
 import { generateReactFamilyCoherenceCode } from '../utils/reactFamilyCoherence';
 import { isReactFamilyShare, REACT_DOM_CLIENT_SHARE } from '../utils/reactShares';
+import { generateKeptPackagesCode, getDependentRanges } from '../utils/shareDependents';
 import { filterRuntimePluginsForTarget } from '../utils/runtimePluginSpecifier';
 import { serializeRuntimeOptions, toSafeJsLiteral } from '../utils/serializeRuntimeOptions';
 import { getSharedRequest, getSharedRuntimeKey } from '../utils/sharedKeyMatcher';
@@ -297,6 +298,10 @@ export function generateLocalSharedImportMap(
             const descriptor = getSharedCacheDescriptor(pkg, shareItem);
             return [descriptor.canonical, ...(descriptor.aliases ?? [])];
           });
+          const dependentRanges = getDependentRanges(
+            getSharedRequest(key, shareItem),
+            resolvedOptions
+          );
           const detectedNamedExports = getSharedNamedExports(key, shareItem);
           const canLiveRebind =
             shareItem.shareConfig.import === false || detectedNamedExports !== undefined;
@@ -349,6 +354,7 @@ export function generateLocalSharedImportMap(
             eager: ${Boolean(shareItem.shareConfig.eager)},
             from: ${toSafeJsLiteral(resolvedOptions.name)},
             canLiveRebind: ${canLiveRebind},
+            ${dependentRanges.length > 0 ? `dependentRanges: ${toSafeJsLiteral(dependentRanges)},` : ''}
             get () {
               if (${shareItem.shareConfig.import === false}) {
                 throw new Error(\`[Module Federation] Shared module '\${${toSafeJsLiteral(key)}}' must be provided by host\`);
@@ -2853,7 +2859,11 @@ export function generateHostAutoInitCode(
             ));
           };`
       : '';
-  const keepsLocalShareCode = generateReactFamilyCoherenceCode(resolvedOptions);
+  // The runtime registers remotes under internal names, while a cached share is owned by the public one.
+  const remoteNames = Object.entries(resolvedOptions.remotes).flatMap(([alias, { name }]) => [
+    alias,
+    name,
+  ]);
   return `
     ${hostInitSharedProviderHelperImport}
     ${getRuntimeModuleCacheBootstrapCode(exportConditions)}
@@ -2895,7 +2905,8 @@ export function generateHostAutoInitCode(
           });
           await __mfPreviousHostShareInit;
           try {
-          ${keepsLocalShareCode}
+          ${generateKeptPackagesCode(resolvedOptions.shareStrategy)}
+          ${generateReactFamilyCoherenceCode(resolvedOptions.shared)}
           for (const __mfHostInitShareBatch of __mfHostInitShareBatches) {
             await Promise.all(__mfHostInitShareBatch.map(async (pkg) => {
               const share = usedShared[pkg];
@@ -2915,20 +2926,19 @@ export function generateHostAutoInitCode(
                 const owner = __mfReadSharedCacheOwner(__mfModuleCache.share, cacheDescriptor);
                 if (owner === undefined) return false;
                 if (owner === ${cacheOwner}) return __mfPinnedShareOwners.has(owner);
+                if (${toSafeJsLiteral(remoteNames)}.includes(owner)) return false;
                 if ((runtime.options?.remotes || []).some((remote) => remote.name === owner)) return false;
                 __mfPinnedShareOwners.add(owner);
                 return true;
               };
               if (__mfKeepsCachedSingleton()) return;
-              ${
-                keepsLocalShareCode
-                  ? `if (
-                __mfKeepsLocalShare(pkg) &&
-                __mfReadSharedCache(__mfModuleCache.share, cacheDescriptor) !== undefined
-              ) return;`
-                  : ''
-              }
+              const keepsLocalShare = share.shareConfig?.import !== false && __mfKeepsLocalShare(pkg);
               if (
+                keepsLocalShare &&
+                __mfReadSharedCacheOwner(__mfModuleCache.share, cacheDescriptor) === ${cacheOwner}
+              ) return;
+              if (
+                !keepsLocalShare &&
                 __mfReadSharedCache(__mfModuleCache.share, cacheDescriptor) !== undefined &&
                 ${
                   _command === 'serve'
@@ -2981,9 +2991,11 @@ export function generateHostAutoInitCode(
                 }
                 if (__mfScopeNames.every(__mfNeedsSiblingProvider)) return;
               }
-              await runtime.loadShare(pkg, {
-                customShareInfo: { shareConfig: share.shareConfig }
-              }).then(async (factory) => {
+              await Promise.resolve(
+                keepsLocalShare
+                  ? share.get()
+                  : runtime.loadShare(pkg, { customShareInfo: { shareConfig: share.shareConfig } })
+              ).then(async (factory) => {
                 if (factory === false) return;
                 if (__mfKeepsCachedSingleton()) return;
                 const mod = typeof factory === "function" ? factory() : factory;
