@@ -1,11 +1,11 @@
 import { EventEmitter } from 'node:events';
 import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Plugin, ResolvedConfig, Rollup } from 'vite';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTempProject } from '../../utils/__tests__/tempProject';
 import { callHook } from '../../utils/__tests__/viteHookHelpers';
 import { normalizeModuleFederationOptions } from '../../utils/normalizeModuleFederationOptions';
 
@@ -819,73 +819,63 @@ describe('pluginSSRRemoteEntry', () => {
     });
 
     it('rejects filesystem escape module ids before calling Vite', async () => {
-      const outsideRoot = path.join(os.tmpdir(), `mf-runner-secret-${Date.now()}.txt`);
-      fs.writeFileSync(outsideRoot, 'secret');
+      const outsideRoot = path.join(createTempProject({ 'secret.txt': 'secret' }), 'secret.txt');
       const unsafeIds = [
         `${pathToFileURL(outsideRoot).href}?raw`,
         `/@fs/${outsideRoot}?raw`,
         `${outsideRoot}?raw`,
       ];
 
-      try {
-        for (const id of unsafeIds) {
-          const handleInvoke = vi.fn();
-          const res = await invokeRunnerMiddleware(
-            {
-              type: 'custom',
-              event: 'vite:invoke',
-              data: { id: 'send', name: 'fetchModule', data: [id] },
-            },
-            {
-              fetchModule: vi.fn(),
-              hot: { handleInvoke },
-            }
-          );
-
-          expect(handleInvoke).not.toHaveBeenCalled();
-          expect(res.statusCode).toBe(400);
-          expect(JSON.parse(res.body)).toEqual({
-            error: { message: 'Invalid runner invoke' },
-          });
-        }
-      } finally {
-        fs.rmSync(outsideRoot, { force: true });
-      }
-    });
-
-    it('allows filesystem ids inside Vite fs.allow before calling Vite', async () => {
-      const allowedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-runner-allowed-'));
-      const allowedFile = path.join(allowedDir, 'Widget.tsx');
-      fs.writeFileSync(allowedFile, 'export default function Widget() {}');
-      const handleInvoke = vi.fn().mockResolvedValue({ result: { code: 'export default 1' } });
-
-      try {
+      for (const id of unsafeIds) {
+        const handleInvoke = vi.fn();
         const res = await invokeRunnerMiddleware(
           {
             type: 'custom',
             event: 'vite:invoke',
-            data: {
-              id: 'send',
-              name: 'fetchModule',
-              data: [`/@fs/${allowedFile}`],
-            },
+            data: { id: 'send', name: 'fetchModule', data: [id] },
           },
           {
             fetchModule: vi.fn(),
             hot: { handleInvoke },
-          },
-          undefined,
-          { root: '/mock/cwd', server: { fs: { allow: [allowedDir] } } }
+          }
         );
 
-        expect(handleInvoke).toHaveBeenCalled();
-        expect(res.statusCode).toBe(200);
+        expect(handleInvoke).not.toHaveBeenCalled();
+        expect(res.statusCode).toBe(400);
         expect(JSON.parse(res.body)).toEqual({
-          result: { code: 'export default 1' },
+          error: { message: 'Invalid runner invoke' },
         });
-      } finally {
-        fs.rmSync(allowedDir, { recursive: true, force: true });
       }
+    });
+
+    it('allows filesystem ids inside Vite fs.allow before calling Vite', async () => {
+      const allowedDir = createTempProject({ 'Widget.tsx': 'export default function Widget() {}' });
+      const allowedFile = path.join(allowedDir, 'Widget.tsx');
+      const handleInvoke = vi.fn().mockResolvedValue({ result: { code: 'export default 1' } });
+
+      const res = await invokeRunnerMiddleware(
+        {
+          type: 'custom',
+          event: 'vite:invoke',
+          data: {
+            id: 'send',
+            name: 'fetchModule',
+            data: [`/@fs/${allowedFile}`],
+          },
+        },
+        {
+          fetchModule: vi.fn(),
+          hot: { handleInvoke },
+        },
+        undefined,
+        { root: '/mock/cwd', server: { fs: { allow: [allowedDir] } } }
+      );
+
+      expect(handleInvoke).toHaveBeenCalled();
+      expect(res.statusCode).toBe(200);
+      expect(JSON.parse(res.body)).toEqual({
+        result: { code: 'export default 1' },
+      });
     });
 
     it('rejects percent-encoded relative traversal before calling Vite', async () => {
@@ -1773,90 +1763,77 @@ describe('pluginSSRRemoteEntry', () => {
     }
 
     it('publishes the SSR entry graph without exposing unrelated server files', () => {
-      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-vite-'));
+      const root = createTempProject({
+        'dist/ssr/remoteEntry.ssr.js': 'ssr entry',
+        'dist/ssr/mf-assets/exposes-map.js': 'exposes map',
+        'dist/ssr/mf-assets/ssr-only.js': 'ssr asset',
+        'dist/ssr/mf-assets/Widget.js': 'exposed widget',
+        'dist/ssr/mf-assets/shared.js': 'ssr shared',
+        'dist/ssr/server-only.js': 'private server code',
+        'dist/client/mf-assets/shared.js': 'client shared',
+      });
       const ssrDir = path.join(root, 'dist', 'ssr');
       const clientDir = path.join(root, 'dist', 'client');
-      fs.mkdirSync(path.join(ssrDir, 'mf-assets'), { recursive: true });
-      fs.mkdirSync(path.join(clientDir, 'mf-assets'), { recursive: true });
-      fs.writeFileSync(path.join(ssrDir, 'remoteEntry.ssr.js'), 'ssr entry');
-      fs.writeFileSync(path.join(ssrDir, 'mf-assets', 'exposes-map.js'), 'exposes map');
-      fs.writeFileSync(path.join(ssrDir, 'mf-assets', 'ssr-only.js'), 'ssr asset');
-      fs.writeFileSync(path.join(ssrDir, 'mf-assets', 'Widget.js'), 'exposed widget');
-      fs.writeFileSync(path.join(ssrDir, 'mf-assets', 'shared.js'), 'ssr shared');
-      fs.writeFileSync(path.join(ssrDir, 'server-only.js'), 'private server code');
-      fs.writeFileSync(path.join(clientDir, 'mf-assets', 'shared.js'), 'client shared');
 
-      try {
-        const plugins = pluginSSRRemoteEntry(makeOptions());
-        const mainPlugin = plugins[1];
-        const outputBundle = prepareSsrPublish(mainPlugin, root, clientDir);
-        callHook(
-          mainPlugin.writeBundle,
-          { environment: { name: 'ssr' } } as unknown as Rollup.PluginContext,
-          { dir: ssrDir } as Rollup.NormalizedOutputOptions,
-          outputBundle
-        );
+      const plugins = pluginSSRRemoteEntry(makeOptions());
+      const mainPlugin = plugins[1];
+      const outputBundle = prepareSsrPublish(mainPlugin, root, clientDir);
+      callHook(
+        mainPlugin.writeBundle,
+        { environment: { name: 'ssr' } } as unknown as Rollup.PluginContext,
+        { dir: ssrDir } as Rollup.NormalizedOutputOptions,
+        outputBundle
+      );
 
-        expect(fs.readFileSync(path.join(clientDir, 'remoteEntry.ssr.js'), 'utf8')).toBe(
-          'ssr entry'
-        );
-        expect(fs.readFileSync(path.join(clientDir, 'mf-assets', 'ssr-only.js'), 'utf8')).toBe(
-          'ssr asset'
-        );
-        expect(fs.readFileSync(path.join(clientDir, 'mf-assets', 'Widget.js'), 'utf8')).toBe(
-          'exposed widget'
-        );
-        expect(fs.readFileSync(path.join(clientDir, 'mf-assets', 'shared.js'), 'utf8')).toBe(
-          'client shared'
-        );
-        expect(fs.existsSync(path.join(clientDir, 'server-only.js'))).toBe(false);
-      } finally {
-        fs.rmSync(root, { recursive: true, force: true });
-      }
+      expect(fs.readFileSync(path.join(clientDir, 'remoteEntry.ssr.js'), 'utf8')).toBe('ssr entry');
+      expect(fs.readFileSync(path.join(clientDir, 'mf-assets', 'ssr-only.js'), 'utf8')).toBe(
+        'ssr asset'
+      );
+      expect(fs.readFileSync(path.join(clientDir, 'mf-assets', 'Widget.js'), 'utf8')).toBe(
+        'exposed widget'
+      );
+      expect(fs.readFileSync(path.join(clientDir, 'mf-assets', 'shared.js'), 'utf8')).toBe(
+        'client shared'
+      );
+      expect(fs.existsSync(path.join(clientDir, 'server-only.js'))).toBe(false);
     });
 
     it('defers SSR graph publication until the client output directory is available', () => {
-      const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-vite-'));
+      const root = createTempProject({
+        'dist/ssr/remoteEntry.ssr.js': 'ssr entry',
+        'dist/ssr/mf-assets/exposes-map.js': 'exposes map',
+        'dist/ssr/mf-assets/ssr-only.js': 'ssr asset',
+        'dist/ssr/mf-assets/Widget.js': 'exposed widget',
+        'dist/ssr/mf-assets/shared.js': 'ssr shared',
+      });
       const ssrDir = path.join(root, 'dist', 'ssr');
       const clientDir = path.join(root, 'dist', 'client');
-      fs.mkdirSync(path.join(ssrDir, 'mf-assets'), { recursive: true });
-      fs.writeFileSync(path.join(ssrDir, 'remoteEntry.ssr.js'), 'ssr entry');
-      fs.writeFileSync(path.join(ssrDir, 'mf-assets', 'exposes-map.js'), 'exposes map');
-      fs.writeFileSync(path.join(ssrDir, 'mf-assets', 'ssr-only.js'), 'ssr asset');
-      fs.writeFileSync(path.join(ssrDir, 'mf-assets', 'Widget.js'), 'exposed widget');
-      fs.writeFileSync(path.join(ssrDir, 'mf-assets', 'shared.js'), 'ssr shared');
 
-      try {
-        const plugins = pluginSSRRemoteEntry(makeOptions());
-        const mainPlugin = plugins[1];
-        const outputBundle = prepareSsrPublish(mainPlugin, root, clientDir);
+      const plugins = pluginSSRRemoteEntry(makeOptions());
+      const mainPlugin = plugins[1];
+      const outputBundle = prepareSsrPublish(mainPlugin, root, clientDir);
 
-        callHook(
-          mainPlugin.writeBundle,
-          { environment: { name: 'ssr' } } as unknown as Rollup.PluginContext,
-          { dir: ssrDir } as Rollup.NormalizedOutputOptions,
-          outputBundle
-        );
-        fs.rmSync(clientDir, { recursive: true, force: true });
+      callHook(
+        mainPlugin.writeBundle,
+        { environment: { name: 'ssr' } } as unknown as Rollup.PluginContext,
+        { dir: ssrDir } as Rollup.NormalizedOutputOptions,
+        outputBundle
+      );
+      fs.rmSync(clientDir, { recursive: true, force: true });
 
-        callHook(
-          mainPlugin.writeBundle,
-          {
-            environment: { name: 'client' },
-          } as unknown as Rollup.PluginContext,
-          { dir: clientDir } as Rollup.NormalizedOutputOptions,
-          outputBundle
-        );
+      callHook(
+        mainPlugin.writeBundle,
+        {
+          environment: { name: 'client' },
+        } as unknown as Rollup.PluginContext,
+        { dir: clientDir } as Rollup.NormalizedOutputOptions,
+        outputBundle
+      );
 
-        expect(fs.readFileSync(path.join(clientDir, 'remoteEntry.ssr.js'), 'utf8')).toBe(
-          'ssr entry'
-        );
-        expect(fs.readFileSync(path.join(clientDir, 'mf-assets', 'Widget.js'), 'utf8')).toBe(
-          'exposed widget'
-        );
-      } finally {
-        fs.rmSync(root, { recursive: true, force: true });
-      }
+      expect(fs.readFileSync(path.join(clientDir, 'remoteEntry.ssr.js'), 'utf8')).toBe('ssr entry');
+      expect(fs.readFileSync(path.join(clientDir, 'mf-assets', 'Widget.js'), 'utf8')).toBe(
+        'exposed widget'
+      );
     });
   });
 });
