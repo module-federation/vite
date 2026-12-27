@@ -1,10 +1,6 @@
 import * as path from 'node:path';
 import { fileURLToPath } from 'url';
-import {
-  normalizePathForImport,
-  resolveExposeImport,
-  resolveHashPlaceholderFileName,
-} from '../utils/buildPaths';
+import { normalizePathForImport, resolveExposeImport } from '../utils/buildPaths';
 import {
   collectCssAssets,
   collectStaticChunks,
@@ -27,12 +23,10 @@ import {
   type ResolveContext,
 } from '../utils/remoteDependencies';
 import { isDedicatedSsrEnvironment, isServerBuildContext } from '../utils/remoteConsumerTarget';
-import { formatDevServerHostForOrigin } from '../utils/devServerHost';
 import { isTanStackStart } from '../utils/tanstackStart';
-import { ensureTrailingSlash, filterId, resolvePublicPath } from '../utils/pathNormalization';
+import { filterId } from '../utils/pathNormalization';
 import {
   generateExposes,
-  generateHostAutoInitCode,
   generateRemoteEntry,
   getExposesCssMapPlaceholder,
 } from '../virtualModules';
@@ -47,12 +41,6 @@ interface ProxyRemoteEntryParams {
   remoteEntryId: string;
   virtualExposesId: string;
   getParsePromise?: () => Promise<ParseCompletion>;
-}
-
-function resolveAbsoluteDevRemoteEntryUrl(publicPath: string, fileName: string): string {
-  const base = new URL(publicPath);
-  base.pathname = ensureTrailingSlash(base.pathname);
-  return new URL(fileName, base).href;
 }
 
 const MAP_DEPS_LOOKUP = ')))=>i.map(i=>d[i])';
@@ -109,10 +97,7 @@ export default function ({
   virtualExposesId,
   getParsePromise = () => Promise.resolve({ complete: false, reason: 'initial' }),
 }: ProxyRemoteEntryParams): VitePlugin {
-  let viteConfig: ViteConfig,
-    _command: MfCommand,
-    root: string,
-    originalConfigBase: string | undefined;
+  let viteConfig: ViteConfig, _command: MfCommand, root: string;
   let exposeRemoteDependencies: Record<string, string[]> = {};
   let exposeRemoteDependenciesDirty = true;
   let refreshPromise: Promise<void> | undefined;
@@ -205,9 +190,8 @@ export default function ({
       isStart = isTanStackStart(config);
       reactIslandExposes = getReactIslandExposes(options, root);
     },
-    config(config, { command }) {
+    config(_config, { command }) {
       _command = command;
-      originalConfigBase = config.base;
     },
     buildStart: {
       // Rollup loads emitted chunks right away: wait for other plugins' async buildStart
@@ -253,9 +237,6 @@ export default function ({
       if (importer === virtualExposesId && id.startsWith('.')) {
         return this.resolve(resolveExposeImport(id, root), undefined, { skipSelf: true });
       }
-      if (_command === 'serve' && isHostAutoInitId(id)) {
-        return id;
-      }
       // When the virtual remote entry or the host auto-init module (which imports
       // runtime plugins on SSR) imports a bare specifier (e.g. a runtime plugin like
       // "@module-federation/dts-plugin/dynamic-remote-type-hints-plugin"), Vite cannot
@@ -280,49 +261,16 @@ export default function ({
       async handler(id) {
         if (id === remoteEntryId) return loadRemoteEntryCode(this);
         if (id === virtualExposesId) return loadExposesCode(this);
-        if (_command === 'serve' && isHostAutoInitId(id)) {
-          return id;
-        }
       },
     },
 
     transform: {
       filter: { id: FEDERATION_ID_RE },
-      async handler(code, id) {
+      async handler(_code, id) {
         const transformedCode = await (async () => {
           if (!filterId(id)) return;
           if (id.includes(remoteEntryId)) return loadRemoteEntryCode(this);
           if (id === virtualExposesId) return loadExposesCode(this);
-          if (isHostAutoInitId(id)) {
-            if (_command === 'serve') {
-              const host = formatDevServerHostForOrigin(viteConfig.server?.host);
-              const resolvedPublicPath = resolvePublicPath(
-                options,
-                viteConfig.base,
-                originalConfigBase
-              );
-              const devPublicPath = resolvedPublicPath === 'auto' ? '/' : resolvedPublicPath;
-              const remoteEntryFileName = resolveHashPlaceholderFileName(options.filename);
-              const isAbsolutePublicPath = /^https?:\/\//i.test(devPublicPath);
-              const remoteEntryUrl = JSON.stringify(
-                isAbsolutePublicPath
-                  ? resolveAbsoluteDevRemoteEntryUrl(devPublicPath, remoteEntryFileName)
-                  : `${ensureTrailingSlash(devPublicPath)}${remoteEntryFileName}`
-              );
-              const fallbackOrigin = `//${host}:${viteConfig.server?.port}`;
-              const ssrRemoteEntry =
-                'data:text/javascript,' +
-                encodeURIComponent(
-                  'export async function init(){return {loadRemote:async()=>({}),loadShare:async()=>({})}}'
-                );
-              return `
-          const origin = typeof window !== 'undefined' && (${!options.ignoreOrigin}) ? window.origin : ${JSON.stringify(fallbackOrigin)};
-          const remoteEntryImport = typeof window !== 'undefined' ? ${isAbsolutePublicPath ? remoteEntryUrl : `origin + ${remoteEntryUrl}`} : ${JSON.stringify(ssrRemoteEntry)};
-          ${generateHostAutoInitCode('remoteEntryImport', 'serve', options, getEnvironmentConditions(this))}
-        `;
-            }
-            return code;
-          }
         })();
 
         return mapCodeToCodeWithSourcemap(transformedCode);

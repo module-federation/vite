@@ -10,7 +10,6 @@ import type { MfCommand } from '../utils/ssrCapabilities';
 export {
   addConfiguredShare,
   addUsedShares,
-  generateHostAutoInitCode,
   generateLocalSharedImportMap,
   generateRemoteEntry,
   getHostAutoInitPath,

@@ -627,6 +627,7 @@ export type ModuleFederationOptions = {
   dev?: boolean | PluginDevOptions;
   dts?: boolean | PluginDtsOptions;
   shareStrategy?: ShareStrategy;
+  /** @deprecated Has no effect: the dev server always loads the remote entry from its own origin. */
   ignoreOrigin?: boolean;
   virtualModuleDir?: string;
   hostInitInjectLocation?: HostInitInjectLocationOptions;
@@ -961,7 +962,6 @@ export function normalizeModuleFederationOptions(
     getPublicPath: options.getPublicPath,
     publicPath: options.publicPath,
     shareStrategy: options.shareStrategy || 'version-first',
-    ignoreOrigin: options.ignoreOrigin || false,
     virtualModuleDir: options.virtualModuleDir || '__mf__virtual',
     hostInitInjectLocation: options.hostInitInjectLocation || 'html',
     bundleAllCSS: options.bundleAllCSS || false,

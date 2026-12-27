@@ -1,21 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import type {
-  ConfigPluginContext,
-  MinimalPluginContextWithoutEnvironment,
-  Plugin,
-  ResolvedConfig,
-  Rollup,
-  UserConfig,
-  ViteDevServer,
-} from 'vite';
+import type { ConfigPluginContext, Plugin, UserConfig, ViteDevServer } from 'vite';
 import { describe, expect, it, vi } from 'vitest';
 import { getDefaultMockOptions } from '../../utils/__tests__/helpers';
 import { pkg, writeFiles } from '../../utils/__tests__/tempProject';
 import { buildApp, startDevServer } from '../../utils/__tests__/viteHarness';
 import { callHook } from '../../utils/__tests__/viteHookHelpers';
 import { normalizeModuleFederationOptions } from '../../utils/normalizeModuleFederationOptions';
-import { addUsedShares, generateHostAutoInitCode, getHostAutoInitPath } from '../../virtualModules';
+import { addUsedShares } from '../../virtualModules';
+import { generateHostAutoInitCode } from '../../virtualModules/virtualRemoteEntry';
 import type { ParseCompletion } from '../pluginModuleParseEnd';
 import pluginProxyRemoteEntry from '../pluginProxyRemoteEntry';
 
@@ -65,40 +58,6 @@ async function getHostInit(server: ViteDevServer) {
   );
   const entryUrl = /src="([^"]*mf-html-entry-proxy[^"]*)"/.exec(html)![1].replace(/&amp;/g, '&');
   return { entryUrl, initUrl: new URL(entryUrl, 'http://localhost').searchParams.get('init')! };
-}
-
-// The dev server serves the host init module under an id that this hook skips, so Vite can't reach it.
-async function transformHostInit(
-  federation: Parameters<typeof getDefaultMockOptions>[0],
-  config: UserConfig = {}
-) {
-  const options = getDefaultMockOptions(federation);
-  const plugin = pluginProxyRemoteEntry({
-    options,
-    remoteEntryId: 'virtual:mf-remote-entry',
-    virtualExposesId: 'virtual:mf-exposes',
-  });
-  callHook(plugin.config, {} as ConfigPluginContext, config, {
-    command: 'serve',
-    mode: 'development',
-  });
-  callHook(
-    plugin.configResolved,
-    {} as MinimalPluginContextWithoutEnvironment,
-    {
-      root: '/repo',
-      base: '/',
-      server: { host: 'localhost', port: 4173 },
-      ...config,
-    } as unknown as ResolvedConfig
-  );
-  const result = (await callHook(
-    plugin.transform,
-    {} as Rollup.TransformPluginContext,
-    '',
-    getHostAutoInitPath(options)
-  )) as { code: string };
-  return result.code;
 }
 
 function recordResolvedSources(): { sources: string[]; plugin: Plugin } {
@@ -505,56 +464,19 @@ describe('pluginProxyRemoteEntry', () => {
     }
   );
 
-  it('uses an inlined data-URL origin for dev host init in SSR/module-runner contexts, protocol relative fallback origin otherwise', async () => {
-    const code = await transformHostInit(
-      { filename: 'remoteEntry.js' },
-      { server: { host: '0.0.0.0', port: 4173 } }
-    );
-
-    expect(code).toContain(
-      `const origin = typeof window !== 'undefined' && (true) ? window.origin : "//localhost:4173"`
-    );
-    expect(code).toContain(
-      `const remoteEntryImport = typeof window !== 'undefined' ? origin + "/remoteEntry.js" : "data:text/javascript,export%20async%20function%20init()%7Breturn%20%7BloadRemote%3Aasync()%3D%3E(%7B%7D)%2CloadShare%3Aasync()%3D%3E(%7B%7D)%7D%7D"`
-    );
-  });
-
   it.each([
-    ['::', '//localhost:4173'],
-    ['::1', '//[::1]:4173'],
-  ] as const)(
-    'uses a valid protocol-relative fallback origin when server.host is %s',
-    async (host, expectedOrigin) => {
-      const code = await transformHostInit({}, { server: { host, port: 4173 } });
+    ['/', '/@id/'],
+    ['/bbb/', '/bbb/@id/'],
+  ])('loads the remote entry from the dev server with base %s', async (base, path) => {
+    const server = await startDevServer({
+      federation: { publicPath: 'https://cdn.example.com/assets/' },
+      vite: { base },
+    });
+    const { initUrl } = await getHostInit(server);
 
-      expect(code).toContain(
-        `const origin = typeof window !== 'undefined' && (true) ? window.origin : ${JSON.stringify(expectedOrigin)}`
-      );
-    }
-  );
+    const { code } = (await server.transformRequest(initUrl))!;
 
-  it('uses a dev-safe filename for hash-pattern host init remote entry imports', async () => {
-    const code = await transformHostInit({ filename: 'remoteEntry-[hash]', publicPath: '/cdn' });
-
-    expect(code).toContain('origin + "/cdn/remoteEntry.js"');
-    expect(code).not.toContain('remoteEntry-[hash]');
-  });
-
-  it.each([
-    ['/cdn', 'origin + "/cdn/remoteEntry.js"'],
-    ['/cdn/', 'origin + "/cdn/remoteEntry.js"'],
-    ['/', 'origin + "/remoteEntry.js"'],
-    ['https://cdn.example.com/assets', '"https://cdn.example.com/assets/remoteEntry.js"'],
-    ['https://cdn.example.com/assets/', '"https://cdn.example.com/assets/remoteEntry.js"'],
-  ])('resolves publicPath %s for dev host init', async (publicPath, expected) => {
-    const code = await transformHostInit({ filename: 'remoteEntry.js', publicPath });
-
-    expect(code).toContain(`const remoteEntryImport = typeof window !== 'undefined' ? ${expected}`);
-  });
-
-  it('uses an explicitly configured Vite base for dev host init', async () => {
-    const code = await transformHostInit({ filename: 'remoteEntry.js' }, { base: '/bbb/' });
-
-    expect(code).toContain('origin + "/bbb/remoteEntry.js"');
+    expect(code).toContain(`await import("${path}virtual:mf-REMOTE_ENTRY_ID`);
+    expect(code).not.toContain('cdn.example.com');
   });
 });
