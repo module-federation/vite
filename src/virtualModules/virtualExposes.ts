@@ -1,5 +1,6 @@
 import { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import { generateReactIslandBrowserDefinition } from '../utils/reactIsland';
+import { toSafeJsLiteral } from '../utils/serializeRuntimeOptions';
 import { getRemoteVirtualModule } from './virtualRemotes';
 import { getVirtualModuleScopeKey } from './virtualModuleScope';
 import type { MfCommand } from '../utils/ssrCapabilities';
@@ -123,15 +124,15 @@ ${options.bundleAllCSS ? '' : '      return;\n'}`
               'unified',
               options
             );
-            return `import(${JSON.stringify(virtualRemote.getImportId())})
+            return `import(${toSafeJsLiteral(virtualRemote.getImportId())})
             .then((mod) => mod.__mf_remote_pending)`;
           })
           .join(',');
         const preload = remoteDependencyPreloads ? `() => [${remoteDependencyPreloads}]` : 'null';
         return `
-        ${JSON.stringify(key)}: createExpose(
-          ${JSON.stringify(key)},
-          () => import(${JSON.stringify(options.exposes[key].import)}),
+        ${toSafeJsLiteral(key)}: createExpose(
+          ${toSafeJsLiteral(key)},
+          () => import(${toSafeJsLiteral(options.exposes[key].import)}),
           ${preload}, ${reactIslandExposes.has(key)}
         )`;
       })

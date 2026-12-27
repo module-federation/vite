@@ -34,4 +34,18 @@ describe('modulepreload dependencies of a lazy chunk that imports a shared depen
       []
     );
   });
+
+  it('preloads the share wrapper that the lazy chunk imports', async () => {
+    const output = await buildFixture({
+      fixture: 'dist-named-chunk-host',
+      mfOptions: { name: 'hostApp', shared: { 'mock-shared-dep': {} } },
+    });
+    const wrapper = output.output.find(
+      (chunk) =>
+        chunk.type === 'chunk' && chunk.moduleIds.some((id) => id.includes('__loadShare__'))
+    )!.fileName;
+
+    expect(findChunk(output, /\/page-/)!.imports).toContain(wrapper);
+    expect(preloadDepsOf(findChunk(output, /index-/)!.code, 'page')).toContain(wrapper);
+  });
 });

@@ -1428,7 +1428,9 @@ describe('pluginAddEntry', () => {
               transformIndexHtml: {
                 order: 'post',
                 handler(html) {
-                  const [script] = /<script\b[^>]*><\/script>/.exec(html)!;
+                  const end = '</script>';
+                  const start = html.indexOf('<script');
+                  const script = html.slice(start, html.indexOf(end, start) + end.length);
                   return `<!-- app:body -->${html.replace(script, '')}<!-- app:footer -->${script}<!-- app:footer end -->`;
                 },
               },
