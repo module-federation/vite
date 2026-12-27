@@ -49,7 +49,9 @@ jobs:
             vite@5) pnpm pkg set 'pnpm.overrides.vite@5>esbuild=0.21.5' ;;
             vite@6) pnpm pkg set 'pnpm.overrides.vite@6>esbuild=0.25.12' ;;
           esac
-          pnpm add -Dw vite-under-test@npm:${{ matrix.bundler }}
+          # A range would keep the version in the lockfile, not the newest one users install.
+          version=$(npm view '${{ matrix.bundler }}' version --json | node -p '[JSON.parse(fs.readFileSync(0))].flat().pop()')
+          pnpm add -Dw "vite-under-test@npm:vite@$version"
 
       - name: Build package for source-based integration tests
         run: pnpm build
