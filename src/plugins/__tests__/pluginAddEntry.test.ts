@@ -1,7 +1,7 @@
 import fs from 'fs';
 import { SourceMap, type SourceMapPayload } from 'module';
-import os from 'os';
 import path from 'path';
+import { createTempProject } from '../../utils/__tests__/tempProject';
 import { escapeRegExp } from '../../utils/regexEscape';
 import type {
   ConfigEnv,
@@ -555,19 +555,9 @@ describe('pluginAddEntry', () => {
   });
 
   it('injects host init into html-script entry during serve when inject is entry', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-'));
-    const htmlFile = path.join(tempDir, 'index.html');
-    fs.writeFileSync(
-      htmlFile,
-      [
-        '<!doctype html>',
-        '<html>',
-        '  <body>',
-        '    <script type="module" src="/src/main.tsx"></script>',
-        '  </body>',
-        '</html>',
-      ].join('\n')
-    );
+    const root = createTempProject({
+      'index.html': '<script type="module" src="/src/main.tsx"></script>',
+    });
 
     const plugins = addEntry({
       entryName: 'hostInit',
@@ -592,7 +582,7 @@ describe('pluginAddEntry', () => {
       { command: 'serve', mode: 'development' }
     );
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       build: { rollupOptions: {} },
     } as unknown as ResolvedConfig);
@@ -696,11 +686,10 @@ describe('pluginAddEntry', () => {
     // imports. A static side-effect import from the app entry makes Rolldown
     // move the entry module into a shared chunk and emit a re-export facade as
     // `remoteEntry.js`: one extra request on a remote's critical path.
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-facade-'));
-    fs.writeFileSync(
-      path.join(tempDir, 'index.html'),
-      '<!doctype html><html><body><script type="module" src="/src/main.tsx"></script></body></html>'
-    );
+    const root = createTempProject({
+      'index.html':
+        '<!doctype html><html><body><script type="module" src="/src/main.tsx"></script></body></html>',
+    });
 
     for (const command of ['build', 'serve'] as const) {
       const plugin = addEntry({
@@ -719,7 +708,7 @@ describe('pluginAddEntry', () => {
         }
       );
       runConfigResolved(plugin, {
-        root: tempDir,
+        root,
         base: '/',
         command,
         build: { rollupOptions: {} },
@@ -738,11 +727,10 @@ describe('pluginAddEntry', () => {
   });
 
   it('maps the dev entry with the remote entry import back to its original lines', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-sourcemap-'));
-    fs.writeFileSync(
-      path.join(tempDir, 'index.html'),
-      '<!doctype html><html><body><script type="module" src="/src/main.tsx"></script></body></html>'
-    );
+    const root = createTempProject({
+      'index.html':
+        '<!doctype html><html><body><script type="module" src="/src/main.tsx"></script></body></html>',
+    });
     const plugin = addEntry({
       entryName: 'remoteEntry',
       entryPath: 'virtual:mf-remoteEntry',
@@ -756,7 +744,7 @@ describe('pluginAddEntry', () => {
       { command: 'serve', mode: 'development' }
     );
     runConfigResolved(plugin, {
-      root: tempDir,
+      root,
       base: '/',
       command: 'serve',
       build: { rollupOptions: {} },
@@ -775,10 +763,10 @@ describe('pluginAddEntry', () => {
   });
 
   it('does not wrap React Router route modules exposed as client inputs', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-react-router-'));
-    const clientEntry = path.join(tempDir, 'src/entry.client.tsx');
-    const rootRoute = path.join(tempDir, 'src/root.tsx');
-    const childRoute = path.join(tempDir, 'src/routes/child.tsx');
+    const root = createTempProject();
+    const clientEntry = path.join(root, 'src/entry.client.tsx');
+    const rootRoute = path.join(root, 'src/root.tsx');
+    const childRoute = path.join(root, 'src/routes/child.tsx');
     const rootRouteInput = `${rootRoute}?__react-router-build-client-route`;
     const childRouteInput = `${childRoute}?__react-router-build-client-route`;
     // `splitRouteModules` inputs (#1594)
@@ -810,7 +798,7 @@ describe('pluginAddEntry', () => {
       { command: 'serve', mode: 'development' }
     );
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       build: {
         rollupOptions: {
@@ -849,19 +837,9 @@ describe('pluginAddEntry', () => {
   });
 
   it('awaits pendingShareLoads after initHost before importing entry', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-pending-'));
-    const htmlFile = path.join(tempDir, 'index.html');
-    fs.writeFileSync(
-      htmlFile,
-      [
-        '<!doctype html>',
-        '<html>',
-        '  <body>',
-        '    <script type="module" src="/src/main.tsx"></script>',
-        '  </body>',
-        '</html>',
-      ].join('\n')
-    );
+    const root = createTempProject({
+      'index.html': '<script type="module" src="/src/main.tsx"></script>',
+    });
     const plugins = addEntry({
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
@@ -884,7 +862,7 @@ describe('pluginAddEntry', () => {
       { command: 'serve', mode: 'development' }
     );
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       command: 'build',
       build: { rollupOptions: {} },
@@ -912,11 +890,9 @@ describe('pluginAddEntry', () => {
   });
 
   it('preloads remote-only dev shared wrappers before importing the entry', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-shared-preload-'));
-    fs.writeFileSync(
-      path.join(tempDir, 'index.html'),
-      '<script type="module" src="/src/main.tsx"></script>'
-    );
+    const root = createTempProject({
+      'index.html': '<script type="module" src="/src/main.tsx"></script>',
+    });
     const federationOptions = {
       experiments: {},
       runtimePlugins: [],
@@ -961,7 +937,7 @@ describe('pluginAddEntry', () => {
       { command: 'serve', mode: 'development' }
     );
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       command: 'serve',
       build: { rollupOptions: {} },
@@ -986,7 +962,7 @@ describe('pluginAddEntry', () => {
   });
 
   it('wraps hydration entry fallback behind host init during build', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-build-hydration-'));
+    const root = createTempProject();
     const plugins = addEntry({
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
@@ -1002,7 +978,7 @@ describe('pluginAddEntry', () => {
       { command: 'build', mode: 'production' }
     );
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       command: 'build',
       build: { rollupOptions: {} },
@@ -1033,7 +1009,7 @@ describe('pluginAddEntry', () => {
   // Nitro/TanStack Start + hostInitInjectLocation:'entry' + bridge-react: dev must
   // use the same await initHost() bootstrap as build, not a bare side-effect import.
   it('wraps hydration entry fallback behind host init during dev serve', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-serve-hydration-'));
+    const root = createTempProject();
     const plugins = addEntry({
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
@@ -1056,7 +1032,7 @@ describe('pluginAddEntry', () => {
       { command: 'serve', mode: 'development' }
     );
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       command: 'serve',
       build: { rollupOptions: {} },
@@ -1079,7 +1055,7 @@ describe('pluginAddEntry', () => {
   });
 
   it('wraps the same dev hydration fallback entry on repeated transforms', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-repeat-hydration-'));
+    const root = createTempProject();
     const plugins = addEntry({
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
@@ -1102,7 +1078,7 @@ describe('pluginAddEntry', () => {
       { command: 'serve', mode: 'development' }
     );
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       command: 'serve',
       build: { rollupOptions: {} },
@@ -1128,7 +1104,7 @@ describe('pluginAddEntry', () => {
   });
 
   it('does not consume hydration fallback for Vite /@fs workspace source IDs', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-fs-workspace-'));
+    const root = createTempProject();
     const plugins = addEntry({
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
@@ -1144,7 +1120,7 @@ describe('pluginAddEntry', () => {
       { command: 'serve', mode: 'development' }
     );
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       command: 'serve',
       build: { rollupOptions: {} },
@@ -1160,11 +1136,9 @@ describe('pluginAddEntry', () => {
   });
 
   it('does not consume hydration fallback for an existing source outside the app root', async () => {
-    const appRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-app-root-'));
-    const workspaceRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-workspace-root-'));
+    const appRoot = createTempProject();
+    const workspaceRoot = createTempProject({ 'packages/i18n/src/index.ts': '' });
     const sourcePath = path.join(workspaceRoot, 'packages/i18n/src/index.ts');
-    fs.mkdirSync(path.dirname(sourcePath), { recursive: true });
-    fs.writeFileSync(sourcePath, '');
 
     const plugins = addEntry({
       entryName: 'hostInit',
@@ -1197,10 +1171,8 @@ describe('pluginAddEntry', () => {
   });
 
   it('still wraps an app-root hydration entry and virtual hydration entry', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-hydration-entries-'));
-    const entryPath = path.join(tempDir, 'src/entry-client.tsx');
-    fs.mkdirSync(path.dirname(entryPath), { recursive: true });
-    fs.writeFileSync(entryPath, '');
+    const root = createTempProject({ 'src/entry-client.tsx': '' });
+    const entryPath = path.join(root, 'src/entry-client.tsx');
 
     const createPlugin = () => {
       const plugins = addEntry({
@@ -1217,7 +1189,7 @@ describe('pluginAddEntry', () => {
         { command: 'serve', mode: 'development' }
       );
       runConfigResolved(buildPlugin, {
-        root: tempDir,
+        root,
         base: '/',
         command: 'serve',
         build: { rollupOptions: {} },
@@ -1286,7 +1258,7 @@ describe('pluginAddEntry', () => {
   }
 
   it('does not consume hydration fallback on MF internal virtual share modules', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-mf-virtual-'));
+    const root = createTempProject();
     const plugins = addEntry({
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
@@ -1309,7 +1281,7 @@ describe('pluginAddEntry', () => {
       { command: 'serve', mode: 'development' }
     );
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       command: 'serve',
       build: { rollupOptions: {} },
@@ -1350,7 +1322,7 @@ describe('pluginAddEntry', () => {
   // never fires. The selector-string mount must trigger the same host-init
   // bootstrap so bridge-vue remotes find an initialized runtime on first render.
   it('wraps Vue mount entry fallback behind host init during dev serve', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-serve-vue-mount-'));
+    const root = createTempProject();
     const plugins = addEntry({
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
@@ -1373,7 +1345,7 @@ describe('pluginAddEntry', () => {
       { command: 'serve', mode: 'development' }
     );
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       command: 'serve',
       build: { rollupOptions: {} },
@@ -1395,8 +1367,8 @@ describe('pluginAddEntry', () => {
   });
 
   it('wraps relative string rollup input during dev serve', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-relative-input-'));
-    const entryFile = path.join(tempDir, 'app/entry-client.ts');
+    const root = createTempProject();
+    const entryFile = path.join(root, 'app/entry-client.ts');
     const plugins = addEntry({
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
@@ -1419,7 +1391,7 @@ describe('pluginAddEntry', () => {
       { command: 'serve', mode: 'development' }
     );
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       command: 'serve',
       build: { rollupOptions: { input: './app/entry-client.ts' } },
@@ -1438,7 +1410,7 @@ describe('pluginAddEntry', () => {
   });
 
   it('does not wrap Nuxt dev entry.async (mount hook handles host init)', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-nuxt-dev-'));
+    const root = createTempProject();
     const plugins = addEntry({
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
@@ -1461,7 +1433,7 @@ describe('pluginAddEntry', () => {
       { command: 'serve', mode: 'development' }
     );
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       command: 'serve',
       build: { rollupOptions: {} },
@@ -1477,7 +1449,7 @@ describe('pluginAddEntry', () => {
   });
 
   it('does not rewrap Nuxt dev client entry bootstrap request', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-nuxt-dev-'));
+    const root = createTempProject();
     const plugins = addEntry({
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
@@ -1500,7 +1472,7 @@ describe('pluginAddEntry', () => {
       { command: 'serve', mode: 'development' }
     );
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       command: 'serve',
       build: { rollupOptions: {} },
@@ -1518,7 +1490,7 @@ describe('pluginAddEntry', () => {
   });
 
   it('injects host init before Nuxt dev mount', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-nuxt-mount-'));
+    const root = createTempProject();
     const plugins = addEntry({
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
@@ -1541,7 +1513,7 @@ describe('pluginAddEntry', () => {
       { command: 'serve', mode: 'development' }
     );
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       command: 'serve',
       build: { rollupOptions: {} },
@@ -1593,19 +1565,9 @@ describe('pluginAddEntry', () => {
   });
 
   it('preloads imported scoped remote subpaths without the config-registered bare alias', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-scoped-'));
-    const htmlFile = path.join(tempDir, 'index.html');
-    fs.writeFileSync(
-      htmlFile,
-      [
-        '<!doctype html>',
-        '<html>',
-        '  <body>',
-        '    <script type="module" src="/src/main.ts"></script>',
-        '  </body>',
-        '</html>',
-      ].join('\n')
-    );
+    const root = createTempProject({
+      'index.html': '<script type="module" src="/src/main.ts"></script>',
+    });
     // Config registration records the remote key; only imported modules preload.
     ensureUsedRemote('@scope/remote', hostOptions());
     addUsedRemote('@scope/remote', '@scope/remote/Button', hostOptions());
@@ -1632,7 +1594,7 @@ describe('pluginAddEntry', () => {
       { command: 'serve', mode: 'development' }
     );
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       build: { rollupOptions: {} },
     } as unknown as ResolvedConfig);
@@ -1652,18 +1614,9 @@ describe('pluginAddEntry', () => {
   });
 
   it('preloads a bare remote alias only when the app imported the root expose', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-bare-root-'));
-    fs.writeFileSync(
-      path.join(tempDir, 'index.html'),
-      [
-        '<!doctype html>',
-        '<html>',
-        '  <body>',
-        '    <script type="module" src="/src/main.ts"></script>',
-        '  </body>',
-        '</html>',
-      ].join('\n')
-    );
+    const root = createTempProject({
+      'index.html': '<script type="module" src="/src/main.ts"></script>',
+    });
     addUsedRemote('@scope/remote', '@scope/remote', hostOptions());
 
     const plugins = addEntry({
@@ -1688,7 +1641,7 @@ describe('pluginAddEntry', () => {
       { command: 'serve', mode: 'development' }
     );
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       build: { rollupOptions: {} },
     } as unknown as ResolvedConfig);
@@ -1702,7 +1655,7 @@ describe('pluginAddEntry', () => {
   });
 
   it('prefetches module-type remote entries before host init for version-first', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-entry-prefetch-'));
+    const root = createTempProject();
     const federationOptions = {
       experiments: {},
       runtimePlugins: [],
@@ -1745,7 +1698,7 @@ describe('pluginAddEntry', () => {
     });
     const buildPlugin = plugins[1];
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       command: 'build',
       build: { rollupOptions: { input: '/src/main.ts' } },
@@ -1787,7 +1740,7 @@ describe('pluginAddEntry', () => {
   });
 
   it('prefetches configured remote entries without loadRemote of an unimported bare alias', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-register-prefetch-'));
+    const root = createTempProject();
     const federationOptions = {
       experiments: {},
       runtimePlugins: [],
@@ -1815,7 +1768,7 @@ describe('pluginAddEntry', () => {
     });
     const buildPlugin = plugins[1];
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       command: 'build',
       build: { rollupOptions: { input: '/src/main.ts' } },
@@ -1835,18 +1788,9 @@ describe('pluginAddEntry', () => {
   });
 
   it('skips remote preload in the host bootstrap when shareStrategy is loaded-first', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-loaded-first-'));
-    fs.writeFileSync(
-      path.join(tempDir, 'index.html'),
-      [
-        '<!doctype html>',
-        '<html>',
-        '  <body>',
-        '    <script type="module" src="/src/main.ts"></script>',
-        '  </body>',
-        '</html>',
-      ].join('\n')
-    );
+    const root = createTempProject({
+      'index.html': '<script type="module" src="/src/main.ts"></script>',
+    });
     addUsedRemote('employees', 'employees/staff', hostOptions());
     mockMfOptions.shareStrategy = 'loaded-first';
 
@@ -1872,7 +1816,7 @@ describe('pluginAddEntry', () => {
       { command: 'serve', mode: 'development' }
     );
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       build: { rollupOptions: {} },
     } as unknown as ResolvedConfig);
@@ -1892,7 +1836,7 @@ describe('pluginAddEntry', () => {
   });
 
   it.each(['build', 'serve'] as const)('preloads loaded-first remotes (%s)', async (command) => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-loaded-first-build-'));
+    const root = createTempProject();
     const federationOptions = {
       experiments: {},
       runtimePlugins: [],
@@ -1929,7 +1873,7 @@ describe('pluginAddEntry', () => {
       { command, mode: 'production' }
     );
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       command,
       build: { rollupOptions: { input: '/src/main.ts' } },
@@ -1950,7 +1894,7 @@ describe('pluginAddEntry', () => {
   });
 
   it('does not preload a dynamic-only remote in a loaded-first production host entry', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-loaded-first-dynamic-'));
+    const root = createTempProject();
     const federationOptions = {
       experiments: {},
       runtimePlugins: [],
@@ -1978,7 +1922,7 @@ describe('pluginAddEntry', () => {
     });
     const buildPlugin = plugins[1];
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       command: 'build',
       build: { rollupOptions: { input: '/src/main.ts' } },
@@ -2009,8 +1953,7 @@ describe('pluginAddEntry', () => {
   ];
 
   it.each(entryHtmlCases)('$name', async ({ beforeEntry, attrs, src }) => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-html-'));
-    fs.writeFileSync(path.join(tempDir, 'index.html'), '<html></html>');
+    const root = createTempProject({ 'index.html': '<html></html>' });
 
     const plugins = addEntry({
       entryName: 'hostInit',
@@ -2035,12 +1978,12 @@ describe('pluginAddEntry', () => {
     );
     runConfigResolved(servePlugin, {
       base: '/',
-      root: tempDir,
+      root,
       build: { rollupOptions: {} },
     } as unknown as ResolvedConfig);
     runConfigResolved(buildPlugin, {
       base: '/',
-      root: tempDir,
+      root,
       build: { rollupOptions: {} },
     } as unknown as ResolvedConfig);
 
@@ -2048,7 +1991,7 @@ describe('pluginAddEntry', () => {
       servePlugin,
       `<html><head><script type="module" src="/@vite/client"></script></head><body>${beforeEntry}<script ${attrs} src=${src}></script></body></html>`,
       {
-        filename: path.join(tempDir, 'index.html'),
+        filename: path.join(root, 'index.html'),
         path: '/index.html',
         server: undefined,
         originalUrl: '/index.html',
@@ -2068,8 +2011,7 @@ describe('pluginAddEntry', () => {
   });
 
   it('resolves virtual dev html entries through Vite before bootstrapping', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-html-virtual-entry-'));
-    fs.writeFileSync(path.join(tempDir, 'index.html'), '<html></html>');
+    const root = createTempProject({ 'index.html': '<html></html>' });
 
     const plugins = addEntry({
       entryName: 'hostInit',
@@ -2087,7 +2029,7 @@ describe('pluginAddEntry', () => {
     );
     runConfigResolved(servePlugin, {
       base: '/',
-      root: tempDir,
+      root,
       build: { rollupOptions: {} },
     } as unknown as ResolvedConfig);
 
@@ -2095,7 +2037,7 @@ describe('pluginAddEntry', () => {
       servePlugin,
       '<html><head></head><body><script type="module" src="virtual:/@storybook/builder-vite/vite-app.js"></script></body></html>',
       {
-        filename: path.join(tempDir, 'index.html'),
+        filename: path.join(root, 'index.html'),
         path: '/index.html',
         server: undefined,
         originalUrl: '/index.html',
@@ -2120,8 +2062,7 @@ describe('pluginAddEntry', () => {
   });
 
   it('rewrites entry scripts and resolves proxy imports with non-root base (#590)', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-html-base-'));
-    fs.writeFileSync(path.join(tempDir, 'index.html'), '<html></html>');
+    const root = createTempProject({ 'index.html': '<html></html>' });
 
     const plugins = addEntry({
       entryName: 'hostInit',
@@ -2146,12 +2087,12 @@ describe('pluginAddEntry', () => {
     );
     runConfigResolved(servePlugin, {
       base: '/foo/',
-      root: tempDir,
+      root,
       build: { rollupOptions: {} },
     } as unknown as ResolvedConfig);
     runConfigResolved(buildPlugin, {
       base: '/foo/',
-      root: tempDir,
+      root,
       build: { rollupOptions: {} },
     } as unknown as ResolvedConfig);
 
@@ -2160,7 +2101,7 @@ describe('pluginAddEntry', () => {
       servePlugin,
       '<html><head><script type="module" src="/foo/@vite/client"></script></head><body><script type="module" src="/foo/src/main.tsx"></script></body></html>',
       {
-        filename: path.join(tempDir, 'index.html'),
+        filename: path.join(root, 'index.html'),
         path: '/index.html',
         server: undefined,
         originalUrl: '/index.html',
@@ -2365,7 +2306,7 @@ describe('pluginAddEntry', () => {
   });
 
   it('still wraps hydration entry when forceClientInjected is true and inject is entry', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-force-client-hydration-'));
+    const root = createTempProject();
     const plugins = addEntry({
       entryName: 'hostInit',
       entryPath: '/virtual/hostInit.js',
@@ -2382,7 +2323,7 @@ describe('pluginAddEntry', () => {
       { command: 'serve', mode: 'development' }
     );
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       command: 'serve',
       build: { rollupOptions: {} },
@@ -2421,12 +2362,11 @@ describe('pluginAddEntry', () => {
   });
 
   it('uses Vite 8 rolldownOptions.input to detect HTML entries', () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-rolldown-input-'));
-    const htmlFile = path.join(tempDir, 'indexProd.html');
-    fs.writeFileSync(
-      htmlFile,
-      '<html><head></head><body><script type="module" src="/src/main.tsx"></script></body></html>'
-    );
+    const root = createTempProject({
+      'indexProd.html':
+        '<html><head></head><body><script type="module" src="/src/main.tsx"></script></body></html>',
+    });
+    const htmlFile = path.join(root, 'indexProd.html');
 
     const plugins = addEntry({
       entryName: 'hostInit',
@@ -2446,7 +2386,7 @@ describe('pluginAddEntry', () => {
 
     runConfig(buildPlugin, {} as ConfigPluginContext, {}, { command: 'build', mode: 'production' });
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       base: '/',
       command: 'build',
       build: {
@@ -3867,14 +3807,12 @@ describe('pluginAddEntry', () => {
 
   it('closeBundle patches SvelteKit static HTML on disk after build', () => {
     vi.useFakeTimers();
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-add-entry-closeBundle-svelte-'));
-    const buildDir = path.join(tempDir, 'build');
-    fs.mkdirSync(buildDir, { recursive: true });
-    fs.writeFileSync(path.join(buildDir, 'hostInit.js'), 'hostInitPromise initHost');
-    fs.writeFileSync(
-      path.join(buildDir, '200.html'),
-      '<html><body><script>{ Promise.all([ import("./start.js") ]).then(([kit, app]) => { kit.start(app, element); }); }</script></body></html>'
-    );
+    const root = createTempProject({
+      'build/hostInit.js': 'hostInitPromise initHost',
+      'build/200.html':
+        '<html><body><script>{ Promise.all([ import("./start.js") ]).then(([kit, app]) => { kit.start(app, element); }); }</script></body></html>',
+    });
+    const buildDir = path.join(root, 'build');
 
     const [, buildPlugin] = addEntry({
       entryName: 'hostInit',
@@ -3884,7 +3822,7 @@ describe('pluginAddEntry', () => {
     });
 
     runConfigResolved(buildPlugin, {
-      root: tempDir,
+      root,
       build: { rollupOptions: {} },
     } as unknown as ResolvedConfig);
 
