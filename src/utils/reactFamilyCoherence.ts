@@ -4,7 +4,7 @@ import type {
   NormalizedShared,
 } from './normalizeModuleFederationOptions';
 import { getCommonSharedSubpaths, removeTrailingSlash } from './pathNormalization';
-import { REACT_DOM_CLIENT_SHARE } from './reactShares';
+import { REACT_DOM_CLIENT_SHARE, REACT_FAMILY_SHARE_RE } from './reactShares';
 import { getSharedRequest } from './sharedKeyMatcher';
 
 const REACT_FAMILY_REQUESTS = new Set([
@@ -88,5 +88,5 @@ export function generateReactFamilyCoherenceCode({
             }
             return true;
           })();
-          const __mfKeepsLocalShare = (pkg) => __mfKeepsReactFamily && /^react(-dom)?(\\/|$)/.test(pkg);`;
+          const __mfKeepsLocalShare = (pkg) => __mfKeepsReactFamily && ${REACT_FAMILY_SHARE_RE}.test(pkg);`;
 }

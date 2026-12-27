@@ -621,6 +621,8 @@ function getSharePrerequisites(ordered: string[], options: NormalizedModuleFeder
     const prerequisites = getSharePackageDependencies(pkg).flatMap((dependency) =>
       roots.has(dependency) ? [dependency] : (subpaths.get(dependency) ?? [])
     );
+    // A subpath imports its package root through the shared copy, while the root keeps imports
+    // of its own subpaths internal (see #924).
     const root = roots.get(packageName);
     if (root && root !== pkg) prerequisites.push(root);
     prerequisitesByShare.set(pkg, prerequisites);
@@ -680,18 +682,11 @@ function orderSharedDependenciesFirst(
       ordered.push(pkg);
       return;
     }
-    const packageName = getPackageName(pkg);
     getSharePackageDependencies(pkg).forEach((dependency) => {
       const sharedDependency = sharedKeyByPackageName.get(dependency);
       if (sharedDependency === dependency) visit(dependency);
       else subpathKeysByPackageName.get(dependency)?.forEach(visit);
     });
-    // A subpath imports its package root through the shared copy, while the root keeps imports
-    // of its own subpaths internal, so the root comes first (see #924).
-    if (pkg !== packageName) {
-      const root = sharedKeyByPackageName.get(packageName);
-      if (root === packageName) visit(root);
-    }
     visiting.delete(pkg);
     visited.add(pkg);
     ordered.push(pkg);
@@ -2890,7 +2885,6 @@ export function generateHostAutoInitCode(
             if (lateKeys.length) __mfHostInitShareBatches.push(lateKeys);
           }
           ${hostInitSharedProviderHelperCode}
-          ${keepsLocalShareCode}
           // Hosts on one page share the module cache. Negotiate one host at a time so
           // none adopts another's half-upgraded set of singletons.
           const __mfPinnedShareOwners = (__mfModuleCache.pinnedShareOwners ||= new Set());
@@ -2901,6 +2895,7 @@ export function generateHostAutoInitCode(
           });
           await __mfPreviousHostShareInit;
           try {
+          ${keepsLocalShareCode}
           for (const __mfHostInitShareBatch of __mfHostInitShareBatches) {
             await Promise.all(__mfHostInitShareBatch.map(async (pkg) => {
               const share = usedShared[pkg];

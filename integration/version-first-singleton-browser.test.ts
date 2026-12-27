@@ -41,7 +41,28 @@ async function readNegotiatedSharedVersions(
   return { hostSaw, remoteSaw, evaluated, pageErrors, consoleErrors };
 }
 
-async function renderRemoteInReactHost(remoteFiles: Record<string, string>) {
+/** The fake React of react-skew-host in another version, with a renderer that exports its version. */
+async function createReact19(version: string) {
+  const [react, client] = await Promise.all(
+    ['react/index.js', 'react-dom/client.js'].map((file) =>
+      readFile(path.join(FIXTURES, 'react-skew-host/node_modules', file), 'utf8')
+    )
+  );
+
+  return {
+    ...pkg('react', { version }, { 'index.js': react.replaceAll('19.2.8', version) }),
+    ...pkg(
+      'react-dom',
+      { version, exports: { './client': './client.js' } },
+      { 'client.js': `${client.replaceAll('19.2.8', version)}exports.version = '${version}';` }
+    ),
+  };
+}
+
+async function renderRemoteInReactHost(
+  remoteFiles: Record<string, string>,
+  hostFiles: Record<string, string> = {}
+) {
   const { app, open } = await createFederationTest();
   const singleton = { singleton: true, strictVersion: true };
   const shared = { react: singleton, 'react-dom/client': singleton };
@@ -57,6 +78,7 @@ async function renderRemoteInReactHost(remoteFiles: Record<string, string>) {
   });
   const host = await app({
     fixture: 'react-skew-host',
+    files: hostFiles,
     remotes: { remote },
     federation: { name: 'reactSkewHost', shared },
   });
@@ -277,14 +299,25 @@ describe('version-first singleton static import browser bootstrap', () => {
 
   it('keeps the host React when a remote has a newer React', async () => {
     const { pageErrors, consoleErrors } = await renderRemoteInReactHost(
-      pkg('react', { version: '19.2.9' })
+      pkg('react', { version: '19.2.9' }),
+      await createReact19('19.2.8')
     );
 
     expect(pageErrors).toEqual([]);
     expect(consoleErrors.join()).toContain('Version 19.2.8 from reactSkewHost');
   }, 60_000);
 
-  it('keeps the host React when a remote has a newer React and renderer', async () => {
+  it('upgrades the host React when a remote has a newer React and renderer', async () => {
+    const { pageErrors, consoleErrors } = await renderRemoteInReactHost(
+      await createReact19('19.2.9'),
+      await createReact19('19.2.8')
+    );
+
+    expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  }, 60_000);
+
+  it('keeps the host React when the version of its renderer is unknown', async () => {
     const { pageErrors } = await renderRemoteInReactHost({
       ...pkg('react', { version: '19.2.9' }),
       ...pkg('react-dom', { version: '19.2.9' }),
