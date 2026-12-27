@@ -347,6 +347,30 @@ describe('pluginAddEntry', () => {
     }
   );
 
+  it('does not wrap the styles of a single-file component whose script is the dev entry', async () => {
+    const page = '/src/index.astro?astro&index=0';
+    const server = await startDevServer(
+      withPlugins(
+        { files: { 'src/index.astro': '' } },
+        {
+          name: 'astro-modules',
+          enforce: 'pre',
+          load(id) {
+            if (id.endsWith('&lang.ts')) return 'console.log("page");';
+            if (id.endsWith('&lang.css')) return 'a { color: red; }';
+          },
+        }
+      )
+    );
+
+    const script = await server.transformRequest(`${page}&type=script&lang.ts`);
+    const style = await server.transformRequest(`${page}&type=style&lang.css`);
+
+    expect(script?.code).toContain('await initHost();');
+    expect(style?.code).toContain('color: red');
+    expect(style?.code).not.toContain('initHost');
+  });
+
   it('injects host init into the resolved target of an aliased entry input during build (#1413)', async () => {
     const code = await transform(
       'build',

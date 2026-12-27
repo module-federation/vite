@@ -44,7 +44,7 @@ import {
   markStaticRemote,
 } from '../virtualModules';
 
-const JS_EXTENSIONS_RE = /\.(?:[mc]?[jt]sx?|vue|svelte)(?:\?|$)/;
+const JS_EXTENSIONS_RE = /\.(?:[mc]?[jt]sx?|vue|svelte)(?:[?&]|$)/;
 const DYNAMIC_IMPORT_RE = /\bimport\s*\(/;
 
 // ── Normalized import descriptors ─────────────────────────────────

@@ -2,7 +2,7 @@ import { stripQueryAndHash, toRelativeImport } from '../utils/pathNormalization'
 import * as fs from 'fs';
 import { createHash } from 'node:crypto';
 import * as path from 'node:path';
-import type { Environment, Rolldown, Rollup, UserConfig } from 'vite';
+import { isCSSRequest, type Environment, type Rolldown, type Rollup, type UserConfig } from 'vite';
 import {
   normalizePathForImport,
   rebaseImport,
@@ -10,7 +10,6 @@ import {
 } from '../utils/buildPaths';
 import { findRemoteEntryFile } from '../utils/bundleHelpers';
 import { findRemoteName } from '../utils/entryScan';
-import { isCSSFile } from '../utils/cssModuleHelpers';
 import {
   insertWithSourcemap,
   mapCodeToCodeWithSourcemap,
@@ -1754,11 +1753,10 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
 
         const shouldInject =
           !skipNuxtDevEntryAsyncInject &&
+          // Stylesheet inputs (e.g. an Angular theme) and single-file component styles cannot run JS.
+          !isCSSRequest(id) &&
           (injectedTransformIds.has(projectId) ||
-            // Stylesheet inputs (e.g. an Angular theme) are entries too, but cannot run JS.
-            (injectEntry() &&
-              !isCSSFile(stripQueryAndHash(id)) &&
-              entryFiles.some((file) => projectId === file)) ||
+            (injectEntry() && entryFiles.some((file) => projectId === file)) ||
             // Fallback for SSR frameworks (e.g. Nuxt) that bypass transformIndexHtml.
             (_command === 'serve' &&
               inject === 'html' &&
