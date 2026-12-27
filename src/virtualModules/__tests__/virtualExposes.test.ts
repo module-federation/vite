@@ -64,7 +64,7 @@ describe('virtualExposes', () => {
 
     expect(noCssBundleCode).not.toContain('cssAssetMap');
     expect(noCssBundleCode).not.toContain('injectCssAssets');
-    expect(cssBundleCode).toContain('await injectCssAssets("./Button")');
+    expect(cssBundleCode).toContain('await injectCssAssets(exposeKey)');
     expect(cssBundleCode).toContain(`const cssAssetMap = "${getExposesCssMapPlaceholder()}";`);
   });
 
@@ -89,7 +89,10 @@ describe('virtualExposes', () => {
   it('adds a lazy browser hydration capability without changing the default export', async () => {
     const code = generateExposes(
       getDefaultMockOptions({
-        exposes: { './Button': { import: './Button.tsx' } as any },
+        exposes: {
+          './Button': { import: './Button.tsx' },
+          './Plain': { import: './Plain.js' },
+        },
       }),
       {},
       'build',
@@ -97,6 +100,7 @@ describe('virtualExposes', () => {
     );
     const hydrateRoot = vi.fn(() => ({ hydrated: true }));
     const dynamicImport = vi.fn((id: string) => {
+      if (id === './Plain.js') return Promise.resolve({ default: 'Plain' });
       if (id === './Button.tsx') return Promise.resolve({ default: 'Button' });
       if (id === 'react') return Promise.resolve({ createElement: vi.fn(() => 'element') });
       if (id === 'react-dom/client') return Promise.resolve({ hydrateRoot });
@@ -110,6 +114,8 @@ describe('virtualExposes', () => {
     );
     const module = (await exposes['./Button']()) as any;
 
+    expect(await exposes['./Plain']()).not.toHaveProperty('__mf_island');
+    expect(code.match(/Object.defineProperty\(exportModule/g)).toHaveLength(1);
     expect(module.default).toBe('Button');
     expect(module.__mf_island.version).toBe(1);
     const root = {
@@ -219,6 +225,8 @@ describe('virtualExposes', () => {
 
     const first = exposes['./one']();
     const second = exposes['./one']();
+    await Promise.resolve();
+    expect(dynamicImport).not.toHaveBeenCalled();
     await expect(first).rejects.toBe(error);
     await expect(second).rejects.toBe(error);
 

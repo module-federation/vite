@@ -109,7 +109,7 @@ describe.runIf(Number(viteVersion.split('.')[0]) >= 8)(
       const client = (await builder.build(builder.environments.client)) as Rollup.RollupOutput;
 
       expect(getAllChunkCode(client)).toMatch(
-        /await Promise\.all\(\[.*remoteA_mf_1_shared_mf_1_helpers.*__mf_remote_pending/
+        /createExpose\([^;]*remoteA_mf_1_shared_mf_1_helpers.*__mf_remote_pending/
       );
     });
 

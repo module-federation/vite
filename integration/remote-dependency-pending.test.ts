@@ -74,8 +74,9 @@ describe('remote dependency pending', () => {
     expect(allCode).toMatch(
       /loadRemote\("__mfe_internal__transitiveRemote__mf_owner__\d+__remoteA\/shared\/helpers"\)/
     );
+    expect(allCode).toMatch(/await Promise\.all\(preload \? preload\(\) : \[\]\)/);
     expect(allCode).toMatch(
-      /await Promise\.all\(\[.*remoteA_mf_1_shared_mf_1_helpers__mf_owner__\d+__loadRemote__.*__mf_remote_pending/
+      /createExpose\([^;]*remoteA_mf_1_shared_mf_1_helpers__mf_owner__\d+__loadRemote__.*__mf_remote_pending/
     );
     expect(allCode).toMatch(/\b(?:let|var)\s+helper\s*;/);
     expect(allCode).toContain('if ("helper" in exportModule)');
