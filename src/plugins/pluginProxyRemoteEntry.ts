@@ -28,6 +28,7 @@ import {
 } from '../utils/remoteDependencies';
 import { isDedicatedSsrEnvironment, isServerBuildContext } from '../utils/remoteConsumerTarget';
 import { formatDevServerHostForOrigin } from '../utils/devServerHost';
+import { isTanStackStart } from '../utils/tanstackStart';
 import { ensureTrailingSlash, filterId, resolvePublicPath } from '../utils/pathNormalization';
 import {
   generateExposes,
@@ -117,7 +118,7 @@ export default function ({
   let refreshPromise: Promise<void> | undefined;
   let dependencyInvalidationVersion = 0;
   let reactIslandExposes: ReadonlySet<string> = new Set();
-  let isTanStackStart = false;
+  let isStart = false;
 
   const isHostAutoInitId = (id: string) => isOwnedHostAutoInitId(id, options);
 
@@ -201,8 +202,7 @@ export default function ({
     configResolved(config) {
       viteConfig = config;
       root = config.root;
-      isTanStackStart =
-        config.plugins?.some((plugin) => plugin.name === 'tanstack-start-core:config') ?? false;
+      isStart = isTanStackStart(config);
       reactIslandExposes = getReactIslandExposes(options, root);
     },
     config(config, { command }) {
@@ -223,7 +223,7 @@ export default function ({
         // Its manifest plugin rejects the additional exposed-module entries
         // emitted here. Preserve those entries for other Vite integrations,
         // where they keep exposed modules separated from the host entry.
-        if (_command !== 'build' || isTanStackStart) return;
+        if (_command !== 'build' || isStart) return;
         // The dedicated SSR remote entry build only holds the SSR entry graph.
         if (isDedicatedSsrEnvironment(this, options)) return;
         for (const expose of Object.values(options.exposes)) {

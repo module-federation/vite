@@ -9,7 +9,8 @@ import { resolveExposeImport } from '../utils/buildPaths';
 import { mfWarn } from '../utils/logger';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import { resolveInternally } from '../utils/sharedSource';
-import type { ModuleResolution, VitePlugin } from '../utils/viteTypes';
+import { isTanStackStart } from '../utils/tanstackStart';
+import type { ModuleInfo, ModuleResolution, VitePlugin } from '../utils/viteTypes';
 
 export type ParseCompletion =
   | { complete: true; reason: 'graph-complete' }
@@ -184,6 +185,24 @@ function matchesExternal(
   });
 }
 
+/** Loads a module with all its imports, without making it an entry. */
+async function loadModuleGraph(
+  ctx: { load(options: { id: string; resolveDependencies: true }): Promise<ModuleInfo> },
+  id: string,
+  requested: Set<string>
+): Promise<void> {
+  if (requested.has(id)) return;
+  requested.add(id);
+  const info = await ctx.load({ id, resolveDependencies: true });
+  // Vite 5-7 compatibility: Rolldown loads the imports by itself and reports no resolutions.
+  if (!info.importedIdResolutions) return;
+  await Promise.all(
+    [...info.importedIdResolutions, ...info.dynamicallyImportedIdResolutions]
+      .filter((resolution) => !resolution.external)
+      .map((resolution) => loadModuleGraph(ctx, resolution.id, requested))
+  );
+}
+
 export function getConfiguredInputImports(input: unknown): string[] {
   if (typeof input === 'string') return [input];
   if (Array.isArray(input))
@@ -202,6 +221,8 @@ export default function (
   const idleTimeout = options.moduleParseIdleTimeout ?? options.moduleParseTimeout;
   let configuredExternal: Rollup.ExternalOption | undefined;
   let root: string | undefined;
+  let exposesAreEntries = true;
+  let unloadedExposes: string[] = [];
   return [
     {
       enforce: 'pre',
@@ -209,12 +230,14 @@ export default function (
       apply: 'build',
       configResolved(config) {
         root = config.root;
+        exposesAreEntries = !isTanStackStart(config);
         const buildOptions = config.build;
         configuredExternal =
           buildOptions.rollupOptions.external ?? buildOptions.rolldownOptions?.external;
       },
       async buildStart(inputOptions) {
         resetParseState(controller);
+        unloadedExposes = [];
         // The idle timer is armed by the first load: Vite finishes every
         // plugin's buildStart before loading, so time spent there is not idle.
         if (!idleTimeout && options.moduleParseTimeout) {
@@ -223,8 +246,9 @@ export default function (
         // Exposed modules and Rollup inputs can be scheduled
         // independently. Seed every known entry before loading starts so one
         // fast entry cannot finalize shared export usage ahead of the others.
+        const exposedImports = new Set(options.exposedModuleImports);
         const entryImports = new Set([
-          ...(options.exposedModuleImports || []),
+          ...exposedImports,
           ...getConfiguredInputImports(inputOptions?.input),
         ]);
         for (const importSource of entryImports) {
@@ -235,12 +259,22 @@ export default function (
           if (resolved && !resolved.external && !excludeFn(resolved.id)) {
             controller.parseStartSet.add(resolved.id);
             controller.reached.add(resolved.id);
+            if (!exposesAreEntries && exposedImports.has(importSource)) {
+              unloadedExposes.push(resolved.id);
+            }
           }
         }
         controller.entriesSeeded = true;
         scheduleParseCompletionCheck(controller);
       },
       load(id) {
+        // Only the remote entry imports these exposes, and it waits for the barrier. They are
+        // loaded from here because Rolldown ignores `this.load` in buildStart. If one fails, the
+        // remote entry's import reports it.
+        const requested = new Set([id]);
+        for (const expose of unloadedExposes.splice(0)) {
+          loadModuleGraph(this, expose, requested).catch(() => {});
+        }
         controller.lastLoadedModule = id;
         if (excludeFn(id)) {
           return;
