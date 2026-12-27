@@ -347,7 +347,8 @@ export default function ({
           );
 
           for (const placeholderPattern of placeholderPatterns) {
-            file.code = file.code.replace(placeholderPattern, JSON.stringify(cssAssetMap));
+            // Minifiers can inline the map as an arrow body, where a bare `{` opens a block.
+            file.code = file.code.replace(placeholderPattern, `(${JSON.stringify(cssAssetMap)})`);
           }
         }
       },
