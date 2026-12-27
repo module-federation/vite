@@ -114,6 +114,15 @@ const isPreloadableVirtualMfChunk = (name: string) =>
   !name.includes(LOAD_SHARE_TAG) &&
   !name.includes(LOAD_REMOTE_TAG);
 
+interface EntryBootstrapChain {
+  entrySrc: string;
+  bootstraps: ((nextSrc: string) => { fileName: string; source: string })[];
+  fileNames: string[];
+}
+
+/** The HTML entry bootstraps of a build by URL, shared by the federation instances of one config. */
+const entryBootstrapsByConfig = new WeakMap<ViteConfig, Map<string, EntryBootstrapChain>>();
+
 const HOST_INIT_PRELOAD_CHUNKS = [
   (name) => name === 'hostInit',
   (name) => name === 'remoteEntry',
@@ -1511,6 +1520,9 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         }
 
         let bootstrapIndex = 0;
+        let entryBootstraps = entryBootstrapsByConfig.get(viteConfig);
+        if (!entryBootstraps)
+          entryBootstrapsByConfig.set(viteConfig, (entryBootstraps = new Map()));
         // Process each HTML file
         for (const fileName of htmlFileNames) {
           let htmlAsset = bundle[fileName];
@@ -1525,13 +1537,9 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
             if (ignoredHtmlScriptSources.has(entrySrc)) return scriptTag;
             rewritten = true;
             const strippedInit = stripBase(initPath);
-            const strippedEntry = stripBase(entrySrc);
             const rebasedInitPath = bootstrapDir
               ? rebaseImport(strippedInit, bootstrapDir)
               : initPath;
-            const rebasedEntrySrc = bootstrapDir
-              ? rebaseImport(strippedEntry, bootstrapDir)
-              : entrySrc;
             const pendingSharesPath = pendingSharesFile
               ? resolvePath(pendingSharesFile, fileName)
               : undefined;
@@ -1539,27 +1547,40 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
               pendingSharesPath && bootstrapDir
                 ? rebaseImport(stripBase(pendingSharesPath), bootstrapDir)
                 : pendingSharesPath;
-            const bootstrapSource = getSystemBootstrapSource(
-              rebasedInitPath,
-              rebasedEntrySrc,
-              rebasedPendingSharesPath,
-              isSsr
-            );
-            // Content-hash the bootstrap filename so browsers/CDNs invalidate
-            // the cache on deploy. Without a hash the file ships as
-            // `mf-entry-bootstrap-0.js` and stale caches serve the old
-            // bootstrap, breaking app load after a deploy.
-            const bootstrapHash = createHash('sha256')
-              .update(bootstrapSource)
-              .digest('hex')
-              .slice(0, 8);
-            const bootstrapFileName = `${bootstrapDir}mf-entry-bootstrap-${bootstrapIndex++}-${bootstrapHash}.js`;
-            const bootstrapRef = this.emitFile({
-              type: 'asset',
-              fileName: bootstrapFileName,
-              source: bootstrapSource,
-            });
-            const bootstrapPath = viteConfig.base + this.getFileName(bootstrapRef);
+            const index = bootstrapIndex++;
+            const createBootstrap = (nextSrc: string) => {
+              const source = getSystemBootstrapSource(
+                rebasedInitPath,
+                bootstrapDir ? rebaseImport(stripBase(nextSrc), bootstrapDir) : nextSrc,
+                rebasedPendingSharesPath,
+                isSsr
+              );
+              // Content-hash the bootstrap filename so browsers/CDNs invalidate
+              // the cache on deploy. Without a hash the file ships as
+              // `mf-entry-bootstrap-0.js` and stale caches serve the old
+              // bootstrap, breaking app load after a deploy.
+              const hash = createHash('sha256').update(source).digest('hex').slice(0, 8);
+              return {
+                fileName: `${bootstrapDir}mf-entry-bootstrap-${index}-${hash}.js`,
+                source,
+              };
+            };
+            // Another federation instance already bootstraps this entry. Its share wrappers serve
+            // the app and this instance's shares, so it must initialize first: chain after it.
+            const previous = entryBootstraps.get(entrySrc);
+            for (const emitted of previous?.fileNames ?? []) delete bundle[emitted];
+            const chain: EntryBootstrapChain = {
+              entrySrc: previous?.entrySrc ?? entrySrc,
+              bootstraps: [...(previous?.bootstraps ?? []), createBootstrap],
+              fileNames: [],
+            };
+            const bootstrapPath = chain.bootstraps.reduceRight((nextSrc, create) => {
+              const { fileName, source } = create(nextSrc);
+              this.emitFile({ type: 'asset', fileName, source });
+              chain.fileNames.push(fileName);
+              return viteConfig.base + fileName;
+            }, chain.entrySrc);
+            entryBootstraps.set(bootstrapPath, chain);
             return scriptTag.replace(entrySrc, bootstrapPath);
           });
 
