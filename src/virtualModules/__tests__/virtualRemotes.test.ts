@@ -213,6 +213,26 @@ describe('generateRemotes', () => {
     hasPackageDependencyMock.mockReturnValue(false);
   });
 
+  it('only reads unrelated SSR registrations for dev wrappers with SSR init', () => {
+    const read = vi.fn(() => 'https://other.example/remoteEntry.js');
+    const other = {
+      ...hostOptions.remotes.remote,
+      get entry() {
+        return read();
+      },
+    };
+    const options = { ...hostOptions, remotes: { ...hostOptions.remotes, other } };
+    getRuntimeRemote('remote', options); // Warm the scope key, which hashes the full config.
+    read.mockClear();
+
+    generateRemotes('remote/Button', 'build', true, 'client', options);
+    generateRemotes('remote/Button', 'serve', false, 'client', options);
+    expect(read).not.toHaveBeenCalled();
+    expect(generateRemotes('remote/Button', 'serve', true, 'client', options)).toContain(
+      'https://other.example/remoteEntry.js'
+    );
+  });
+
   it('split client wrapper with SSR init starts loading and keeps a stable proxy', () => {
     const code = generateRemotes('remote/Button', 'serve', true, 'client', hostOptions);
 
