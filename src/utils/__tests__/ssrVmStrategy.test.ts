@@ -13,9 +13,9 @@
  */
 import { build } from 'tsdown';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { createSharedConfig } from './helpers';
 import { findSharedKey } from '../../plugins/pluginProxySharedModule_preBuild';
 import { findVmSharedKey } from '../ssrVmStrategy';
-import type { NormalizedShared } from '../normalizeModuleFederationOptions';
 
 it('preserves the import ignore annotations on the bundled shared module URL', async () => {
   const bundles = await build({ write: false, clean: false, dts: false, logLevel: 'silent' });
@@ -122,20 +122,9 @@ describe('ssrVmStrategy — findVmSharedKey (browser matcher twin)', () => {
   it('does not auto-map COMMON_SHARED_SUBPATHS when the parent uses import:false', () => {
     // Twin of pluginProxySharedModule_preBuild findSharedKey's import:false case.
     // Browser skips jsx-runtime after #1148; SSR findVmSharedKey must match.
-    const shared: NormalizedShared = {
-      react: {
-        name: 'react',
-        from: '',
-        version: '19.2.4',
-        scope: 'default',
-        shareConfig: {
-          singleton: true,
-          import: false,
-          requiredVersion: '^19.2.4',
-          strictVersion: false,
-        },
-      },
-    };
+    const shared = createSharedConfig({
+      react: { version: '19.2.4', singleton: true, import: false },
+    });
 
     expect(findSharedKey('react', shared)).toBe('react');
     expect(findSharedKey('react/jsx-runtime', shared)).toBeUndefined();

@@ -17,11 +17,16 @@ import type {
   ResolvedConfig,
   Rollup,
 } from 'vite';
-import { getDefaultMockOptions } from '../../utils/__tests__/helpers';
+import {
+  createSharedConfig,
+  getDefaultMockOptions,
+  shareItem,
+} from '../../utils/__tests__/helpers';
 import { callHook } from '../../utils/__tests__/viteHookHelpers';
 import {
   normalizeRemotes,
   type NormalizedModuleFederationOptions,
+  type NormalizedShared,
 } from '../../utils/normalizeModuleFederationOptions';
 import packageJson from '../../../package.json' with { type: 'json' };
 
@@ -178,26 +183,7 @@ async function runGenerateBundleWithManifest(
     usedShares?: Set<string>;
     usedRemotes?: Map<string, Set<string>> | Record<string, Set<string>>;
     exposePaths?: Record<string, { import: string }>;
-    shareItems?: Record<
-      string,
-      | {
-          name?: string;
-          from?: string;
-          scope?: string;
-          version: string;
-          shareConfig: {
-            requiredVersion: string;
-            singleton?: boolean;
-            eager?: boolean;
-            import?: false;
-            treeShaking?: {
-              mode: 'server-calc' | 'runtime-infer';
-              usedExports?: string[];
-            };
-          };
-        }
-      | undefined
-    >;
+    shareItems?: Partial<NormalizedShared>;
     dts?: NormalizedModuleFederationOptions['dts'];
     filename?: string;
     varFilename?: string;
@@ -222,7 +208,7 @@ async function runGenerateBundleWithManifest(
     remotes: runtime.remotes || {},
     shared: Object.fromEntries(
       Object.entries(runtime.shareItems || {}).flatMap(([name, item]) =>
-        item ? [[name, { name, from: '', scope: 'default', ...item }]] : []
+        item ? [[name, item]] : []
       )
     ),
     bundleAllCSS: false,
@@ -484,14 +470,14 @@ describe('pluginMFManifest', () => {
             type: 'module',
           },
         },
-        shared: {
+        shared: createSharedConfig({
           'shared-lib': {
-            name: 'shared-lib',
             version: owner === 'a' ? '1.0.0' : '2.0.0',
             scope: owner === 'a' ? 'scope-a' : 'scope-b',
-            shareConfig: { requiredVersion: '*', singleton: true },
+            requiredVersion: '*',
+            singleton: true,
           },
-        },
+        }),
         bundleAllCSS: false,
         shareStrategy: 'version-first',
         implementation: 'module-federation-runtime',
@@ -708,12 +694,7 @@ describe('pluginMFManifest', () => {
           './exposed': { import: './src/exposed.js' },
         },
         usedShares: new Set(['react']),
-        shareItems: {
-          react: {
-            version: '18.0.0',
-            shareConfig: { requiredVersion: '^18.0.0', singleton: true },
-          },
-        },
+        shareItems: createSharedConfig({ react: { version: '18.0.0', singleton: true } }),
       },
       'serve'
     );
@@ -1019,10 +1000,7 @@ describe('pluginMFManifest', () => {
     const emitted = await runGenerateBundleWithManifest(true, {
       usedShares: new Set(['react', '@scope/utils']),
       shareItems: {
-        react: {
-          version: '18.0.0',
-          shareConfig: { requiredVersion: '^18.0.0', singleton: true },
-        },
+        react: shareItem('react', { version: '18.0.0', singleton: true }),
         '@scope/utils': undefined,
       },
     });
@@ -1046,20 +1024,14 @@ describe('pluginMFManifest', () => {
 
     const emitted = await runGenerateBundleWithManifest(true, {
       usedShares: new Set(['antd']),
-      shareItems: {
+      shareItems: createSharedConfig({
         antd: {
-          name: 'antd',
-          from: '',
-          scope: 'default',
           version: '6.4.3',
-          shareConfig: {
-            requiredVersion: '^6.4.3',
-            treeShaking: {
-              mode: 'server-calc',
-            },
+          treeShaking: {
+            mode: 'server-calc',
           },
         },
-      },
+      }),
       treeShakingSharedPlugins: ['shared-build-plugin'],
       treeShakingSharedExcludePlugins: ['excluded-build-plugin'],
     });
@@ -1098,18 +1070,9 @@ describe('pluginMFManifest', () => {
     const emitted = await runGenerateBundleWithManifest(true, {
       bundle,
       usedShares: new Set(['antd']),
-      shareItems: {
-        antd: {
-          name: 'antd',
-          from: '',
-          scope: 'default',
-          version: '6.4.3',
-          shareConfig: {
-            requiredVersion: '^6.4.3',
-            treeShaking: { mode: 'runtime-infer' },
-          },
-        },
-      },
+      shareItems: createSharedConfig({
+        antd: { version: '6.4.3', treeShaking: { mode: 'runtime-infer' } },
+      }),
     });
 
     const manifest = JSON.parse(emitted['mf-manifest.json']);
@@ -1125,12 +1088,7 @@ describe('pluginMFManifest', () => {
     const emitted = await runGenerateBundleWithManifest(true, {
       bundle,
       usedShares: new Set(['vue']),
-      shareItems: {
-        vue: {
-          version: '3.5.0',
-          shareConfig: { requiredVersion: '^3.5.0', eager: false },
-        },
-      },
+      shareItems: createSharedConfig({ vue: { version: '3.5.0', eager: false } }),
     });
 
     expect(JSON.parse(emitted['mf-manifest.json']).shared[0].assets.js).toEqual({
@@ -1152,9 +1110,7 @@ describe('pluginMFManifest', () => {
       bundle: { ...makeBundle(), 'assets/exposed.js': exposed, [wrapperFile]: wrapper },
       exposePaths: { './exposed': { import: './src/exposed.js' } },
       usedShares: new Set(['vue']),
-      shareItems: {
-        vue: { version: '3.5.0', shareConfig: { requiredVersion: '^3.5.0', eager: false } },
-      },
+      shareItems: createSharedConfig({ vue: { version: '3.5.0', eager: false } }),
     });
 
     const exposeAssets = JSON.parse(emitted['mf-manifest.json']).exposes[0].assets.js;
@@ -1186,9 +1142,7 @@ describe('pluginMFManifest', () => {
       },
       exposePaths: { './exposed': { import: './src/exposed.js' } },
       usedShares: new Set(['vue']),
-      shareItems: {
-        vue: { version: '3.5.0', shareConfig: { requiredVersion: '^3.5.0', eager: false } },
-      },
+      shareItems: createSharedConfig({ vue: { version: '3.5.0', eager: false } }),
     });
 
     const manifest = JSON.parse(emitted['mf-manifest.json']);
@@ -1225,9 +1179,7 @@ describe('pluginMFManifest', () => {
       bundle: { ...makeBundle(), 'assets/exposed.js': exposed, [wrapperFile]: wrapper },
       exposePaths: { './exposed': { import: './src/exposed.js' } },
       usedShares: new Set(['vue']),
-      shareItems: {
-        vue: { version: '3.5.0', shareConfig: { requiredVersion: '^3.5.0', eager: true } },
-      },
+      shareItems: createSharedConfig({ vue: { version: '3.5.0', eager: true } }),
     });
 
     const exposeAssets = JSON.parse(emitted['mf-manifest.json']).exposes[0].assets.js;
@@ -1247,12 +1199,7 @@ describe('pluginMFManifest', () => {
       bundle: { ...makeBundle(), 'assets/exposed.js': exposed, [wrapperFile]: wrapper },
       exposePaths: { './exposed': { import: './src/exposed.js' } },
       usedShares: new Set(['vue']),
-      shareItems: {
-        vue: {
-          version: '3.5.0',
-          shareConfig: { requiredVersion: '^3.5.0', eager: true, import: false },
-        },
-      },
+      shareItems: createSharedConfig({ vue: { version: '3.5.0', eager: true, import: false } }),
     });
 
     const exposeAssets = JSON.parse(emitted['mf-manifest.json']).exposes[0].assets.js;
@@ -1273,12 +1220,7 @@ describe('pluginMFManifest', () => {
       bundle: { ...makeBundle(), 'assets/exposed.js': exposed },
       exposePaths: { './exposed': { import: './src/exposed.js' } },
       usedShares: new Set(['vue']),
-      shareItems: {
-        vue: {
-          version: '3.5.0',
-          shareConfig: { requiredVersion: '^3.5.0', eager: false, import: false },
-        },
-      },
+      shareItems: createSharedConfig({ vue: { version: '3.5.0', eager: false, import: false } }),
     });
 
     const exposeAssets = JSON.parse(emitted['mf-manifest.json']).exposes[0].assets.js;
@@ -1291,18 +1233,9 @@ describe('pluginMFManifest', () => {
 
     const emitted = await runGenerateBundleWithManifest(true, {
       usedShares: new Set(['antd']),
-      shareItems: {
-        antd: {
-          name: 'antd',
-          from: '',
-          scope: 'default',
-          version: '6.4.3',
-          shareConfig: {
-            requiredVersion: '^6.4.3',
-            treeShaking: { mode: 'runtime-infer' },
-          },
-        },
-      },
+      shareItems: createSharedConfig({
+        antd: { version: '6.4.3', treeShaking: { mode: 'runtime-infer' } },
+      }),
     });
 
     const manifest = JSON.parse(emitted['mf-manifest.json']);

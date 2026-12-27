@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'url';
 import { parseAst } from 'vite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { shareItem, type ShareItemOptions } from '../../utils/__tests__/helpers';
 import { normalizePathForImport } from '../../utils/buildPaths';
 import {
   normalizeModuleFederationOptions,
@@ -36,6 +37,25 @@ import {
 
 let currentOptions: NormalizedModuleFederationOptions;
 const getNormalizeModuleFederationOptions = () => currentOptions;
+
+function renderLoadShareModule(
+  pkg: string,
+  options?: ShareItemOptions,
+  command: 'serve' | 'build' = 'build'
+) {
+  writeLoadShareModule(
+    pkg,
+    shareItem(pkg, options),
+    command,
+    getNormalizeModuleFederationOptions()
+  );
+  return writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+}
+
+function renderPreBuildModule(pkg: string, options?: ShareItemOptions) {
+  writePreBuildLibPath(pkg, shareItem(pkg, options), getNormalizeModuleFederationOptions());
+  return writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+}
 
 const { writeSyncSpy, mfWarnSpy } = vi.hoisted(() => ({
   writeSyncSpy: vi.fn(),
@@ -1528,43 +1548,16 @@ describe('writeLoadShareModule', () => {
 
   it('should alias named exports instead of using bare identifiers to avoid syntax errors', () => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    expect(writeSyncSpy).toHaveBeenCalled();
-    const generatedCode = writeSyncSpy.mock.calls[0][0];
+    const generatedCode = renderLoadShareModule(pkg, { singleton: true });
 
     expectLiveSingletonProxy(generatedCode, pkg, ['delete', 'get', 'request']);
   });
 
   it('uses live exported bindings for eager singleton proxies with known named exports', () => {
-    const pkg = 'mock-package-browser-conditional';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
+    const generatedCode = renderLoadShareModule('mock-package-browser-conditional', {
+      singleton: true,
+    });
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
     const cacheDescriptor =
       '{"canonical":"default:mock-package-browser-conditional","aliases":["mock-package-browser-conditional"]}';
 
@@ -1583,27 +1576,13 @@ describe('writeLoadShareModule', () => {
 
   it('forwards mutable exports only when the provider is necessarily local', () => {
     const pkg = 'mock-package-mutable-barrel';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writePreBuildLibPath(pkg, mockShareItem, getNormalizeModuleFederationOptions());
-    const prebuildCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const prebuildCode = renderPreBuildModule(pkg, { singleton: true });
     expect(prebuildCode).toContain(
       'export { currentInstance } from "mock-package-mutable-barrel";'
     );
     expect(prebuildCode).not.toContain('__mfPrebuildExports["currentInstance"]');
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-    const loadShareCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const loadShareCode = renderLoadShareModule(pkg, { singleton: true });
     expect(loadShareCode).toContain('export { currentInstance } from "mock-import-id";');
     expect(loadShareCode).not.toContain('mod["currentInstance"]');
     expect(loadShareCode).toContain('mod["stable"]');
@@ -1613,15 +1592,13 @@ describe('writeLoadShareModule', () => {
       name: 'remote',
       exposes: { './App': './src/App.ts' },
     });
-    writePreBuildLibPath(pkg, mockShareItem, getNormalizeModuleFederationOptions());
-    const selectablePrebuildCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const selectablePrebuildCode = renderPreBuildModule(pkg, { singleton: true });
     expect(selectablePrebuildCode).toContain('__mfPrebuildExports["currentInstance"]');
     expect(selectablePrebuildCode).not.toContain(
       'export { currentInstance } from "mock-package-mutable-barrel";'
     );
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-    const selectableLoadShareCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const selectableLoadShareCode = renderLoadShareModule(pkg, { singleton: true });
     expect(selectableLoadShareCode).toContain('mod["currentInstance"]');
     expect(selectableLoadShareCode).not.toContain(
       'export { currentInstance } from "mock-import-id";'
@@ -1630,17 +1607,7 @@ describe('writeLoadShareModule', () => {
 
   it('caches the mutable export walk across repeated shared resolves', () => {
     const pkg = 'mock-package-mutable-barrel';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
+    const mockShareItem = shareItem(pkg, { singleton: true });
     const readFileSyncMock = vi.mocked(readFileSync);
     const countMutableReads = () =>
       readFileSyncMock.mock.calls.filter(([filePath]) =>
@@ -1705,27 +1672,10 @@ describe('writeLoadShareModule', () => {
   });
 
   it('keeps an uninspectable configured prebuild source authoritative', () => {
-    const mockShareItem: ShareItem = {
-      name: 'mock-package-with-reserved',
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/abs/mock-package-with-reserved/index.js',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writePreBuildLibPath(
-      'mock-package-with-reserved',
-      mockShareItem,
-      getNormalizeModuleFederationOptions()
-    );
-
-    expect(writeSyncSpy).toHaveBeenCalled();
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderPreBuildModule('mock-package-with-reserved', {
+      import: '/abs/mock-package-with-reserved/index.js',
+      singleton: true,
+    });
 
     expect(generatedCode).toContain(
       'import * as __mfPrebuildExports from "/abs/mock-package-with-reserved/index.js";'
@@ -1736,24 +1686,10 @@ describe('writeLoadShareModule', () => {
   });
 
   it('detects prebuild named exports from shareConfig.import when it points at a non-package module', () => {
-    const pkg = '@repo/custom-shared-source';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/custom-shared-source',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writePreBuildLibPath(pkg, mockShareItem, getNormalizeModuleFederationOptions());
-
-    expect(writeSyncSpy).toHaveBeenCalled();
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderPreBuildModule('@repo/custom-shared-source', {
+      import: '/repo/packages/custom-shared-source',
+      singleton: true,
+    });
 
     expect(generatedCode).toContain(
       'import * as __mfPrebuildNamespace from "/repo/packages/custom-shared-source";'
@@ -1767,46 +1703,26 @@ describe('writeLoadShareModule', () => {
   });
 
   it('resolves NodeNext star re-exports (./context.js -> context.ts) in shareConfig.import', () => {
-    const pkg = '@repo/nodenext-shared-source';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/nodenext-shared-source',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
+    const generatedCode = renderPreBuildModule('@repo/nodenext-shared-source', {
+      import: '/repo/packages/nodenext-shared-source',
+      singleton: true,
+    });
 
-    writePreBuildLibPath(pkg, mockShareItem, getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
     expect(generatedCode).toContain('const __mf_0 = __mfPrebuildExports["ValueContext"];');
     expect(generatedCode).toContain('const __mf_1 = __mfPrebuildExports["useValue"];');
     expect(generatedCode).not.toContain('export * from "/repo/packages/nodenext-shared-source"');
   });
 
   it('inspects a configured shared source once', () => {
-    const shareItem: ShareItem = {
-      name: '@repo/cached-shared-source',
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/cached-shared-source',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
+    const mockShareItem = shareItem('@repo/cached-shared-source', {
+      import: '/repo/packages/cached-shared-source',
+      singleton: true,
+    });
     const readFileSyncMock = vi.mocked(readFileSync);
     readFileSyncMock.mockClear();
 
-    getSharedNamedExports(shareItem.name, shareItem, ['cache-regression']);
-    getSharedNamedExports(shareItem.name, shareItem, ['cache-regression']);
+    getSharedNamedExports(mockShareItem.name, mockShareItem, ['cache-regression']);
+    getSharedNamedExports(mockShareItem.name, mockShareItem, ['cache-regression']);
 
     expect(
       readFileSyncMock.mock.calls.filter(([filePath]) =>
@@ -1816,18 +1732,10 @@ describe('writeLoadShareModule', () => {
   });
 
   it('reinspects configured shared sources after a workspace change', () => {
-    const shareItem: ShareItem = {
-      name: '@repo/cached-shared-source',
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/cached-shared-source',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
+    const mockShareItem = shareItem('@repo/cached-shared-source', {
+      import: '/repo/packages/cached-shared-source',
+      singleton: true,
+    });
     const readFileSyncMock = vi.mocked(readFileSync);
     const originalRead = readFileSyncMock.getMockImplementation() as typeof readFileSync;
     let source = 'export const before = true;';
@@ -1840,37 +1748,21 @@ describe('writeLoadShareModule', () => {
           )) as typeof readFileSync);
 
     try {
-      expect(getSharedNamedExports(shareItem.name, shareItem, ['invalidation-regression'])).toEqual(
-        ['before']
-      );
+      expect(
+        getSharedNamedExports(mockShareItem.name, mockShareItem, ['invalidation-regression'])
+      ).toEqual(['before']);
       source = 'export const after = true;';
       invalidateSharedExportInspectionCache('/repo/packages/cached-shared-source/leaf.ts');
-      expect(getSharedNamedExports(shareItem.name, shareItem, ['invalidation-regression'])).toEqual(
-        ['after']
-      );
+      expect(
+        getSharedNamedExports(mockShareItem.name, mockShareItem, ['invalidation-regression'])
+      ).toEqual(['after']);
     } finally {
       readFileSyncMock.mockImplementation(originalRead);
     }
   });
 
   it('inlines a build-only cache bootstrap without importing runtimeInit', () => {
-    const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    expect(writeSyncSpy).toHaveBeenCalled();
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-with-reserved', { singleton: true });
 
     expect(generatedCode).toContain('const __mfCacheGlobalKey =');
     expect(generatedCode).toContain(
@@ -1882,22 +1774,10 @@ describe('writeLoadShareModule', () => {
   });
 
   it('keys non-singleton shared cache by version so incompatible versions can coexist', () => {
-    const pkg = 'zustand';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
+    const generatedCode = renderLoadShareModule('zustand', {
       version: '4.5.7',
-      shareConfig: {
-        singleton: false,
-        strictVersion: false,
-        requiredVersion: '^4.5.5',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+      requiredVersion: '^4.5.5',
+    });
 
     expect(generatedCode).not.toContain('"canonical":"default:zustand","aliases":["zustand"]');
     expect(generatedCode).toContain('"canonical":"default:zustand@4.5.7"');
@@ -1905,22 +1785,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('uses shared cache compatibility helpers in loadShare modules', () => {
-    const pkg = 'react';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '19.2.7',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^19.2.7',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('react', { version: '19.2.7', singleton: true });
 
     expect(generatedCode).toContain('const __mfGetSharedCacheDescriptor =');
     expect(generatedCode).toContain(
@@ -1938,43 +1803,16 @@ describe('writeLoadShareModule', () => {
 
   it('unwraps default exports for shared ESM modules', () => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, { singleton: true });
 
     expectLiveSingletonProxy(generatedCode, pkg, ['delete', 'get', 'request']);
   });
 
   it('uses shareConfig.import as the concrete import source when provided', () => {
-    const pkg = 'transitive-pkg';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/abs/pkg-b/dist/index.js',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('transitive-pkg', {
+      import: '/abs/pkg-b/dist/index.js',
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('import * as __mfLocalShare from "/abs/pkg-b/dist/index.js";');
     expect(generatedCode).toContain('export * from "/abs/pkg-b/dist/index.js"');
@@ -1983,22 +1821,10 @@ describe('writeLoadShareModule', () => {
 
   it('detects loadShare named exports from shareConfig.import when it points at a non-package module', () => {
     const pkg = '@repo/custom-shared-source';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/custom-shared-source',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, {
+      import: '/repo/packages/custom-shared-source',
+      singleton: true,
+    });
 
     expect(generatedCode).toContain(
       'import * as __mfLocalShare from "/repo/packages/custom-shared-source";'
@@ -2019,22 +1845,10 @@ describe('writeLoadShareModule', () => {
         shareStrategy: shareStrategy as any,
       });
       const pkg = 'mock-package-star-entry';
-      const mockShareItem: ShareItem = {
-        name: pkg,
-        from: '',
-        version: '1.0.0',
-        shareConfig: {
-          import: '/repo/packages/mock-package-star-entry.js',
-          singleton: false,
-          strictVersion: false,
-          requiredVersion: '^1.0.0',
-        },
-        scope: 'default',
-      };
+      const generatedCode = renderLoadShareModule(pkg, {
+        import: '/repo/packages/mock-package-star-entry.js',
+      });
 
-      writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-      const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
       const cacheDescriptor = JSON.stringify({
         canonical: `default:${pkg}@1.0.0`,
         aliases: [`${pkg}@1.0.0`],
@@ -2057,44 +1871,19 @@ describe('writeLoadShareModule', () => {
 
   it('detects named exports from package star re-exports in shareConfig.import', () => {
     const pkg = 'mock-package-star-entry';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/mock-package-star-entry.js',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, {
+      import: '/repo/packages/mock-package-star-entry.js',
+      singleton: true,
+    });
 
     expectLiveSingletonProxy(generatedCode, pkg, ['directExport', 'fromStar', 'anotherFromStar']);
   });
 
   it('keeps an uninspectable configured singleton proxy on one local module', () => {
-    const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/missing/mock-package-with-reserved/index.js',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-with-reserved', {
+      import: '/missing/mock-package-with-reserved/index.js',
+      singleton: true,
+    });
 
     expect(generatedCode).toContain(
       'import * as __mfLocalShare from "/missing/mock-package-with-reserved/index.js";'
@@ -2108,23 +1897,10 @@ describe('writeLoadShareModule', () => {
   });
 
   it('keeps a complete default-only ESM singleton live across cache replacement', () => {
-    const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/default-only.js',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-with-reserved', {
+      import: '/repo/packages/default-only.js',
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('const __mfApplySharedDefaultExport = (mod) => {');
     expect(generatedCode).toContain('__mfApplySharedDefaultExport(exportModule);');
@@ -2135,24 +1911,12 @@ describe('writeLoadShareModule', () => {
   });
 
   it('ignores erased TypeScript exports when determining live proxy coverage', () => {
-    const pkg = 'mock-package-with-reserved';
     const importPath = '/repo/packages/default-only-type-exports.ts';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: importPath,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-with-reserved', {
+      import: importPath,
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('const __mfApplySharedDefaultExport = (mod) => {');
     expect(generatedCode).toContain(`export * from ${JSON.stringify(importPath)}`);
@@ -2172,22 +1936,7 @@ describe('writeLoadShareModule', () => {
     'detects named exports from a minified %s re-export without whitespace',
     (_syntax, importPath, expectedExports) => {
       const pkg = 'mock-package-with-reserved';
-      const mockShareItem: ShareItem = {
-        name: pkg,
-        from: '',
-        version: '1.0.0',
-        shareConfig: {
-          import: importPath,
-          singleton: true,
-          strictVersion: false,
-          requiredVersion: '^1.0.0',
-        },
-        scope: 'default',
-      };
-
-      writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-      const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+      const generatedCode = renderLoadShareModule(pkg, { import: importPath, singleton: true });
 
       expectLiveSingletonProxy(generatedCode, pkg, expectedExports);
       expect(generatedCode).not.toContain('let current = __mfLocalShare;');
@@ -2197,22 +1946,7 @@ describe('writeLoadShareModule', () => {
   it('detects named exports from a comment-separated star re-export', () => {
     const importPath = '/repo/packages/comment-separated-star-export.js';
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: importPath,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, { import: importPath, singleton: true });
 
     expectLiveSingletonProxy(generatedCode, pkg, ['fromStar', 'anotherFromStar']);
     expect(generatedCode).not.toContain(`export * from ${JSON.stringify(importPath)}`);
@@ -2223,13 +1957,7 @@ describe('writeLoadShareModule', () => {
     ['line comments', 'export// comment\nconst// name\nvalue = 1;', ['value']],
   ])('keeps complete export coverage with %s', (_syntax, source, expectedExports) => {
     const importPath = '/repo/packages/cached-shared-source/leaf.ts';
-    const shareItem: ShareItem = {
-      name: 'commented-shared',
-      from: '',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: { import: importPath, singleton: true, requiredVersion: '^1.0.0' },
-    };
+    const mockShareItem = shareItem('commented-shared', { import: importPath, singleton: true });
     const readFileSyncMock = vi.mocked(readFileSync);
     const originalRead = readFileSyncMock.getMockImplementation() as typeof readFileSync;
     readFileSyncMock.mockImplementation(((filePath: string, ...args: unknown[]) =>
@@ -2241,7 +1969,7 @@ describe('writeLoadShareModule', () => {
           )) as typeof readFileSync);
     invalidateSharedExportInspectionCache(importPath);
     try {
-      expect(getSharedNamedExports(shareItem.name, shareItem)).toEqual(expectedExports);
+      expect(getSharedNamedExports(mockShareItem.name, mockShareItem)).toEqual(expectedExports);
     } finally {
       readFileSyncMock.mockImplementation(originalRead);
       invalidateSharedExportInspectionCache(importPath);
@@ -2250,22 +1978,10 @@ describe('writeLoadShareModule', () => {
 
   it('ignores members named export in object and type literals', () => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/export-property-key.ts',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, {
+      import: '/repo/packages/export-property-key.ts',
+      singleton: true,
+    });
 
     expectLiveSingletonProxy(generatedCode, pkg, ['messages', 'visible']);
     expect(generatedCode).not.toContain('export * from "/repo/packages/export-property-key.ts"');
@@ -2274,46 +1990,20 @@ describe('writeLoadShareModule', () => {
   it('ignores comments between export property names and their punctuation', () => {
     const pkg = 'mock-package-with-reserved';
     const importPath = '/repo/packages/export-property-key-comments.ts';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: importPath,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, { import: importPath, singleton: true });
 
     expectLiveSingletonProxy(generatedCode, pkg, ['messages', 'visible']);
     expect(generatedCode).not.toContain(`export * from ${JSON.stringify(importPath)}`);
   });
 
   it('ignores unmatched export syntax in comments, strings, and regular expressions', () => {
-    const pkg = 'mock-package-with-reserved';
     const importPath = '/repo/packages/default-only-export-lookalikes.js';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: importPath,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-with-reserved', {
+      import: importPath,
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('const __mfApplySharedDefaultExport = (mod) => {');
     expect(generatedCode).toContain(`export * from ${JSON.stringify(importPath)}`);
@@ -2325,46 +2015,19 @@ describe('writeLoadShareModule', () => {
     ['Babel', '/repo/packages/babel-cjs-barrel.js', 'babelNamed'],
   ])('uses runtime keys for %s-transpiled CommonJS barrels', (_transpiler, importPath, name) => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: importPath,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, { import: importPath, singleton: true });
 
     expectLiveSingletonProxy(generatedCode, pkg, [name]);
     expect(generatedCode).not.toContain(`export * from ${JSON.stringify(importPath)}`);
   });
 
   it('ignores CommonJS export markers in comments, strings, and regular expressions', () => {
-    const pkg = 'mock-package-with-reserved';
     const importPath = '/repo/packages/default-only-cjs-lookalikes.js';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: importPath,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-with-reserved', {
+      import: importPath,
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('const __mfApplySharedDefaultExport = (mod) => {');
     expect(generatedCode).toContain(`export * from ${JSON.stringify(importPath)}`);
@@ -2372,23 +2035,10 @@ describe('writeLoadShareModule', () => {
   });
 
   it('does not treat a default export with unresolved star exports as complete', () => {
-    const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/default-with-unknown-star.js',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-with-reserved', {
+      import: '/repo/packages/default-with-unknown-star.js',
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('let current = __mfLocalShare;');
     expect(generatedCode).toContain('export * from "/repo/packages/default-with-unknown-star.js"');
@@ -2397,23 +2047,10 @@ describe('writeLoadShareModule', () => {
   });
 
   it('does not treat partial exports with an unresolved star as complete', () => {
-    const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/partial-with-unknown-star.js',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-with-reserved', {
+      import: '/repo/packages/partial-with-unknown-star.js',
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('let current = __mfLocalShare;');
     expect(generatedCode).toContain('export * from "/repo/packages/partial-with-unknown-star.js"');
@@ -2422,23 +2059,10 @@ describe('writeLoadShareModule', () => {
   });
 
   it('does not treat an ESM barrel over CommonJS as complete', () => {
-    const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/barrel-with-cjs-star.js',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-with-reserved', {
+      import: '/repo/packages/barrel-with-cjs-star.js',
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('let current = __mfLocalShare;');
     expect(generatedCode).toContain('export * from "/repo/packages/barrel-with-cjs-star.js"');
@@ -2447,22 +2071,10 @@ describe('writeLoadShareModule', () => {
 
   it('keeps TypeScript generic commas inside a single exported declarator', () => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/generic-initializer.ts',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, {
+      import: '/repo/packages/generic-initializer.ts',
+      singleton: true,
+    });
 
     expectLiveSingletonProxy(generatedCode, pkg, [
       'definitionRefRegistry',
@@ -2478,22 +2090,10 @@ describe('writeLoadShareModule', () => {
 
   it('enumerates a later declarator after a generic initializer', () => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/generic-and-multi.ts',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, {
+      import: '/repo/packages/generic-and-multi.ts',
+      singleton: true,
+    });
 
     expectLiveSingletonProxy(generatedCode, pkg, ['first', 'second']);
     expect(generatedCode).not.toContain('export * from "/repo/packages/generic-and-multi.ts"');
@@ -2501,22 +2101,10 @@ describe('writeLoadShareModule', () => {
 
   it('does not confuse relational expressions with TypeScript type arguments', () => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/relational-multi-declarator.ts',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, {
+      import: '/repo/packages/relational-multi-declarator.ts',
+      singleton: true,
+    });
 
     expectLiveSingletonProxy(generatedCode, pkg, ['first', 'second']);
     expect(generatedCode).not.toContain(
@@ -2526,22 +2114,10 @@ describe('writeLoadShareModule', () => {
 
   it('does not read type parameters of class expressions and conditional generics as exports', () => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/type-argument-followers.ts',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, {
+      import: '/repo/packages/type-argument-followers.ts',
+      singleton: true,
+    });
 
     expectLiveSingletonProxy(generatedCode, pkg, [
       'Store',
@@ -2561,22 +2137,10 @@ describe('writeLoadShareModule', () => {
 
   it('enumerates simple multi-declarator exports', () => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/multi-declarator.js',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, {
+      import: '/repo/packages/multi-declarator.js',
+      singleton: true,
+    });
 
     expectLiveSingletonProxy(generatedCode, pkg, ['first', 'second']);
     expect(generatedCode).not.toContain('export * from "/repo/packages/multi-declarator.js"');
@@ -2584,22 +2148,10 @@ describe('writeLoadShareModule', () => {
 
   it('detects multi-declarators after postfix division expressions', () => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/postfix-multi-declarator.js',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, {
+      import: '/repo/packages/postfix-multi-declarator.js',
+      singleton: true,
+    });
 
     expectLiveSingletonProxy(generatedCode, pkg, ['second']);
     expect(generatedCode).toContain(
@@ -2612,44 +2164,20 @@ describe('writeLoadShareModule', () => {
 
   it('ignores export syntax in a default-exported regular expression', () => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/default-regex.js',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, {
+      import: '/repo/packages/default-regex.js',
+      singleton: true,
+    });
 
     expectLiveSingletonProxy(generatedCode, pkg, ['value']);
   });
 
   it('ignores exports inside TypeScript namespace and declare module blocks', () => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/nested-ts-exports.ts',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, {
+      import: '/repo/packages/nested-ts-exports.ts',
+      singleton: true,
+    });
 
     expectLiveSingletonProxy(generatedCode, pkg, ['Shapes', 'value']);
   });
@@ -2661,44 +2189,21 @@ describe('writeLoadShareModule', () => {
     'keeps the proxy live when only nested code uses export syntax (%s)',
     (file, names) => {
       const pkg = 'mock-package-with-reserved';
-      const mockShareItem: ShareItem = {
-        name: pkg,
-        from: '',
-        version: '1.0.0',
-        shareConfig: {
-          import: '/repo/packages/' + file,
-          singleton: true,
-          strictVersion: false,
-          requiredVersion: '^1.0.0',
-        },
-        scope: 'default',
-      };
+      const generatedCode = renderLoadShareModule(pkg, {
+        import: '/repo/packages/' + file,
+        singleton: true,
+      });
 
-      writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-      const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
       expectLiveSingletonProxy(generatedCode, pkg, [...names]);
     }
   );
 
   it('does not read a member or identifier ending in export as an export', () => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/export-as-name.js',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, {
+      import: '/repo/packages/export-as-name.js',
+      singleton: true,
+    });
 
     expectLiveSingletonProxy(generatedCode, pkg, ['config', 'reexport']);
   });
@@ -2716,13 +2221,7 @@ describe('writeLoadShareModule', () => {
     ['export let A = 1\nx = 2, y = 3\nfoo(<p />)', ['A', 'visible']],
   ])('checks the context of a shared export in %s', (source, expected) => {
     const file = '/repo/packages/export-as-name.js';
-    const item: ShareItem = {
-      name: 'mock-package-with-reserved',
-      from: '',
-      version: '1.0.0',
-      shareConfig: { import: file, singleton: true, requiredVersion: '^1.0.0' },
-      scope: 'default',
-    };
+    const item = shareItem('mock-package-with-reserved', { import: file, singleton: true });
     invalidateSharedExportInspectionCache(file);
     try {
       vi.mocked(readFileSync).mockReturnValueOnce(`${source}\nexport const visible = 1;`);
@@ -2738,22 +2237,10 @@ describe('writeLoadShareModule', () => {
 
   it('keeps semicolonless JSX exports live', () => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/semicolonless-jsx.jsx',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, {
+      import: '/repo/packages/semicolonless-jsx.jsx',
+      singleton: true,
+    });
 
     expectLiveSingletonProxy(generatedCode, pkg, [
       'a',
@@ -2767,44 +2254,19 @@ describe('writeLoadShareModule', () => {
 
   it('keeps the exports after an apostrophe in JSX text', () => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/jsx-apostrophe.jsx',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, {
+      import: '/repo/packages/jsx-apostrophe.jsx',
+      singleton: true,
+    });
 
     expectLiveSingletonProxy(generatedCode, pkg, ['Banner', 'value']);
   });
 
   it('does not treat string-named export lists as complete', () => {
-    const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/string-export-list.js',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-with-reserved', {
+      import: '/repo/packages/string-export-list.js',
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('export * from "/repo/packages/string-export-list.js"');
     expect(generatedCode).not.toContain('__mfApplySharedExports');
@@ -2814,22 +2276,8 @@ describe('writeLoadShareModule', () => {
   it('keeps named exports alongside a bare default re-export as complete', () => {
     const pkg = 'mock-package-with-reserved';
     const importPath = '/repo/packages/default-reexport-list.js';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: importPath,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, { import: importPath, singleton: true });
 
     // Regression (#918): `export { default } from './x'` must not abort the scan.
     // buttonBase (declaration) + buttonClasses (`as` alias) are detected; the bare
@@ -2841,22 +2289,8 @@ describe('writeLoadShareModule', () => {
   it('keeps an export list with a trailing comma as complete', () => {
     const pkg = 'mock-package-with-reserved';
     const importPath = '/repo/packages/trailing-comma-export-list.js';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: importPath,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, { import: importPath, singleton: true });
 
     // Regression (#990): a trailing comma in a multi-line export list (Prettier's
     // default formatting) produces an empty specifier when the list is split on
@@ -2866,23 +2300,10 @@ describe('writeLoadShareModule', () => {
   });
 
   it('does not treat string-named namespace exports as complete', () => {
-    const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/string-namespace-export.js',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-with-reserved', {
+      import: '/repo/packages/string-namespace-export.js',
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('export * from "/repo/packages/string-namespace-export.js"');
     expect(generatedCode).not.toContain('__mfApplySharedExports');
@@ -2890,23 +2311,10 @@ describe('writeLoadShareModule', () => {
   });
 
   it('does not treat nested destructuring exports as complete', () => {
-    const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/nested-destructuring.js',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-with-reserved', {
+      import: '/repo/packages/nested-destructuring.js',
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('export * from "/repo/packages/nested-destructuring.js"');
     expect(generatedCode).not.toContain('__mfApplySharedExports');
@@ -2914,23 +2322,10 @@ describe('writeLoadShareModule', () => {
   });
 
   it('does not infer bogus exports from defaulted destructuring expressions', () => {
-    const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/defaulted-destructuring.js',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-with-reserved', {
+      import: '/repo/packages/defaulted-destructuring.js',
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('export * from "/repo/packages/defaulted-destructuring.js"');
     expect(generatedCode).not.toContain('__mfApplySharedExports');
@@ -2939,23 +2334,10 @@ describe('writeLoadShareModule', () => {
   });
 
   it('does not treat typed destructuring exports as complete', () => {
-    const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/typed-destructuring.ts',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-with-reserved', {
+      import: '/repo/packages/typed-destructuring.ts',
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('export * from "/repo/packages/typed-destructuring.ts"');
     expect(generatedCode).not.toContain('__mfApplySharedExports');
@@ -2963,23 +2345,10 @@ describe('writeLoadShareModule', () => {
   });
 
   it('does not treat decorated exports as complete', () => {
-    const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/decorated-export.ts',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-with-reserved', {
+      import: '/repo/packages/decorated-export.ts',
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('export * from "/repo/packages/decorated-export.ts"');
     expect(generatedCode).not.toContain('__mfApplySharedExports');
@@ -2987,23 +2356,10 @@ describe('writeLoadShareModule', () => {
   });
 
   it('treats TypeScript export-import aliases as unknown coverage', () => {
-    const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/export-import-alias.ts',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-with-reserved', {
+      import: '/repo/packages/export-import-alias.ts',
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('let current = __mfLocalShare;');
     expect(generatedCode).not.toContain('__mfApplySharedExports');
@@ -3015,23 +2371,12 @@ describe('writeLoadShareModule', () => {
       name: 'remote',
       exposes: { './App': './src/App.ts' },
     });
-    const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/missing/virtual-shared-module.js',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(
+      'mock-package-with-reserved',
+      { import: '/missing/virtual-shared-module.js', singleton: true },
+      'serve'
+    );
 
     expect(generatedCode).toContain(
       'import * as __mfLocalShare from "/missing/virtual-shared-module.js";'
@@ -3047,23 +2392,12 @@ describe('writeLoadShareModule', () => {
       name: 'remote',
       exposes: { './App': './src/App.ts' },
     });
-    const pkg = 'workspace-unknown-exports';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/workspace-unknown-exports/src/index.ts',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(
+      'workspace-unknown-exports',
+      { import: '/repo/packages/workspace-unknown-exports/src/index.ts', singleton: true },
+      'serve'
+    );
 
     expect(generatedCode).toContain(
       'import * as __mfLocalShare from "/repo/packages/workspace-unknown-exports/src/index.ts";'
@@ -3073,22 +2407,8 @@ describe('writeLoadShareModule', () => {
   });
 
   it('uses a direct local source for unknown workspace exports in build mode', () => {
-    const pkg = 'workspace-unknown-exports';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
+    const generatedCode = renderLoadShareModule('workspace-unknown-exports', { singleton: true });
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
     const localSource = '/repo/packages/workspace-unknown-exports/src/index.ts';
 
     expect(generatedCode).toContain(`import * as __mfLocalShare from "${localSource}";`);
@@ -3098,22 +2418,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('treats unsupported runtime export names as unknown coverage', () => {
-    const pkg = 'mock-package-string-export';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-string-export', { singleton: true });
 
     expect(generatedCode).toContain('let current = __mfLocalShare;');
     expect(generatedCode).toContain('export * from "/resolved/mock-package-string-export"');
@@ -3123,22 +2428,7 @@ describe('writeLoadShareModule', () => {
 
   it('detects named exports from the ESM entry of configured bare import sources', () => {
     const pkg = 'mock-package-browser-conditional';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: pkg,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, { import: pkg, singleton: true });
 
     expect(generatedCode).toContain(
       'import * as __mfLocalShare from "mock-package-browser-conditional";'
@@ -3151,21 +2441,7 @@ describe('writeLoadShareModule', () => {
     hasPackageDependencyMock.mockImplementation((pkg: string) => pkg === 'astro');
 
     const pkg = 'react';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '19.2.4',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^19.2.4',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, { version: '19.2.4', singleton: true });
 
     expect(generatedCode).toContain(
       '__mfReadSharedCache(__mfModuleCache.share, {"canonical":"default:react","aliases":["react"]})'
@@ -3176,22 +2452,10 @@ describe('writeLoadShareModule', () => {
 
   it('keeps later exports after multiline class and function headers', () => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/multiline-headers.ts',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, {
+      import: '/repo/packages/multiline-headers.ts',
+      singleton: true,
+    });
 
     expectLiveSingletonProxy(generatedCode, pkg, [
       'Repo',
@@ -3211,22 +2475,10 @@ describe('writeLoadShareModule', () => {
 
   it('ends a semicolonless export declaration where the next statement starts', () => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: '/repo/packages/semicolonless-statements.js',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, {
+      import: '/repo/packages/semicolonless-statements.js',
+      singleton: true,
+    });
 
     expectLiveSingletonProxy(generatedCode, pkg, [
       'a',
@@ -3242,17 +2494,7 @@ describe('writeLoadShareModule', () => {
 
   it('generates React 17 JSX runtime exports from the legacy subpath entry', () => {
     const pkg = 'react/jsx-runtime';
-    const mockShareItem: ShareItem = {
-      name: 'react',
-      from: '',
-      version: '17.0.2',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^17.0.2',
-      },
-      scope: 'default',
-    };
+    const mockShareItem = shareItem('react', { version: '17.0.2', singleton: true });
 
     writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
 
@@ -3270,18 +2512,7 @@ describe('writeLoadShareModule', () => {
       exposes: { './App': './src/App.jsx' },
     });
     const pkg = 'react/jsx-runtime';
-    const mockShareItem: ShareItem = {
-      name: 'react',
-      from: '',
-      version: '17.0.2',
-      shareConfig: {
-        singleton: true,
-        eager: true,
-        strictVersion: false,
-        requiredVersion: '^17.0.2',
-      },
-      scope: 'default',
-    };
+    const mockShareItem = shareItem('react', { version: '17.0.2', singleton: true, eager: true });
 
     writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
 
@@ -3292,22 +2523,10 @@ describe('writeLoadShareModule', () => {
   });
 
   it('reads React compiler runtime internals from the compatible React cache key', () => {
-    const pkg = 'react/compiler-runtime';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
+    const generatedCode = renderPreBuildModule('react/compiler-runtime', {
       version: '19.2.7',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^19.2.7',
-      },
-      scope: 'default',
-    };
-
-    writePreBuildLibPath(pkg, mockShareItem, getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('const __mfGetSharedCacheDescriptor =');
     expect(generatedCode).toContain(
@@ -3318,21 +2537,7 @@ describe('writeLoadShareModule', () => {
 
   it('falls back to parsing ESM exports when require() cannot load the shared package', () => {
     const pkg = 'mock-package-esm-only/stores';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, { singleton: true });
 
     expectLiveSingletonProxy(generatedCode, pkg, ['useCounter', 'useLogger']);
     expect(generatedCode).not.toContain('export * from');
@@ -3340,44 +2545,17 @@ describe('writeLoadShareModule', () => {
 
   it('keeps valid Unicode named exports when generating shared wrappers', () => {
     const pkg = 'mock-package-unicode';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, { singleton: true });
 
     expectLiveSingletonProxy(generatedCode, pkg, ['ångstrom', 'café']);
   });
 
   it('does not reference prebuild modules when import: false', () => {
-    const pkg = 'host-only-dep';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: undefined,
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '*',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
-
-    expect(writeSyncSpy).toHaveBeenCalled();
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(
+      'host-only-dep',
+      { version: undefined, import: false, singleton: true },
+      'serve'
+    );
 
     // Should not have any static package import statement (no prebuild to import)
     expect(generatedCode).not.toMatch(/import\s+["']host-only-dep["']/);
@@ -3392,24 +2570,11 @@ describe('writeLoadShareModule', () => {
   });
 
   it('does not reference prebuild modules when import: false in build mode', () => {
-    const pkg = 'host-only-dep';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
+    const generatedCode = renderLoadShareModule('host-only-dep', {
       version: undefined,
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '*',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    expect(writeSyncSpy).toHaveBeenCalled();
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+      import: false,
+      singleton: true,
+    });
 
     expect(generatedCode).not.toContain('__prebuild__');
     expect(generatedCode).not.toContain('export *');
@@ -3425,24 +2590,12 @@ describe('writeLoadShareModule', () => {
 
   it('generates named re-exports for import: false when package is installed as devDependency', () => {
     // mock-package-with-reserved is resolvable in the test mock setup
-    const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
+
+    const generatedCode = renderLoadShareModule('mock-package-with-reserved', {
       version: undefined,
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '*',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    expect(writeSyncSpy).toHaveBeenCalled();
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+      import: false,
+      singleton: true,
+    });
 
     // Should NOT reference prebuild modules
     expect(generatedCode).not.toContain('__prebuild__');
@@ -3466,23 +2619,13 @@ describe('writeLoadShareModule', () => {
   it('binds an import: false share that reaches the cache only after init in serve mode', async () => {
     // A shared subpath imported only by another shared package is not seeded by the dev hostAutoInit:
     // its wrapper misses the cache at init, and has to bind when the share is written later.
-    const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: undefined,
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '*',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
+    const generatedCode = renderLoadShareModule(
+      'mock-package-with-reserved',
+      { version: undefined, import: false, singleton: true },
+      'serve'
+    );
 
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
     const runnable = generatedCode
       .replace(/^\s*import [^\n]*$/gm, '')
       .replace(/^\s*export \{[^\n]*$/gm, '');
@@ -3529,18 +2672,7 @@ describe('writeLoadShareModule', () => {
 
   it('emits only analyzed named exports for a finalized import:false consumer', () => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: undefined,
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '*',
-      },
-      scope: 'default',
-    };
+    const mockShareItem = shareItem(pkg, { version: undefined, import: false, singleton: true });
 
     writeLoadShareModule(
       pkg,
@@ -3568,18 +2700,7 @@ describe('writeLoadShareModule', () => {
     'keeps the complete import:false export surface for $kind analysis',
     (usage) => {
       const pkg = 'mock-package-with-reserved';
-      const mockShareItem: ShareItem = {
-        name: pkg,
-        from: '',
-        version: undefined,
-        shareConfig: {
-          import: false,
-          singleton: true,
-          strictVersion: false,
-          requiredVersion: '*',
-        },
-        scope: 'default',
-      };
+      const mockShareItem = shareItem(pkg, { version: undefined, import: false, singleton: true });
 
       writeLoadShareModule(
         pkg,
@@ -3599,18 +2720,7 @@ describe('writeLoadShareModule', () => {
 
   it('keeps the complete import:false export surface when analyzed exports are not detected locally', () => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: undefined,
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '*',
-      },
-      scope: 'default',
-    };
+    const mockShareItem = shareItem(pkg, { version: undefined, import: false, singleton: true });
 
     writeLoadShareModule(
       pkg,
@@ -3631,24 +2741,11 @@ describe('writeLoadShareModule', () => {
   });
 
   it('prefers browser conditional exports when detecting shared ESM named exports', () => {
-    const pkg = 'mock-package-browser-conditional';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
+    const generatedCode = renderLoadShareModule('mock-package-browser-conditional', {
       version: undefined,
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '*',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    expect(writeSyncSpy).toHaveBeenCalled();
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+      import: false,
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('__mf_0 as clientOnly');
     expect(generatedCode).not.toContain('serverOnly');
@@ -3656,18 +2753,7 @@ describe('writeLoadShareModule', () => {
 
   it('uses node conditional exports when detecting shared ESM named exports for SSR', () => {
     const pkg = 'mock-package-browser-conditional';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: undefined,
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '*',
-      },
-      scope: 'default',
-    };
+    const mockShareItem = shareItem(pkg, { version: undefined, import: false, singleton: true });
 
     writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions(), [
       'node',
@@ -3758,18 +2844,7 @@ describe('writeLoadShareModule', () => {
 
   it('uses worker conditional exports for webworker SSR', () => {
     const pkg = 'mock-package-browser-conditional';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: undefined,
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '*',
-      },
-      scope: 'default',
-    };
+    const mockShareItem = shareItem(pkg, { version: undefined, import: false, singleton: true });
 
     writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions(), [
       'worker',
@@ -3794,9 +2869,9 @@ describe('writeLoadShareModule', () => {
         },
       },
     });
-    const shareItem = options.shared.react;
+    const mockShareItem = options.shared.react;
 
-    writePreBuildLibPath('react', shareItem, options);
+    writePreBuildLibPath('react', mockShareItem, options);
     writeSyncSpy.mockClear();
     refreshTreeShakingModules(options, 'serve', ['react-server']);
 
@@ -3825,18 +2900,11 @@ describe('writeLoadShareModule', () => {
 
   it('uses the same export conditions for shareConfig.import package sources', () => {
     const pkg = 'conditional-package-alias';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
+    const mockShareItem = shareItem(pkg, {
       version: undefined,
-      shareConfig: {
-        import: 'mock-package-browser-conditional',
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '*',
-      },
-      scope: 'default',
-    };
+      import: 'mock-package-browser-conditional',
+      singleton: true,
+    });
 
     writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions(), [
       'node',
@@ -3851,46 +2919,22 @@ describe('writeLoadShareModule', () => {
   });
 
   it('uses the Vite import entry when the require condition has a different shape', () => {
-    const pkg = 'mock-package-dual-shape';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
+    const generatedCode = renderLoadShareModule('mock-package-dual-shape', {
       version: undefined,
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '*',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+      import: false,
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('__mf_0 as browserNamed');
     expect(mfWarnSpy).not.toHaveBeenCalled();
   });
 
   it('uses CommonJS runtime keys instead of comment-like ESM syntax', () => {
-    const pkg = 'mock-package-cjs-comment';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
+    const generatedCode = renderLoadShareModule('mock-package-cjs-comment', {
       version: undefined,
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '*',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+      import: false,
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('__mf_0 as real');
     expect(generatedCode).not.toContain('phantom');
@@ -3898,23 +2942,11 @@ describe('writeLoadShareModule', () => {
   });
 
   it('detects ESM named exports when browser code contains an internal .exports assignment', () => {
-    const pkg = 'mock-package-browser-esm-internal-cjs';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
+    const generatedCode = renderLoadShareModule('mock-package-browser-esm-internal-cjs', {
       version: undefined,
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '*',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+      import: false,
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('__mf_0 as namedValue');
     expect(mfWarnSpy).not.toHaveBeenCalledWith(expect.stringContaining('not installed locally'));
@@ -3938,22 +2970,7 @@ describe('writeLoadShareModule', () => {
     'keeps shared-instance named exports for ESM entries that contain %s',
     (_label, importPath) => {
       const pkg = 'mock-package-with-reserved';
-      const mockShareItem: ShareItem = {
-        name: pkg,
-        from: '',
-        version: '1.0.0',
-        shareConfig: {
-          import: importPath,
-          singleton: true,
-          strictVersion: false,
-          requiredVersion: '^1.0.0',
-        },
-        scope: 'default',
-      };
-
-      writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-      const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+      const generatedCode = renderLoadShareModule(pkg, { import: importPath, singleton: true });
 
       expectLiveSingletonProxy(generatedCode, pkg, ['namedValue']);
       expect(generatedCode).not.toContain(`export * from ${JSON.stringify(importPath)}`);
@@ -3976,22 +2993,7 @@ describe('writeLoadShareModule', () => {
     ['a top-level $export binding', '/repo/packages/cjs-dollar-export-binding.js', ['namedValue']],
   ])('still reads runtime keys for CommonJS entries with %s', (_label, importPath, names) => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: importPath,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(pkg, { import: importPath, singleton: true });
 
     expectLiveSingletonProxy(generatedCode, pkg, names);
     expect(generatedCode).not.toContain(`export * from ${JSON.stringify(importPath)}`);
@@ -4056,25 +3058,13 @@ describe('writeLoadShareModule', () => {
 
   it('falls back to default-only export for import: false when package is not installed', () => {
     // host-only-dep is NOT resolvable in the test mock setup
-    const pkg = 'host-only-dep';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: undefined,
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '*',
-      },
-      scope: 'default',
-    };
 
     mfWarnSpy.mockClear();
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    expect(writeSyncSpy).toHaveBeenCalled();
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('host-only-dep', {
+      version: undefined,
+      import: false,
+      singleton: true,
+    });
 
     // No named export destructuring — package not installed, can't detect exports
     expect(generatedCode).not.toMatch(/const\s*\{.*__mf_\d+/);
@@ -4094,18 +3084,7 @@ describe('writeLoadShareModule', () => {
 
   it('warns once when rewriting a missing import: false dependency', () => {
     const pkg = 'host-only-dep';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: undefined,
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '*',
-      },
-      scope: 'default',
-    };
+    const mockShareItem = shareItem(pkg, { version: undefined, import: false, singleton: true });
 
     writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
     writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
@@ -4148,22 +3127,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('auto-detects workspace package entry when the shared dep is not directly resolvable', () => {
-    const pkg = 'transitive-pkg';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('transitive-pkg', { singleton: true });
 
     expect(generatedCode).toContain(
       'import * as __mfLocalShare from "/repo/packages/pkg-b/dist/index.js";'
@@ -4173,23 +3137,10 @@ describe('writeLoadShareModule', () => {
   });
 
   it('detects runtime exports from export { type X, Y } syntax', () => {
-    const pkg = 'mock-package-typeonly';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-typeonly', {
+      import: false,
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('__mf_0 = exportModule["SharedCounter2"];');
     expect(generatedCode).toContain('export { __mf_0 as SharedCounter2 };');
@@ -4198,23 +3149,10 @@ describe('writeLoadShareModule', () => {
   });
 
   it('preserves legitimate runtime exports named type', () => {
-    const pkg = 'mock-package-runtime-type';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-runtime-type', {
+      import: false,
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('__mf_0 = exportModule["type"];');
     expect(generatedCode).toContain('__mf_1 = exportModule["other"];');
@@ -4222,23 +3160,10 @@ describe('writeLoadShareModule', () => {
   });
 
   it('preserves legitimate bare re-exports named type', () => {
-    const pkg = 'mock-package-reexport-type';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-reexport-type', {
+      import: false,
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('__mf_0 = exportModule["type"];');
     expect(generatedCode).toContain('__mf_1 = exportModule["other"];');
@@ -4246,46 +3171,20 @@ describe('writeLoadShareModule', () => {
   });
 
   it('detects generator function exports via regex fallback, including function* spacing variations', () => {
-    const pkg = 'mock-package-generator-export';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-generator-export', {
+      import: false,
+      singleton: true,
+    });
 
     expect(generatedCode).toContain('__mf_0 = exportModule["loader"];');
     expect(generatedCode).toContain('export { __mf_0 as loader };');
   });
 
   it('detects enum and destructuring exports via regex fallback', () => {
-    const pkg = 'mock-package-enum-destructure';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('mock-package-enum-destructure', {
+      import: false,
+      singleton: true,
+    });
 
     // `export enum Color` is a runtime value and must be re-exported.
     expect(generatedCode).toContain('exportModule["Color"]');
@@ -4313,22 +3212,11 @@ describe('writeLoadShareModule', () => {
   });
 
   it('does not emit duplicate side-effect imports for workspace singletons in serve mode', () => {
-    const pkg = 'workspace-shared-lib';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(
+      'workspace-shared-lib',
+      { singleton: true },
+      'serve'
+    );
 
     expect(generatedCode).not.toContain('import "mock-import-id";');
     expect(generatedCode).not.toContain('import("workspace-shared-lib")');
@@ -4339,22 +3227,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('uses sync local fallback in build mode for SSR and lazy init on client', () => {
-    const pkg = 'workspace-shared-lib';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('workspace-shared-lib', { singleton: true });
 
     expect(generatedCode).not.toContain('import * as __mfLocalShare');
     expect(generatedCode).toContain('if (import.meta.env.SSR) {');
@@ -4377,22 +3250,8 @@ describe('writeLoadShareModule', () => {
   });
 
   it('defers non-singleton workspace fallback without top-level await', () => {
-    const pkg = 'workspace-shared-lib';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: false,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
+    const generatedCode = renderLoadShareModule('workspace-shared-lib');
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
     expect(generatedCode).not.toContain('import * as __mfLocalShare');
     expect(generatedCode).toContain('initPromise.then');
     expect(generatedCode).toContain(
@@ -4410,22 +3269,9 @@ describe('writeLoadShareModule', () => {
         shareScope: scope,
         shared: { lit: { shareScope: scope, singleton: false } },
       });
-      const pkg = 'lit';
-      const mockShareItem: ShareItem = {
-        name: pkg,
-        from: '',
-        version: '3.3.2',
-        shareConfig: {
-          singleton: false,
-          strictVersion: false,
-          requiredVersion: '^3.3.2',
-        },
-        scope,
-      };
 
-      writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+      const generatedCode = renderLoadShareModule('lit', { version: '3.3.2', scope });
 
-      const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
       expect(generatedCode).not.toContain('import * as __mfLocalShare');
       expect(generatedCode).toContain('initPromise.then');
       expect(generatedCode).toContain('import("mock-import-id").then((mod) => {');
@@ -4439,22 +3285,9 @@ describe('writeLoadShareModule', () => {
       exposes: { './App': './src/App.jsx' },
       shared: { lit: { singleton: true } },
     });
-    const pkg = 'lit';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '3.3.2',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^3.3.2',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+    const generatedCode = renderLoadShareModule('lit', { version: '3.3.2', singleton: true });
 
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
     expect(generatedCode).not.toContain('import * as __mfLocalShare');
     expect(generatedCode).toContain('initPromise.then');
     expect(generatedCode).toContain('import("mock-import-id").then((mod) => {');
@@ -4468,22 +3301,13 @@ describe('writeLoadShareModule', () => {
       remotes: { sub: { type: 'module', name: 'sub', entry: '/sub/remoteEntry.js' } },
       shared: { lit: { singleton: true } },
     });
-    const pkg = 'lit';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
+
+    const generatedCode = renderLoadShareModule('lit', {
       version: '3.3.2',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '*',
-      },
-      scope: 'default',
-    };
+      singleton: true,
+      requiredVersion: '*',
+    });
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
     expect(generatedCode).not.toContain('import * as __mfLocalShare');
     expect(generatedCode).toContain('initPromise.then');
     expect(generatedCode).toContain('import("mock-import-id").then((mod) => {');
@@ -4499,22 +3323,9 @@ describe('writeLoadShareModule', () => {
         'runtime-consumer': { singleton: true },
       },
     });
-    const pkg = 'react';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '19.2.4',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^19.2.4',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+    const generatedCode = renderLoadShareModule('react', { version: '19.2.4', singleton: true });
 
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
     expect(generatedCode).toContain('import * as __mfLocalShare from "mock-import-id";');
     expect(generatedCode).toContain('__mfApplySharedDefaultExport(exportModule);');
     expect(generatedCode).not.toContain('initPromise.then');
@@ -4522,21 +3333,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('prepends workspace singleton static import for SSR build loads only', () => {
-    const pkg = 'workspace-shared-lib';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('workspace-shared-lib', { singleton: true });
 
     expect(generatedCode).not.toContain('import * as __mfLocalShare');
     const ssrCode = prependWorkspaceSingletonSsrImport(generatedCode);
@@ -4551,22 +3348,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('detects symlinked ESM-only workspace singleton fallbacks without eager prebuild imports', () => {
-    const pkg = 'workspace-esm-symlink';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('workspace-esm-symlink', { singleton: true });
 
     expect(generatedCode).not.toContain('import * as __mfLocalShare');
     expect(generatedCode).toContain('if (import.meta.env.SSR) {');
@@ -4586,22 +3368,8 @@ describe('writeLoadShareModule', () => {
         'workspace-cycle-b': { singleton: true },
       },
     });
-    const pkg = 'workspace-cycle-a';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('workspace-cycle-a', { singleton: true });
 
     expect(generatedCode).toContain(
       'import * as __mfLocalShare from "/repo/packages/workspace-cycle-a/src/index.ts";'
@@ -4635,22 +3403,8 @@ describe('writeLoadShareModule', () => {
         'workspace-consumer': { singleton: true },
       },
     });
-    const pkg = 'workspace-producer';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('workspace-producer', { singleton: true });
 
     expect(generatedCode).toContain(
       'import * as __mfLocalShare from "/repo/packages/workspace-producer/src/index.ts";'
@@ -4687,26 +3441,9 @@ describe('writeLoadShareModule', () => {
         'workspace-consumer': { singleton: true },
       },
     });
-    const mockShareItem: ShareItem = {
-      name: 'workspace-producer',
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(
-      'workspace-producer',
-      mockShareItem,
-      'build',
-      getNormalizeModuleFederationOptions()
-    );
+    const generatedCode = renderLoadShareModule('workspace-producer', { singleton: true });
 
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
     const runnable = generatedCode
       .replace(/^\s*import \* as __mfLocalShare from .*;$/m, 'var __mfLocalShare;')
       .replace(/^\s*export \{[^\n]*$/gm, '');
@@ -4777,26 +3514,9 @@ describe('writeLoadShareModule', () => {
         'workspace-consumer': { singleton: true },
       },
     });
-    const mockShareItem: ShareItem = {
-      name: 'workspace-producer',
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(
-      'workspace-producer',
-      mockShareItem,
-      'build',
-      getNormalizeModuleFederationOptions()
-    );
+    const generatedCode = renderLoadShareModule('workspace-producer', { singleton: true });
 
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
     const runnable = generatedCode
       .replace(/^\s*import \* as __mfLocalShare from .*;$/m, 'var __mfLocalShare;')
       .replace(/^\s*export \{[^\n]*$/gm, '');
@@ -4844,23 +3564,11 @@ describe('writeLoadShareModule', () => {
         'workspace-producer': { singleton: true, eager: true },
       },
     });
-    const pkg = 'workspace-producer';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        eager: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('workspace-producer', {
+      singleton: true,
+      eager: true,
+    });
 
     expect(generatedCode).toContain(
       'import * as __mfLocalShare from "/repo/packages/workspace-producer/src/index.ts";'
@@ -4874,22 +3582,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('does not treat parent package.json name mismatches as workspace package matches', () => {
-    const pkg = 'workspace-name-mismatch';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('workspace-name-mismatch', { singleton: true });
 
     expect(generatedCode).toContain('import * as __mfLocalShare from "mock-import-id";');
     expect(generatedCode).toContain('exportModule = __mfNormalizeShareModule(__mfLocalShare);');
@@ -4899,22 +3592,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('does not emit duplicate side-effect imports for parent-root workspace packages in serve mode', () => {
-    const pkg = 'transitive-pkg';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('transitive-pkg', { singleton: true }, 'serve');
 
     expect(generatedCode).not.toContain('import "/repo/packages/pkg-b/dist/index.js";');
     expect(generatedCode).not.toContain('import("transitive-pkg")');
@@ -4922,21 +3600,11 @@ describe('writeLoadShareModule', () => {
 
   it('generates ESM loadShare wrappers for lit subpath shares in serve mode', () => {
     const pkg = 'lit/directives/class-map.js';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '3.3.2',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^3.3.2',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(
+      pkg,
+      { version: '3.3.2', singleton: true },
+      'serve'
+    );
 
     expect(generatedCode).toContain('const __mfCacheGlobalKey =');
     expect(generatedCode).toContain(
@@ -4951,21 +3619,11 @@ describe('writeLoadShareModule', () => {
 
   it('generates ESM loadShare wrappers for lit root share in serve mode', () => {
     const pkg = 'lit';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '3.3.2',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^3.3.2',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(
+      pkg,
+      { version: '3.3.2', singleton: true },
+      'serve'
+    );
 
     expect(generatedCode).toContain('const __mfCacheGlobalKey =');
     expect(generatedCode).toContain('import * as __mfLocalShare from "lit";');
@@ -4988,22 +3646,12 @@ describe('writeLoadShareModule', () => {
         },
       },
     });
-    const pkg = 'lit';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '3.3.2',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^3.3.2',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(
+      'lit',
+      { version: '3.3.2', singleton: true },
+      'serve'
+    );
 
     expect(generatedCode).not.toContain('import * as __mfLocalShare from "lit";');
     expect(generatedCode).toContain('if (import.meta.env.SSR');
@@ -5027,22 +3675,12 @@ describe('writeLoadShareModule', () => {
         },
       },
     });
-    const pkg = 'lit';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '3.3.2',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^3.3.2',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(
+      'lit',
+      { version: '3.3.2', singleton: true },
+      'serve'
+    );
 
     expect(generatedCode).not.toContain('import * as __mfLocalShare from "lit";');
     expect(generatedCode).toContain('if (import.meta.env.SSR');
@@ -5070,22 +3708,12 @@ describe('writeLoadShareModule', () => {
         },
       },
     });
-    const pkg = 'react';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '19.2.4',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^19.2.4',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(
+      'react',
+      { version: '19.2.4', singleton: true },
+      'serve'
+    );
 
     expect(generatedCode).toContain('import * as __mfLocalShare from "/resolved/react";');
     expect(generatedCode).toContain('__mfWriteSharedCache');
@@ -5102,22 +3730,9 @@ describe('writeLoadShareModule', () => {
       exposes: { './App': './src/App.jsx' },
       shared: { react: { singleton: true } },
     });
-    const pkg = 'react';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '19.2.4',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^19.2.4',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+    const generatedCode = renderLoadShareModule('react', { version: '19.2.4', singleton: true });
 
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
     expect(generatedCode).toContain('import * as __mfLocalShare from "/resolved/react";');
     expect(generatedCode).not.toContain('initPromise.then');
     expect(generatedCode).not.toContain('await ');
@@ -5130,22 +3745,13 @@ describe('writeLoadShareModule', () => {
       exposes: { './App': './src/App.jsx' },
       shared: { 'react-dom/client': { singleton: true } },
     });
-    const pkg = 'react-dom/client';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
+
+    const generatedCode = renderLoadShareModule('react-dom/client', {
       version: '19.2.8',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^19.2.4',
-      },
-      scope: 'default',
-    };
+      singleton: true,
+      requiredVersion: '^19.2.4',
+    });
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
     expect(generatedCode).not.toContain('import * as __mfLocalShare');
     expect(generatedCode).toContain('initPromise.then');
     expect(generatedCode).toContain('Promise.race([');
@@ -5158,13 +3764,11 @@ describe('writeLoadShareModule', () => {
   });
 
   it('defers react-dom/client fallbacks in built entry-injected hosts', () => {
-    const shareItem: ShareItem = {
-      name: 'react-dom/client',
-      from: '',
+    const mockShareItem = shareItem('react-dom/client', {
       version: '19.2.0',
-      shareConfig: { singleton: true, strictVersion: false, requiredVersion: '^19.0.0' },
-      scope: 'default',
-    };
+      singleton: true,
+      requiredVersion: '^19.0.0',
+    });
     const hostOptions = (hostInitInjectLocation: 'entry' | 'html') =>
       (currentOptions = normalizeModuleFederationOptions({
         name: 'host',
@@ -5175,25 +3779,23 @@ describe('writeLoadShareModule', () => {
 
     // Another host on the page may seed a different React; evaluating this unused
     // renderer would then throw React's version check (#527).
-    writeLoadShareModule('react-dom/client', shareItem, 'build', hostOptions('entry'));
+    writeLoadShareModule('react-dom/client', mockShareItem, 'build', hostOptions('entry'));
     const deferred = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
     expect(deferred).not.toContain('import * as __mfLocalShare');
     expect(deferred).toContain('import("/resolved/react-dom/client").then((mod) => {');
 
-    writeLoadShareModule('react-dom/client', shareItem, 'build', hostOptions('html'));
+    writeLoadShareModule('react-dom/client', mockShareItem, 'build', hostOptions('html'));
     expect(writeSyncSpy.mock.calls.at(-1)?.[0]).toContain('import * as __mfLocalShare');
   });
 
   it('defers react-dom/client fallbacks in dev remotes that have their own remotes', () => {
     // Regression (#1646): the static local renderer was evaluated against the
     // host's react and failed React's version check.
-    const shareItem: ShareItem = {
-      name: 'react-dom/client',
-      from: '',
+    const mockShareItem = shareItem('react-dom/client', {
       version: '19.2.0',
-      shareConfig: { singleton: true, strictVersion: false, requiredVersion: '^19.0.0' },
-      scope: 'default',
-    };
+      singleton: true,
+      requiredVersion: '^19.0.0',
+    });
     const options = (exposes?: Record<string, string>) =>
       (currentOptions = normalizeModuleFederationOptions({
         name: 'app1',
@@ -5202,10 +3804,10 @@ describe('writeLoadShareModule', () => {
         shared: { 'react-dom/client': { singleton: true } },
       }));
 
-    writeLoadShareModule('react-dom/client', shareItem, 'serve', options({ './A': './src/A' }));
+    writeLoadShareModule('react-dom/client', mockShareItem, 'serve', options({ './A': './src/A' }));
     expect(writeSyncSpy.mock.calls.at(-1)?.[0]).not.toContain('import * as __mfLocalShare');
 
-    writeLoadShareModule('react-dom/client', shareItem, 'serve', options());
+    writeLoadShareModule('react-dom/client', mockShareItem, 'serve', options());
     expect(writeSyncSpy.mock.calls.at(-1)?.[0]).toContain('import * as __mfLocalShare');
   });
 
@@ -5213,16 +3815,14 @@ describe('writeLoadShareModule', () => {
     'defers singleton fallbacks in dev remotes that have their own remotes (%s)',
     (shareStrategy) => {
       const write = (pkg: string, exposes?: Record<string, string>) => {
-        const shareItem: ShareItem = {
-          name: pkg,
-          from: '',
+        const mockShareItem = shareItem(pkg, {
           version: '3.5.0',
-          shareConfig: { singleton: true, strictVersion: false, requiredVersion: '^3.0.0' },
-          scope: 'default',
-        };
+          singleton: true,
+          requiredVersion: '^3.0.0',
+        });
         writeLoadShareModule(
           pkg,
-          shareItem,
+          mockShareItem,
           'serve',
           normalizeModuleFederationOptions({
             name: 'app1',
@@ -5249,16 +3849,14 @@ describe('writeLoadShareModule', () => {
     // vinext's browser bootstrap calls hydrateRoot before a deferred import binds.
     hasPackageDependencyMock.mockImplementation((pkg) => pkg === 'vinext');
     try {
-      const shareItem: ShareItem = {
-        name: 'react-dom/client',
-        from: '',
+      const mockShareItem = shareItem('react-dom/client', {
         version: '19.2.0',
-        shareConfig: { singleton: true, strictVersion: false, requiredVersion: '^19.0.0' },
-        scope: 'default',
-      };
+        singleton: true,
+        requiredVersion: '^19.0.0',
+      });
       writeLoadShareModule(
         'react-dom/client',
-        shareItem,
+        mockShareItem,
         'build',
         (currentOptions = normalizeModuleFederationOptions({
           name: 'host',
@@ -5289,17 +3887,11 @@ describe('writeLoadShareModule', () => {
     });
     writeLoadShareModule(
       pkg,
-      {
-        name: pkg,
-        from: '',
-        version: '1.0.0',
-        shareConfig: {
-          singleton: true,
-          requiredVersion: '*',
-          ...(shared[pkg]?.eager && { eager: true }),
-        },
-        scope: 'default',
-      },
+      shareItem(pkg, {
+        singleton: true,
+        requiredVersion: '*',
+        ...(shared[pkg]?.eager && { eager: true }),
+      }),
       'build',
       getNormalizeModuleFederationOptions()
     );
@@ -5397,13 +3989,7 @@ describe('writeLoadShareModule', () => {
       // Another share key of the same options reuses the walked graph.
       writeLoadShareModule(
         'pinia',
-        {
-          name: 'pinia',
-          from: '',
-          version: '1.0.0',
-          shareConfig: { singleton: true, requiredVersion: '*' },
-          scope: 'default',
-        },
+        shareItem('pinia', { singleton: true, requiredVersion: '*' }),
         'build',
         getNormalizeModuleFederationOptions()
       );
@@ -5482,13 +4068,7 @@ describe('writeLoadShareModule', () => {
     });
     writeLoadShareModule(
       pkg,
-      {
-        name: pkg,
-        from: '',
-        version: '1.0.0',
-        shareConfig: { singleton: true, requiredVersion: '*' },
-        scope: 'default',
-      },
+      shareItem(pkg, { singleton: true, requiredVersion: '*' }),
       'build',
       getNormalizeModuleFederationOptions()
     );
@@ -5534,22 +4114,12 @@ describe('writeLoadShareModule', () => {
         'use-sync-external-store/shim/with-selector': { singleton: true },
       },
     });
-    const pkg = 'use-sync-external-store/shim/with-selector';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
+
+    const generatedCode = renderLoadShareModule('use-sync-external-store/shim/with-selector', {
       version: '1.5.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.5.0',
-      },
-      scope: 'default',
-    };
+      singleton: true,
+    });
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
     expect(generatedCode).not.toContain('import * as __mfLocalShare');
     expect(generatedCode).toContain('useSyncExternalStoreWithSelector');
     expect(generatedCode).toContain('Promise.race([');
@@ -5576,22 +4146,12 @@ describe('writeLoadShareModule', () => {
         },
       },
     });
-    const pkg = 'react';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '19.2.4',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^19.2.4',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(
+      'react',
+      { version: '19.2.4', singleton: true },
+      'serve'
+    );
 
     expect(generatedCode).not.toContain('import * as __mfLocalShare from "react";');
     expect(generatedCode).toContain('import("/resolved/react").then((mod) => {');
@@ -5611,22 +4171,12 @@ describe('writeLoadShareModule', () => {
         },
       },
     });
-    const pkg = 'lit/directives/class-map.js';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '3.3.2',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^3.3.2',
-      },
-      scope: 'default',
-    };
 
-    writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule(
+      'lit/directives/class-map.js',
+      { version: '3.3.2', singleton: true },
+      'serve'
+    );
 
     expect(generatedCode).not.toContain(
       'import * as __mfLocalShare from "lit/directives/class-map.js";'
@@ -5641,22 +4191,12 @@ describe('writeLoadShareModule', () => {
   });
 
   it('generates a live default binding for default-only vue singletons in serve mode', () => {
-    const pkg = 'vue';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '3.5.29',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^3.5.29',
-      },
-      scope: 'default',
-    };
+    const generatedCode = renderLoadShareModule(
+      'vue',
+      { version: '3.5.29', singleton: true },
+      'serve'
+    );
 
-    writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
     const cacheDescriptor = '{"canonical":"default:vue","aliases":["vue"]}';
 
     expect(generatedCode).toContain('const __mfCacheGlobalKey =');
@@ -5675,22 +4215,7 @@ describe('writeLoadShareModule', () => {
   });
 
   it('resolves workspace packages with dual ESM/CJS exports to the ESM entry instead of CJS', () => {
-    const pkg = 'workspace-dual-format';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('workspace-dual-format', { singleton: true });
 
     // Should use ESM entry (.js), not CJS entry (.cjs)
     expect(generatedCode).toContain('/dist/index.js');
@@ -5755,18 +4280,9 @@ describe('writePreBuildLibPath', () => {
 
   it('keeps the prebuild fallback full and materializes a distinct optimized container', () => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: false,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-        treeShaking: { mode: 'runtime-infer', usedExports: ['get'] },
-      },
-      scope: 'default',
-    };
+    const mockShareItem = shareItem(pkg, {
+      treeShaking: { mode: 'runtime-infer', usedExports: ['get'] },
+    });
 
     setTreeShakingBuildMode(true, getNormalizeModuleFederationOptions());
     try {
@@ -5807,17 +4323,9 @@ describe('writePreBuildLibPath', () => {
 
   it('defines __proto__ as an own export property in optimized containers', () => {
     const pkg = 'mock-package-with-reserved';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: false,
-        requiredVersion: '^1.0.0',
-        treeShaking: { mode: 'runtime-infer', usedExports: ['__proto__'] },
-      },
-      scope: 'default',
-    };
+    const mockShareItem = shareItem(pkg, {
+      treeShaking: { mode: 'runtime-infer', usedExports: ['__proto__'] },
+    });
 
     setTreeShakingBuildMode(true, getNormalizeModuleFederationOptions());
     try {
@@ -5834,22 +4342,7 @@ describe('writePreBuildLibPath', () => {
   });
 
   it('writes a real package re-export so Vite optimizeDeps does not prebundle an empty module', () => {
-    const pkg = 'ag-grid-react';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '34.1.2',
-      shareConfig: {
-        singleton: false,
-        strictVersion: false,
-        requiredVersion: '^34.1.2',
-      },
-      scope: 'default',
-    };
-
-    writePreBuildLibPath(pkg, mockShareItem, getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderPreBuildModule('ag-grid-react', { version: '34.1.2' });
 
     expect(generatedCode).toContain('import * as __mfPrebuildExports from "ag-grid-react";');
     expect(generatedCode).toContain('export * from "ag-grid-react";');
@@ -5905,22 +4398,7 @@ describe('writePreBuildLibPath', () => {
   // host bootstrap to await.
 
   it('applies lazy share exports synchronously in else branch (build mode)', () => {
-    const pkg = 'workspace-shared-lib';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('workspace-shared-lib', { singleton: true });
 
     // The else branch (cached exportModule) must apply exports synchronously
     // instead of deferring to pendingShareLoads (remotes have no bootstrap).
@@ -5935,22 +4413,7 @@ describe('writePreBuildLibPath', () => {
   });
 
   it('tracks lazy share load in client-side undefined branch (build mode)', () => {
-    const pkg = 'workspace-shared-lib';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('workspace-shared-lib', { singleton: true });
 
     // The non-SSR undefined branch must also use pendingShareLoads
     // instead of a bare initPromise.then()
@@ -5967,22 +4430,7 @@ describe('writePreBuildLibPath', () => {
   });
 
   it('does not use bare initPromise.then without pendingShareLoads in build mode', () => {
-    const pkg = 'workspace-shared-lib';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
-      version: '1.0.0',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '^1.0.0',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+    const generatedCode = renderLoadShareModule('workspace-shared-lib', { singleton: true });
 
     // Every initPromise.then() must be wrapped in the pending-share tracker.
     const trackerCount = (generatedCode.match(/__mfTrackPendingShareLoad/g) || []).length;
@@ -5994,23 +4442,11 @@ describe('writePreBuildLibPath', () => {
   });
 
   it('tracks host-provided share load in else branch (import: false)', () => {
-    const pkg = 'host-only-dep';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
+    const generatedCode = renderLoadShareModule('host-only-dep', {
       version: undefined,
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '*',
-      },
-      scope: 'default',
-    };
-
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
-
-    const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
+      import: false,
+      singleton: true,
+    });
 
     // For import:false shares using generateDeferredHostProvidedExports,
     // the else branch (cache already populated) must apply exports synchronously
@@ -6025,18 +4461,12 @@ describe('writePreBuildLibPath', () => {
 
   it('tracks react-server shared loads in the react-server module cache', () => {
     const pkg = 'react-server-host-only-dep';
-    const mockShareItem: ShareItem = {
-      name: pkg,
-      from: '',
+    const mockShareItem = shareItem(pkg, {
       version: undefined,
-      shareConfig: {
-        import: false,
-        singleton: true,
-        strictVersion: false,
-        requiredVersion: '*',
-      },
       scope: 'react-server',
-    };
+      import: false,
+      singleton: true,
+    });
 
     writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions(), [
       'react-server',
@@ -6114,18 +4544,8 @@ describe('loadShare wrapper coalescing eligibility', () => {
   const HELPERS_IMPORT = /import \{[^}]*__mfGetSharedCacheDescriptor[^}]*\} from "/;
   const INLINED_HELPERS = 'const __mfGetSharedCacheDescriptor =';
 
-  const shareItem = (overrides: Partial<ShareItem['shareConfig']> = {}): ShareItem => ({
-    name: 'host-only-dep',
-    from: '',
-    version: undefined,
-    shareConfig: {
-      singleton: true,
-      strictVersion: false,
-      requiredVersion: '*',
-      ...overrides,
-    },
-    scope: 'default',
-  });
+  const share = (overrides: ShareItemOptions = {}) =>
+    shareItem('host-only-dep', { version: undefined, singleton: true, ...overrides });
 
   // Exposing something makes the container a remote, which is what makes its
   // singleton wrappers reach the fallback lazily.
@@ -6151,7 +4571,7 @@ describe('loadShare wrapper coalescing eligibility', () => {
 
   it('merges a wrapper that reaches its fallback only through import()', () => {
     const pkg = SHARE_WITH_LAZY_FALLBACK;
-    const { code, coalescable } = write(pkg, { ...shareItem(), name: pkg }, 'build');
+    const { code, coalescable } = write(pkg, { ...share(), name: pkg }, 'build');
 
     expect(code).not.toContain('import * as __mfLocalShare');
     expect(code).not.toContain('export * from');
@@ -6163,7 +4583,7 @@ describe('loadShare wrapper coalescing eligibility', () => {
   it('keeps a wrapper that statically imports its local payload on its own', () => {
     const pkg = SHARE_WITH_LAZY_FALLBACK;
     // Same share consumed by a host: it holds the payload as a static import.
-    const { code, coalescable } = write(pkg, { ...shareItem(), name: pkg }, 'build', false);
+    const { code, coalescable } = write(pkg, { ...share(), name: pkg }, 'build', false);
 
     expect(code).toContain('import * as __mfLocalShare');
     expect(coalescable).toBe(false);
@@ -6171,8 +4591,8 @@ describe('loadShare wrapper coalescing eligibility', () => {
   });
 
   it.each([
-    ['an eager wrapper, which has its own chunk', shareItem({ eager: true })],
-    ['a consume-only wrapper, which the bundler chunks', shareItem({ import: false })],
+    ['an eager wrapper, which has its own chunk', share({ eager: true })],
+    ['a consume-only wrapper, which the bundler chunks', share({ import: false })],
   ])('leaves the helpers inlined in %s', (_label, item) => {
     const pkg = SHARE_WITH_LAZY_FALLBACK;
     const { code, coalescable } = write(pkg, { ...item, name: pkg }, 'build');
@@ -6183,7 +4603,7 @@ describe('loadShare wrapper coalescing eligibility', () => {
 
   it('never merges in serve mode, where the dep pre-bundler cannot resolve the helper id', () => {
     const pkg = SHARE_WITH_LAZY_FALLBACK;
-    const { code, coalescable } = write(pkg, { ...shareItem(), name: pkg }, 'serve');
+    const { code, coalescable } = write(pkg, { ...share(), name: pkg }, 'serve');
 
     expect(coalescable).toBe(false);
     expect(code).toContain(INLINED_HELPERS);
@@ -6195,7 +4615,7 @@ describe('loadShare wrapper coalescing eligibility', () => {
       name: 'test',
       exposes: { './Module': './module.js' },
     });
-    writeLoadShareModule(pkg, { ...shareItem(), name: pkg }, 'build', options);
+    writeLoadShareModule(pkg, { ...share(), name: pkg }, 'build', options);
     expect(isCoalescableLoadShareWrapper(pkg, options)).toBe(true);
 
     // prependWorkspaceSingletonSsrImport adds this edge in the load hook.

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createSharedConfig, shareItem } from '../../utils/__tests__/helpers';
 import type { NormalizedModuleFederationOptions } from '../../utils/normalizeModuleFederationOptions';
 
 const AsyncFunction = async function () {}.constructor as FunctionConstructor;
@@ -1444,21 +1445,9 @@ describe('virtualRemoteEntry', () => {
       internalName: '__mfe_internal__react_prefix',
       name: 'react-prefix-host',
       filename: 'remoteEntry.js',
-      shared: {
-        'react/': {
-          name: 'react/',
-          from: '',
-          version: '19.2.4',
-          scope: 'default',
-          shareConfig: {
-            singleton: true,
-            eager: true,
-            import: false,
-            requiredVersion: '^19.2.4',
-            strictVersion: false,
-          },
-        },
-      },
+      shared: createSharedConfig({
+        'react/': { version: '19.2.4', singleton: true, eager: true, import: false },
+      }),
       shareScope: 'default',
       runtimePlugins: [],
       shareStrategy: 'version-first',
@@ -1487,15 +1476,7 @@ describe('virtualRemoteEntry', () => {
       internalName: '__mfe_internal__unimportable_base',
       name: 'unimportable-base-host',
       filename: 'remoteEntry.js',
-      shared: {
-        '@scope/design-system/': {
-          name: '@scope/design-system/',
-          from: '',
-          version: '1.0.0',
-          scope: 'default',
-          shareConfig: {},
-        },
-      },
+      shared: createSharedConfig({ '@scope/design-system/': {} }),
       shareScope: 'default',
       runtimePlugins: [],
       shareStrategy: 'version-first',
@@ -1522,15 +1503,7 @@ describe('virtualRemoteEntry', () => {
       internalName: '__mfe_internal__missing_base',
       name: 'missing-base-host',
       filename: 'remoteEntry.js',
-      shared: {
-        '@scope/missing/': {
-          name: '@scope/missing/',
-          from: '',
-          version: '1.0.0',
-          scope: 'default',
-          shareConfig: {},
-        },
-      },
+      shared: createSharedConfig({ '@scope/missing/': {} }),
       shareScope: 'default',
       runtimePlugins: [],
       shareStrategy: 'version-first',
@@ -1689,12 +1662,7 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('orders React before shared packages that evaluate React APIs', async () => {
-    const share = (name: string) => ({
-      name,
-      version: '19.2.4',
-      scope: 'default',
-      shareConfig: { singleton: true, strictVersion: false },
-    });
+    const share = (name: string) => shareItem(name, { version: '19.2.4', singleton: true });
     normalizedSharedMock.mockReturnValue({
       '@repro/react-consumer': share('@repro/react-consumer'),
       react: share('react'),
@@ -1715,16 +1683,8 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('lists still-unseeded share wrappers for the build bootstrap outside hostInit', async () => {
-    const share = (name: string, importFalse = false) => ({
-      name,
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        ...(importFalse ? { import: false as const } : {}),
-      },
-    });
+    const share = (name: string, importFalse = false) =>
+      shareItem(name, { singleton: true, ...(importFalse ? { import: false as const } : {}) });
     normalizedSharedMock.mockReturnValue({
       react: share('react'),
       '@repro/host-only': share('@repro/host-only', true),
@@ -1760,14 +1720,9 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('lists concrete pending wrappers configured through a shared wildcard', async () => {
-    normalizedSharedMock.mockReturnValue({
-      'react/': {
-        name: 'react/',
-        version: '19.2.4',
-        scope: 'default',
-        shareConfig: { singleton: true, strictVersion: false },
-      },
-    });
+    normalizedSharedMock.mockReturnValue(
+      createSharedConfig({ 'react/': { version: '19.2.4', singleton: true } })
+    );
     const mod = await import('../virtualRemoteEntry');
     mod.getUsedShares(normalizedOptionsMock).clear();
     mod.addUsedShares('react/jsx-runtime', normalizedOptionsMock);
@@ -1780,16 +1735,12 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('preloads react-dom/client when the shared key collapsed from react-dom/', async () => {
-    const share = (name: string, importFalse = false) => ({
-      name,
-      version: '19.2.4',
-      scope: 'default',
-      shareConfig: {
+    const share = (name: string, importFalse = false) =>
+      shareItem(name, {
+        version: '19.2.4',
         singleton: true,
-        strictVersion: false,
         ...(importFalse ? { import: false as const } : {}),
-      },
-    });
+      });
     normalizedSharedMock.mockReturnValue({
       'react-dom': share('react-dom'),
     });
@@ -1806,12 +1757,7 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('preloads an entry-injected remote react-dom/client before the subpath is materialized', async () => {
-    const share = (name: string) => ({
-      name,
-      version: '19.2.4',
-      scope: 'default',
-      shareConfig: { singleton: true, strictVersion: false },
-    });
+    const share = (name: string) => shareItem(name, { version: '19.2.4', singleton: true });
     normalizedSharedMock.mockReturnValue({
       react: share('react'),
       'react-dom': share('react-dom'),
@@ -1853,14 +1799,9 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('does not preload react-dom/client from an import:false react-dom share', async () => {
-    normalizedSharedMock.mockReturnValue({
-      'react-dom': {
-        name: 'react-dom',
-        version: '19.2.4',
-        scope: 'default',
-        shareConfig: { singleton: true, strictVersion: false, import: false },
-      },
-    });
+    normalizedSharedMock.mockReturnValue(
+      createSharedConfig({ 'react-dom': { version: '19.2.4', singleton: true, import: false } })
+    );
     const mod = await import('../virtualRemoteEntry');
     mod.getUsedShares(normalizedOptionsMock).clear();
     mod.addUsedShares('react-dom/client', normalizedOptionsMock);
@@ -1880,14 +1821,9 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('does not preload an implicit subpath from a bare shared package', async () => {
-    normalizedSharedMock.mockReturnValue({
-      lit: {
-        name: 'lit',
-        version: '3.0.0',
-        scope: 'default',
-        shareConfig: { singleton: true, strictVersion: false },
-      },
-    });
+    normalizedSharedMock.mockReturnValue(
+      createSharedConfig({ lit: { version: '3.0.0', singleton: true } })
+    );
     const mod = await import('../virtualRemoteEntry');
     mod.getUsedShares(normalizedOptionsMock).clear();
     mod.addUsedShares('lit/decorators.js', normalizedOptionsMock);
@@ -1899,16 +1835,8 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('leaves eager shares out of the build bootstrap: they are already static imports', async () => {
-    const share = (name: string, eager = false) => ({
-      name,
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: {
-        singleton: true,
-        strictVersion: false,
-        ...(eager ? { eager: true } : {}),
-      },
-    });
+    const share = (name: string, eager = false) =>
+      shareItem(name, { singleton: true, ...(eager ? { eager: true } : {}) });
     normalizedSharedMock.mockReturnValue({
       react: share('react'),
       'eager-shared': share('eager-shared', true),
@@ -1931,14 +1859,9 @@ describe('virtualRemoteEntry', () => {
   });
 
   it("keeps a sibling host's cached singleton and negotiates one host at a time", async () => {
-    normalizedSharedMock.mockReturnValue({
-      react: {
-        name: 'react',
-        version: '19.2.0',
-        scope: 'default',
-        shareConfig: { singleton: true, strictVersion: false },
-      },
-    });
+    normalizedSharedMock.mockReturnValue(
+      createSharedConfig({ react: { version: '19.2.0', singleton: true } })
+    );
     const mod = await import('../virtualRemoteEntry');
     mod.getUsedShares(normalizedOptionsMock).clear();
     mod.addUsedShares('react', normalizedOptionsMock);
@@ -2001,12 +1924,7 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('orders React package roots before their subpath shares', async () => {
-    const share = (name: string) => ({
-      name,
-      version: '18.3.1',
-      scope: 'default',
-      shareConfig: { singleton: true, strictVersion: false },
-    });
+    const share = (name: string) => shareItem(name, { version: '18.3.1', singleton: true });
     normalizedSharedMock.mockReturnValue({
       'react/jsx-runtime': share('react/jsx-runtime'),
       react: share('react'),
@@ -2056,12 +1974,7 @@ describe('virtualRemoteEntry', () => {
     );
     localShareFilesMock['app/slice'] = path.join(root, 'src', 'slice.ts');
     localShareFilesMock['app/store'] = path.join(root, 'src', 'store.ts');
-    const share = (name: string) => ({
-      name,
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: { singleton: true, strictVersion: false },
-    });
+    const share = (name: string) => shareItem(name, { singleton: true });
     normalizedSharedMock.mockReturnValue({
       'app/store': share('app/store'),
       'app/slice': share('app/slice'),
@@ -2117,12 +2030,7 @@ describe('virtualRemoteEntry', () => {
     );
     localShareFilesMock['app/slice'] = path.join(root, 'src', 'slice.ts');
     localShareFilesMock['app/store'] = path.join(root, 'src', 'store.ts');
-    const share = (name: string) => ({
-      name,
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: { singleton: true, strictVersion: false },
-    });
+    const share = (name: string) => shareItem(name, { singleton: true });
     normalizedSharedMock.mockReturnValue({
       'app/store': share('app/store'),
       'app/slice': share('app/slice'),
@@ -2238,14 +2146,9 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('skips host init loadShare for import:false shares without a foreign provider', async () => {
-    normalizedSharedMock.mockReturnValue({
-      'host-only': {
-        name: 'host-only',
-        version: '1.0.0',
-        scope: 'default',
-        shareConfig: { import: false, singleton: true, requiredVersion: '*', strictVersion: false },
-      },
-    });
+    normalizedSharedMock.mockReturnValue(
+      createSharedConfig({ 'host-only': { import: false, singleton: true, requiredVersion: '*' } })
+    );
     const mod = await import('../virtualRemoteEntry');
     mod.getUsedShares(normalizedOptionsMock).clear();
     mod.addUsedShares('host-only', normalizedOptionsMock);
@@ -2854,13 +2757,7 @@ describe('virtualRemoteEntry', () => {
 
   it('loads the local shared map dynamically when a local eager share is configured', async () => {
     const mod = await import('../virtualRemoteEntry');
-    const eagerShare = {
-      name: 'eager-shared',
-      version: '1.0.0',
-      scope: 'default',
-      from: '',
-      shareConfig: { eager: true, import: undefined },
-    };
+    const eagerShare = shareItem('eager-shared', { eager: true, import: undefined });
 
     const code = mod.generateRemoteEntry(
       {
@@ -2884,18 +2781,10 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('patches server-calc providers from Snapshot and coverage-caches runtime selections', async () => {
-    const treeShare = {
-      name: 'tree-shared',
-      from: '',
+    const treeShare = shareItem('tree-shared', {
       version: '19.2.4',
-      scope: 'default',
-      shareConfig: {
-        singleton: false,
-        requiredVersion: '^19.2.4',
-        strictVersion: false,
-        treeShaking: { mode: 'server-calc', usedExports: ['Button'] },
-      },
-    };
+      treeShaking: { mode: 'server-calc', usedExports: ['Button'] },
+    });
     normalizedSharedMock.mockReturnValue({ 'tree-shared': treeShare });
     const mod = await import('../virtualRemoteEntry');
 
@@ -2957,19 +2846,11 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('coverage-caches runtime-infer partials even when provider coverage is empty', async () => {
-    const treeShare = {
-      name: 'tree-shared',
-      from: '',
+    const treeShare = shareItem('tree-shared', {
       version: '19.2.4',
-      scope: 'default',
-      shareConfig: {
-        singleton: false,
-        import: false,
-        requiredVersion: '^19.2.4',
-        strictVersion: false,
-        treeShaking: { mode: 'runtime-infer', usedExports: [] },
-      },
-    };
+      import: false,
+      treeShaking: { mode: 'runtime-infer', usedExports: [] },
+    });
     normalizedSharedMock.mockReturnValue({ 'tree-shared': treeShare });
     const mod = await import('../virtualRemoteEntry');
 
@@ -3202,41 +3083,13 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('loads the finalized local shared map for host auto init preloads', async () => {
-    normalizedSharedMock.mockReturnValue({
-      '@repro/core': {
-        name: '@repro/core',
-        from: '',
-        version: '1.0.0',
-        scope: 'default',
-        shareConfig: {
-          singleton: true,
-          requiredVersion: '^1.0.0',
-          strictVersion: false,
-        },
-      },
-      '@repro/shared-lib': {
-        name: '@repro/shared-lib',
-        from: '',
-        version: '1.0.0',
-        scope: 'default',
-        shareConfig: {
-          singleton: true,
-          requiredVersion: '^1.0.0',
-          strictVersion: false,
-        },
-      },
-      '@repro/shared-lib/media': {
-        name: '@repro/shared-lib/media',
-        from: '',
-        version: '1.0.0',
-        scope: 'default',
-        shareConfig: {
-          singleton: true,
-          requiredVersion: '^1.0.0',
-          strictVersion: false,
-        },
-      },
-    });
+    normalizedSharedMock.mockReturnValue(
+      createSharedConfig({
+        '@repro/core': { singleton: true },
+        '@repro/shared-lib': { singleton: true },
+        '@repro/shared-lib/media': { singleton: true },
+      })
+    );
     const mod = await import('../virtualRemoteEntry');
 
     mod.getUsedShares(normalizedOptionsMock).clear();
@@ -3262,13 +3115,7 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('preloads independent shared packages in parallel during host auto init', async () => {
-    const share = (name: string) => ({
-      name,
-      from: '',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: { singleton: true, requiredVersion: '^1.0.0', strictVersion: false },
-    });
+    const share = (name: string) => shareItem(name, { singleton: true });
     normalizedSharedMock.mockReturnValue({
       'pkg-a': share('pkg-a'),
       'pkg-b': share('pkg-b'),
@@ -3341,21 +3188,11 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('seeds package subpath shares and shared dependencies before their consumers', async () => {
-    const shareItem = (name: string) => ({
-      name,
-      from: '',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: {
-        singleton: true,
-        requiredVersion: '^1.0.0',
-        strictVersion: false,
-      },
-    });
+    const share = (name: string) => shareItem(name, { singleton: true });
     normalizedSharedMock.mockReturnValue({
-      '@repro/core': shareItem('@repro/core'),
-      '@repro/shared-lib': shareItem('@repro/shared-lib'),
-      '@repro/shared-lib/media': shareItem('@repro/shared-lib/media'),
+      '@repro/core': share('@repro/core'),
+      '@repro/shared-lib': share('@repro/shared-lib'),
+      '@repro/shared-lib/media': share('@repro/shared-lib/media'),
     });
     const mod = await import('../virtualRemoteEntry');
 
@@ -3399,21 +3236,15 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('materializes a shared subpath that only a shared dependency imports', async () => {
-    const shareItem = (name: string) => ({
-      name,
-      from: '',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: { singleton: true, requiredVersion: '^1.0.0', strictVersion: false },
-    });
+    const share = (name: string) => shareItem(name, { singleton: true });
     const mod = await import('../virtualRemoteEntry');
     const options = {
       internalName: '__mfe_internal__dependency_subpath',
       name: 'dependency-subpath-host',
       shared: {
-        '@repro/core': shareItem('@repro/core'),
-        '@repro/shared-lib': shareItem('@repro/shared-lib'),
-        '@repro/shared-lib/media': shareItem('@repro/shared-lib/media'),
+        '@repro/core': share('@repro/core'),
+        '@repro/shared-lib': share('@repro/shared-lib'),
+        '@repro/shared-lib/media': share('@repro/shared-lib/media'),
       },
     } as any;
     // The application imports @repro/core only. @repro/core depends on
@@ -3429,21 +3260,15 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('does not materialize an unused shared subpath of a shared dependency in a build', async () => {
-    const shareItem = (name: string) => ({
-      name,
-      from: '',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: { singleton: true, requiredVersion: '^1.0.0', strictVersion: false },
-    });
+    const share = (name: string) => shareItem(name, { singleton: true });
     const mod = await import('../virtualRemoteEntry');
     const options = {
       internalName: '__mfe_internal__dependency_subpath_build',
       name: 'dependency-subpath-build',
       shared: {
-        '@repro/core': shareItem('@repro/core'),
-        '@repro/shared-lib': shareItem('@repro/shared-lib'),
-        '@repro/shared-lib/media': shareItem('@repro/shared-lib/media'),
+        '@repro/core': share('@repro/core'),
+        '@repro/shared-lib': share('@repro/shared-lib'),
+        '@repro/shared-lib/media': share('@repro/shared-lib/media'),
       },
     } as any;
     mod.writeHostAutoInit(undefined, 'build', options);
@@ -3461,16 +3286,10 @@ describe('virtualRemoteEntry', () => {
     // Shared only by subpaths, without the package root (#1705).
     [['@repro/zzz-dom/css', '@repro/zzz-dom/define']],
   ])('seeds optional peers shared as %j before their consumers', async (peerKeys) => {
-    const shareItem = (name: string) => ({
-      name,
-      from: '',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: { singleton: true, requiredVersion: '^1.0.0', strictVersion: false },
-    });
+    const share = (name: string) => shareItem(name, { singleton: true });
     normalizedSharedMock.mockReturnValue({
-      '@repro/aaa-optional-peer': shareItem('@repro/aaa-optional-peer'),
-      ...Object.fromEntries(peerKeys.map((key) => [key, shareItem(key)])),
+      '@repro/aaa-optional-peer': share('@repro/aaa-optional-peer'),
+      ...Object.fromEntries(peerKeys.map((key) => [key, share(key)])),
     });
     const mod = await import('../virtualRemoteEntry');
 
@@ -3503,15 +3322,7 @@ describe('virtualRemoteEntry', () => {
   it.each(['serve', 'build'] as const)(
     'rejects initPromise when a local seed fails (%s)',
     async (command) => {
-      normalizedSharedMock.mockReturnValue({
-        'pkg-a': {
-          name: 'pkg-a',
-          from: '',
-          version: '1.0.0',
-          scope: 'default',
-          shareConfig: { singleton: true, requiredVersion: '^1.0.0', strictVersion: false },
-        },
-      });
+      normalizedSharedMock.mockReturnValue(createSharedConfig({ 'pkg-a': { singleton: true } }));
       const mod = await import('../virtualRemoteEntry');
 
       mod.getUsedShares(normalizedOptionsMock).clear();
@@ -3541,23 +3352,16 @@ describe('virtualRemoteEntry', () => {
   );
 
   it('defers consumers of tree-enabled shares until the tree selection is cached', async () => {
-    const shareItem = (name: string, treeShaking = false) => ({
-      name,
-      from: '',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: {
+    const share = (name: string, treeShaking = false) =>
+      shareItem(name, {
         singleton: true,
-        requiredVersion: '^1.0.0',
-        strictVersion: false,
         ...(treeShaking
           ? { treeShaking: { mode: 'runtime-infer' as const, usedExports: ['value'] } }
           : {}),
-      },
-    });
+      });
     normalizedSharedMock.mockReturnValue({
-      '@repro/core': shareItem('@repro/core'),
-      '@repro/shared-lib': shareItem('@repro/shared-lib', true),
+      '@repro/core': share('@repro/core'),
+      '@repro/shared-lib': share('@repro/shared-lib', true),
     });
     const mod = await import('../virtualRemoteEntry');
 
@@ -3642,23 +3446,17 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('seeds tree dependents when a complete provider is in the generic cache', async () => {
-    const shareItem = (name: string, treeShaking = false) => ({
-      name,
-      from: 'remote',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: {
+    const share = (name: string, treeShaking = false) =>
+      shareItem(name, {
+        from: 'remote',
         singleton: true,
-        requiredVersion: '^1.0.0',
-        strictVersion: false,
         ...(treeShaking
           ? { treeShaking: { mode: 'runtime-infer' as const, usedExports: ['value'] } }
           : {}),
-      },
-    });
+      });
     normalizedSharedMock.mockReturnValue({
-      '@repro/core': shareItem('@repro/core'),
-      '@repro/shared-lib': shareItem('@repro/shared-lib', true),
+      '@repro/core': share('@repro/core'),
+      '@repro/shared-lib': share('@repro/shared-lib', true),
     });
     const mod = await import('../virtualRemoteEntry');
 
@@ -3686,7 +3484,7 @@ describe('virtualRemoteEntry', () => {
     const state = { consumerLoads: 0, treeResolutions: 0 };
     const usedShared = {
       '@repro/shared-lib': {
-        ...shareItem('@repro/shared-lib', true),
+        ...share('@repro/shared-lib', true),
         scope: ['default'],
         treeShaking: { mode: 'runtime-infer', status: 0, usedExports: ['value'] },
         get: async () => {
@@ -3694,7 +3492,7 @@ describe('virtualRemoteEntry', () => {
         },
       },
       '@repro/core': {
-        ...shareItem('@repro/core'),
+        ...share('@repro/core'),
         scope: ['default'],
         get: async () => {
           state.consumerLoads++;
@@ -3735,24 +3533,18 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('resolves import:false dependencies before tree providers that consume them', async () => {
-    const shareItem = (name: string, options: { importFalse?: boolean; tree?: boolean } = {}) => ({
-      name,
-      from: 'remote',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: {
+    const share = (name: string, options: { importFalse?: boolean; tree?: boolean } = {}) =>
+      shareItem(name, {
+        from: 'remote',
         singleton: true,
-        requiredVersion: '^1.0.0',
-        strictVersion: false,
         ...(options.importFalse ? { import: false } : {}),
         ...(options.tree
           ? { treeShaking: { mode: 'runtime-infer' as const, usedExports: ['value'] } }
           : {}),
-      },
-    });
+      });
     normalizedSharedMock.mockReturnValue({
-      '@repro/core': shareItem('@repro/core', { tree: true }),
-      '@repro/shared-lib': shareItem('@repro/shared-lib', { importFalse: true }),
+      '@repro/core': share('@repro/core', { tree: true }),
+      '@repro/shared-lib': share('@repro/shared-lib', { importFalse: true }),
     });
     const mod = await import('../virtualRemoteEntry');
 
@@ -3780,11 +3572,11 @@ describe('virtualRemoteEntry', () => {
     const order: string[] = [];
     const usedShared = {
       '@repro/shared-lib': {
-        ...shareItem('@repro/shared-lib', { importFalse: true }),
+        ...share('@repro/shared-lib', { importFalse: true }),
         scope: ['default'],
       },
       '@repro/core': {
-        ...shareItem('@repro/core', { tree: true }),
+        ...share('@repro/core', { tree: true }),
         scope: ['default'],
         treeShaking: { mode: 'runtime-infer', status: 1, usedExports: ['value'] },
       },
@@ -3835,20 +3627,10 @@ describe('virtualRemoteEntry', () => {
     // generated. Because import:false shares have no local fallback, init() must
     // still attempt to resolve them — otherwise the share is never seeded, and the
     // exposed module reads its still-undefined export at evaluation time.
-    const shareItem = (name: string) => ({
-      name,
-      from: 'remote',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: {
-        singleton: true,
-        requiredVersion: '^1.0.0',
-        strictVersion: false,
-        import: false as const,
-      },
-    });
+    const share = (name: string) =>
+      shareItem(name, { from: 'remote', singleton: true, import: false as const });
     normalizedSharedMock.mockReturnValue({
-      '@repro/host-only': shareItem('@repro/host-only'),
+      '@repro/host-only': share('@repro/host-only'),
     });
     const mod = await import('../virtualRemoteEntry');
 
@@ -3876,7 +3658,7 @@ describe('virtualRemoteEntry', () => {
     const resolved: string[] = [];
     const usedShared = {
       '@repro/host-only': {
-        ...shareItem('@repro/host-only'),
+        ...share('@repro/host-only'),
         scope: ['default'],
         materialize: false,
       },
@@ -3912,21 +3694,11 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('does not reject init when a runtime-only provider fails to load', async () => {
-    const shareItem = (name: string) => ({
-      name,
-      from: 'remote',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: {
-        singleton: true,
-        requiredVersion: '^1.0.0',
-        strictVersion: false,
-        import: false as const,
-      },
-    });
+    const share = (name: string) =>
+      shareItem(name, { from: 'remote', singleton: true, import: false as const });
     normalizedSharedMock.mockReturnValue({
-      '@repro/failing': shareItem('@repro/failing'),
-      '@repro/other': shareItem('@repro/other'),
+      '@repro/failing': share('@repro/failing'),
+      '@repro/other': share('@repro/other'),
     });
     const mod = await import('../virtualRemoteEntry');
 
@@ -3953,8 +3725,8 @@ describe('virtualRemoteEntry', () => {
     const deferredResolutionCode = getRuntimeDeferredResolutionCode(code);
     const attempted: string[] = [];
     const usedShared = {
-      '@repro/failing': { ...shareItem('@repro/failing'), scope: ['default'] },
-      '@repro/other': { ...shareItem('@repro/other'), scope: ['default'] },
+      '@repro/failing': { ...share('@repro/failing'), scope: ['default'] },
+      '@repro/other': { ...share('@repro/other'), scope: ['default'] },
     };
 
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -4000,23 +3772,17 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('seeds shares that do not depend on an unresolved runtime-only share', async () => {
-    const shareItem = (name: string, importFalse = false) => ({
-      name,
-      from: 'remote',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: {
+    const share = (name: string, importFalse = false) =>
+      shareItem(name, {
+        from: 'remote',
         singleton: true,
-        requiredVersion: '^1.0.0',
-        strictVersion: false,
         ...(importFalse ? { import: false as const } : {}),
-      },
-    });
+      });
     // `@repro/core` depends on `@repro/shared-lib` (see the packageUtils mock); `@repro/react-consumer` does not.
     normalizedSharedMock.mockReturnValue({
-      '@repro/shared-lib': shareItem('@repro/shared-lib', true),
-      '@repro/core': shareItem('@repro/core'),
-      '@repro/react-consumer': shareItem('@repro/react-consumer'),
+      '@repro/shared-lib': share('@repro/shared-lib', true),
+      '@repro/core': share('@repro/core'),
+      '@repro/react-consumer': share('@repro/react-consumer'),
     });
     const mod = await import('../virtualRemoteEntry');
 
@@ -4045,12 +3811,12 @@ describe('virtualRemoteEntry', () => {
     const deferredResolutionCode = getRuntimeDeferredResolutionCode(code);
     const attempted: string[] = [];
     const localShare = (name: string) => ({
-      ...shareItem(name),
+      ...share(name),
       scope: ['default'],
       get: async () => () => ({ value: name }),
     });
     const usedShared = {
-      '@repro/shared-lib': { ...shareItem('@repro/shared-lib', true), scope: ['default'] },
+      '@repro/shared-lib': { ...share('@repro/shared-lib', true), scope: ['default'] },
       '@repro/core': localShare('@repro/core'),
       '@repro/react-consumer': localShare('@repro/react-consumer'),
     };
@@ -4090,21 +3856,15 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('does not seed a cycle member before its unresolved runtime-only prerequisite', async () => {
-    const shareItem = (name: string, importFalse = false) => ({
-      name,
-      from: 'remote',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: {
+    const share = (name: string, importFalse = false) =>
+      shareItem(name, {
+        from: 'remote',
         singleton: true,
-        requiredVersion: '^1.0.0',
-        strictVersion: false,
         ...(importFalse ? { import: false as const } : {}),
-      },
-    });
+      });
     normalizedSharedMock.mockReturnValue({
-      '@repro/aaa-host-only': shareItem('@repro/aaa-host-only', true),
-      '@repro/zzz-consumer': shareItem('@repro/zzz-consumer'),
+      '@repro/aaa-host-only': share('@repro/aaa-host-only', true),
+      '@repro/zzz-consumer': share('@repro/zzz-consumer'),
     });
     const mod = await import('../virtualRemoteEntry');
     mod.getUsedShares(normalizedOptionsMock).clear();
@@ -4129,11 +3889,11 @@ describe('virtualRemoteEntry', () => {
     const attempted: string[] = [];
     const usedShared = {
       '@repro/aaa-host-only': {
-        ...shareItem('@repro/aaa-host-only', true),
+        ...share('@repro/aaa-host-only', true),
         scope: ['default'],
       },
       '@repro/zzz-consumer': {
-        ...shareItem('@repro/zzz-consumer'),
+        ...share('@repro/zzz-consumer'),
         scope: ['default'],
         get: async () => () => ({ value: 'must stay blocked' }),
       },
@@ -4168,20 +3928,16 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('bridges a lazy singleton before evaluating shared modules that capture it', async () => {
-    const shareItem = (name: string) => ({
-      name,
-      from: 'remote',
-      version: '18.3.1',
-      scope: 'default',
-      shareConfig: {
+    const share = (name: string) =>
+      shareItem(name, {
+        version: '18.3.1',
+        from: 'remote',
         singleton: true,
         requiredVersion: '^18.0.0',
-        strictVersion: false,
-      },
-    });
+      });
     normalizedSharedMock.mockReturnValue({
-      react: shareItem('react'),
-      'react-dom': shareItem('react-dom'),
+      react: share('react'),
+      'react-dom': share('react-dom'),
     });
     const mod = await import('../virtualRemoteEntry');
 
@@ -4216,7 +3972,7 @@ describe('virtualRemoteEntry', () => {
     const hostReact = { marker: 'host-react' };
     const usedShared = {
       react: {
-        ...shareItem('react'),
+        ...share('react'),
         scope: ['default'],
         get: async () => {
           state.localReactLoads++;
@@ -4224,7 +3980,7 @@ describe('virtualRemoteEntry', () => {
         },
       },
       'react-dom': {
-        ...shareItem('react-dom'),
+        ...share('react-dom'),
         scope: ['default'],
         get: async () => {
           state.capturedReact = state.cache?.['default:react'];
@@ -4283,13 +4039,12 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('seeds a materialized external singleton without loading its local fallback', async () => {
-    const shared = {
-      name: 'react-dom/client',
-      from: 'remote',
+    const shared = shareItem('react-dom/client', {
       version: '19.2.8',
-      scope: 'default',
-      shareConfig: { singleton: true, requiredVersion: '^19.0.0' },
-    };
+      from: 'remote',
+      singleton: true,
+      requiredVersion: '^19.0.0',
+    });
     normalizedSharedMock.mockReturnValue({ 'react-dom/client': shared });
     const mod = await import('../virtualRemoteEntry');
     mod.getUsedShares(normalizedOptionsMock).clear();
@@ -4370,13 +4125,7 @@ describe('virtualRemoteEntry', () => {
       ['https://cdn.test/alpha.js'],
     ],
   ])('%s', async (_name, page: Record<string, any>, expected) => {
-    const shared = {
-      name: 'alpha',
-      from: 'remote',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: { singleton: false, requiredVersion: '^1.0.0' },
-    };
+    const shared = shareItem('alpha', { from: 'remote' });
     normalizedSharedMock.mockReturnValue({ alpha: shared });
     const mod = await import('../virtualRemoteEntry');
     mod.getUsedShares(normalizedOptionsMock).clear();
@@ -4478,13 +4227,7 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('seeds the local copy when the external provider has not loaded (#1367)', async () => {
-    const shared = {
-      name: 'dep',
-      from: 'remote',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: { singleton: false, requiredVersion: '^1.0.0' },
-    };
+    const shared = shareItem('dep', { from: 'remote' });
     normalizedSharedMock.mockReturnValue({ dep: shared });
     const mod = await import('../virtualRemoteEntry');
     mod.getUsedShares(normalizedOptionsMock).clear();
@@ -4549,13 +4292,7 @@ describe('virtualRemoteEntry', () => {
   });
 
   it("reuses an unloaded external provider's copy cached under its version (#1503)", async () => {
-    const shared = {
-      name: 'dep',
-      from: 'remote',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: { singleton: false, requiredVersion: '^1.0.0' },
-    };
+    const shared = shareItem('dep', { from: 'remote' });
     normalizedSharedMock.mockReturnValue({ dep: shared });
     const mod = await import('../virtualRemoteEntry');
     mod.getUsedShares(normalizedOptionsMock).clear();
@@ -4630,13 +4367,7 @@ describe('virtualRemoteEntry', () => {
   ])(
     '%s an unloaded non-singleton webpack provider of version %s (#1429)',
     async (_, providerVersion, localLoads) => {
-      const shared = {
-        name: 'dep',
-        from: 'remote',
-        version: '1.0.0',
-        scope: 'default',
-        shareConfig: { singleton: false, requiredVersion: '>=1.0.0' },
-      };
+      const shared = shareItem('dep', { from: 'remote', requiredVersion: '>=1.0.0' });
       normalizedSharedMock.mockReturnValue({ dep: shared });
       const mod = await import('../virtualRemoteEntry');
       mod.getUsedShares(normalizedOptionsMock).clear();
@@ -4704,17 +4435,12 @@ describe('virtualRemoteEntry', () => {
   );
 
   it('seeds a root host React singleton before version-first remote initialization', async () => {
-    const hostReactShare = {
-      name: 'react',
-      from: 'host',
+    const hostReactShare = shareItem('react', {
       version: '18.3.1',
-      scope: 'default',
-      shareConfig: {
-        singleton: true,
-        requiredVersion: '^18.0.0',
-        strictVersion: false,
-      },
-    };
+      from: 'host',
+      singleton: true,
+      requiredVersion: '^18.0.0',
+    });
     normalizedSharedMock.mockReturnValue({ react: hostReactShare });
     const mod = await import('../virtualRemoteEntry');
 
@@ -4793,17 +4519,7 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('defers a root host singleton seed until version-first remotes have registered', async () => {
-    const hostLibShare = {
-      name: 'shared-lib',
-      from: 'host',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: {
-        singleton: true,
-        requiredVersion: '^1.0.0',
-        strictVersion: false,
-      },
-    };
+    const hostLibShare = shareItem('shared-lib', { from: 'host', singleton: true });
     normalizedSharedMock.mockReturnValue({ 'shared-lib': hostLibShare });
     const mod = await import('../virtualRemoteEntry');
 
@@ -4883,19 +4599,9 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('orders package subpath shares discovered after remoteEntry codegen before their package root', async () => {
-    const shareItem = (name: string) => ({
-      name,
-      from: '',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: {
-        singleton: true,
-        requiredVersion: '^1.0.0',
-        strictVersion: false,
-      },
-    });
+    const share = (name: string) => shareItem(name, { singleton: true });
     normalizedSharedMock.mockReturnValue({
-      '@repro/shared-lib': shareItem('@repro/shared-lib'),
+      '@repro/shared-lib': share('@repro/shared-lib'),
     });
     const mod = await import('../virtualRemoteEntry');
 
@@ -4975,32 +4681,12 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('does not seed import:false shared modules in hostAutoInit during build', async () => {
-    normalizedSharedMock.mockReturnValue({
-      vue: {
-        name: 'vue',
-        from: '',
-        version: '3.5.0',
-        scope: 'default',
-        shareConfig: {
-          singleton: true,
-          import: false,
-          requiredVersion: '^3.5.0',
-          strictVersion: false,
-        },
-      },
-      'some-dep': {
-        name: 'some-dep',
-        from: '',
-        version: '4.0.0',
-        scope: 'default',
-        shareConfig: {
-          singleton: true,
-          import: false,
-          requiredVersion: '^4.0.0',
-          strictVersion: false,
-        },
-      },
-    });
+    normalizedSharedMock.mockReturnValue(
+      createSharedConfig({
+        vue: { version: '3.5.0', singleton: true, import: false },
+        'some-dep': { version: '4.0.0', singleton: true, import: false },
+      })
+    );
     const mod = await import('../virtualRemoteEntry');
 
     mod.getUsedShares(normalizedOptionsMock).clear();
@@ -5024,19 +4710,11 @@ describe('virtualRemoteEntry', () => {
 
   it('does not preload shares in hostAutoInit with loaded-first', async () => {
     optionsMock.shareStrategy = 'loaded-first';
-    normalizedSharedMock.mockReturnValue({
-      react: {
-        name: 'react',
-        from: '',
-        version: '19.2.4',
-        scope: 'default',
-        shareConfig: {
-          singleton: true,
-          requiredVersion: '19.2.4',
-          strictVersion: false,
-        },
-      },
-    });
+    normalizedSharedMock.mockReturnValue(
+      createSharedConfig({
+        react: { version: '19.2.4', singleton: true, requiredVersion: '19.2.4' },
+      })
+    );
     const mod = await import('../virtualRemoteEntry');
 
     mod.getUsedShares(normalizedOptionsMock).clear();
@@ -5147,13 +4825,7 @@ describe('virtualRemoteEntry', () => {
 
   it('negotiates used shares missing from the baked batches (#1503)', async () => {
     optionsMock.shareStrategy = 'version-first';
-    const share = (name: string) => ({
-      name,
-      from: 'host',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: { singleton: true, requiredVersion: '^1.0.0', strictVersion: false },
-    });
+    const share = (name: string) => shareItem(name, { from: 'host', singleton: true });
     normalizedSharedMock.mockReturnValue({ 'pkg-a': share('pkg-a') });
     const mod = await import('../virtualRemoteEntry');
     mod.getUsedShares(normalizedOptionsMock).clear();
@@ -5190,13 +4862,7 @@ describe('virtualRemoteEntry', () => {
     '%s a seeded version-first non-singleton when the scope holds %j (#1503)',
     async (_, versions, loadShareCalls) => {
       optionsMock.shareStrategy = 'version-first';
-      const share = {
-        name: 'dep',
-        from: 'host',
-        version: '1.0.0',
-        scope: 'default',
-        shareConfig: { singleton: false, requiredVersion: '^1.0.0', strictVersion: false },
-      };
+      const share = shareItem('dep', { from: 'host' });
       normalizedSharedMock.mockReturnValue({ dep: share });
       const mod = await import('../virtualRemoteEntry');
       mod.getUsedShares(normalizedOptionsMock).clear();
@@ -5480,20 +5146,9 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('seeds import:false shared modules in hostAutoInit during serve', async () => {
-    normalizedSharedMock.mockReturnValue({
-      'some-dep': {
-        name: 'some-dep',
-        from: '',
-        version: '4.0.0',
-        scope: 'default',
-        shareConfig: {
-          singleton: true,
-          import: false,
-          requiredVersion: '^4.0.0',
-          strictVersion: false,
-        },
-      },
-    });
+    normalizedSharedMock.mockReturnValue(
+      createSharedConfig({ 'some-dep': { version: '4.0.0', singleton: true, import: false } })
+    );
     const mod = await import('../virtualRemoteEntry');
 
     mod.getUsedShares(normalizedOptionsMock).clear();
@@ -5572,19 +5227,9 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('bridges materialized shares without losing singleton cache semantics', async () => {
-    normalizedSharedMock.mockReturnValue({
-      react: {
-        name: 'react',
-        from: '',
-        version: '18.3.1',
-        scope: 'default',
-        shareConfig: {
-          singleton: true,
-          requiredVersion: '^18.3.1',
-          strictVersion: false,
-        },
-      },
-    });
+    normalizedSharedMock.mockReturnValue(
+      createSharedConfig({ react: { version: '18.3.1', singleton: true } })
+    );
     const mod = await import('../virtualRemoteEntry');
 
     mod.getUsedShares(normalizedOptionsMock).clear();
@@ -5919,19 +5564,9 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('loads unresolved Webpack providers through the pinned runtime path', async () => {
-    normalizedSharedMock.mockReturnValue({
-      'react-dom': {
-        name: 'react-dom',
-        from: '',
-        version: '18.3.1',
-        scope: 'default',
-        shareConfig: {
-          singleton: false,
-          requiredVersion: '^18.3.1',
-          strictVersion: false,
-        },
-      },
-    });
+    normalizedSharedMock.mockReturnValue(
+      createSharedConfig({ 'react-dom': { version: '18.3.1' } })
+    );
     const mod = await import('../virtualRemoteEntry');
 
     mod.getUsedShares(normalizedOptionsMock).clear();
@@ -6890,19 +6525,7 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('reuses an already cached singleton for a versioned remote share key', async () => {
-    normalizedSharedMock.mockReturnValue({
-      react: {
-        name: 'react',
-        from: '',
-        version: '18.3.1',
-        scope: 'default',
-        shareConfig: {
-          singleton: false,
-          requiredVersion: '^18.3.1',
-          strictVersion: false,
-        },
-      },
-    });
+    normalizedSharedMock.mockReturnValue(createSharedConfig({ react: { version: '18.3.1' } }));
     const mod = await import('../virtualRemoteEntry');
 
     mod.getUsedShares(normalizedOptionsMock).clear();
@@ -6936,19 +6559,9 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('does not directly seed import-enabled shared modules before runtime sharing', async () => {
-    normalizedSharedMock.mockReturnValue({
-      react: {
-        name: 'react',
-        from: '',
-        version: '19.2.4',
-        scope: 'default',
-        shareConfig: {
-          singleton: true,
-          requiredVersion: '^19.2.4',
-          strictVersion: false,
-        },
-      },
-    });
+    normalizedSharedMock.mockReturnValue(
+      createSharedConfig({ react: { version: '19.2.4', singleton: true } })
+    );
     const mod = await import('../virtualRemoteEntry');
 
     mod.getUsedShares(normalizedOptionsMock).clear();

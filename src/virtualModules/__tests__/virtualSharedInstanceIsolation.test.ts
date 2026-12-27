@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { shareItem } from '../../utils/__tests__/helpers';
 import VirtualModule, { MF_OWNER_INFIX } from '../../utils/VirtualModule';
 import { findSharedKey } from '../../plugins/pluginProxySharedModule_preBuild';
 import { packageNameEncode } from '../../utils/packageUtils';
@@ -53,17 +54,13 @@ function makeOptions(name = 'same-name-host', filename?: string) {
 }
 
 function makeShareItem(importValue: false | string): ShareItem {
-  return {
-    name: 'react',
-    from: 'same-name-host',
+  return shareItem('react', {
     version: '19.1.0',
-    scope: 'default',
-    shareConfig: {
-      import: importValue,
-      singleton: true,
-      requiredVersion: '^19.0.0',
-    },
-  };
+    from: 'same-name-host',
+    import: importValue,
+    singleton: true,
+    requiredVersion: '^19.0.0',
+  });
 }
 
 describe('shared virtual module instance isolation', () => {
@@ -368,17 +365,13 @@ describe('shared virtual module instance isolation', () => {
 });
 
 function makePkgShareItem(pkg: string): ShareItem {
-  return {
-    name: pkg,
-    from: 'stale-owner-host',
+  return shareItem(pkg, {
     version: '19.1.0',
-    scope: 'default',
-    shareConfig: {
-      import: pkg,
-      singleton: true,
-      requiredVersion: '^19.0.0',
-    },
-  };
+    from: 'stale-owner-host',
+    import: pkg,
+    singleton: true,
+    requiredVersion: '^19.0.0',
+  });
 }
 
 function makeShared(pkg: string): NormalizedShared {

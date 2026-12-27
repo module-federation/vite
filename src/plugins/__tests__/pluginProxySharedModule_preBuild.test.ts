@@ -6,6 +6,7 @@ import type {
   ResolvedConfig,
   UserConfig,
 } from 'vite';
+import { createSharedConfig, shareItem } from '../../utils/__tests__/helpers';
 import type { ParseCompletion } from '../pluginModuleParseEnd';
 import { resolveConfig } from 'vite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -283,64 +284,13 @@ vi.mock('../../virtualModules', async (importOriginal) => {
 });
 
 function makeShared(): NormalizedShared {
-  return {
-    react: {
-      name: 'react',
-      from: '',
-      version: '19.2.4',
-      scope: 'default',
-      shareConfig: {
-        singleton: true,
-        requiredVersion: '^19.2.4',
-        strictVersion: false,
-      },
-    },
-    vue: {
-      name: 'vue',
-      from: '',
-      version: '3.4.0',
-      scope: 'default',
-      shareConfig: {
-        singleton: false,
-        requiredVersion: '^3.4.0',
-        strictVersion: false,
-      },
-    },
-    transitive: {
-      name: 'transitive',
-      from: '',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: {
-        import: '/abs/transitive/index.js',
-        singleton: false,
-        requiredVersion: '^1.0.0',
-        strictVersion: false,
-      },
-    },
-    'react-dom': {
-      name: 'react-dom',
-      from: '',
-      version: '19.2.4',
-      scope: 'default',
-      shareConfig: {
-        singleton: true,
-        requiredVersion: '^19.2.4',
-        strictVersion: false,
-      },
-    },
-    'transitive-no-override': {
-      name: 'transitive-no-override',
-      from: '',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: {
-        singleton: false,
-        requiredVersion: '^1.0.0',
-        strictVersion: false,
-      },
-    },
-  };
+  return createSharedConfig({
+    react: { version: '19.2.4', singleton: true },
+    vue: { version: '3.4.0' },
+    transitive: { import: '/abs/transitive/index.js' },
+    'react-dom': { version: '19.2.4', singleton: true },
+    'transitive-no-override': {},
+  });
 }
 
 const hostRemotes = {
@@ -355,17 +305,7 @@ describe('pluginProxySharedModule_preBuild', () => {
   describe('findSharedKey', () => {
     it('matches exact keys, wildcard keys, Vue aliases, and common subpaths', () => {
       const shared = makeShared();
-      shared['@scope/ui/'] = {
-        name: '@scope/ui/',
-        from: '',
-        version: '1.0.0',
-        scope: 'default',
-        shareConfig: {
-          singleton: false,
-          requiredVersion: '^1.0.0',
-          strictVersion: false,
-        },
-      };
+      shared['@scope/ui/'] = shareItem('@scope/ui/');
 
       expect(findSharedKey('react', shared)).toBe('react');
       expect(findSharedKey('@scope/ui/button', shared)).toBe('@scope/ui/');
@@ -375,79 +315,43 @@ describe('pluginProxySharedModule_preBuild', () => {
     });
 
     it('matches an aliased shared dependency by its configured request', () => {
-      const shared: NormalizedShared = {
+      const shared = createSharedConfig({
         'my-alias': {
-          name: 'my-alias',
-          from: '',
           version: '19.2.4',
-          scope: 'default',
-          shareConfig: {
-            import: 'react',
-            request: 'react',
-            shareKey: 'react',
-            singleton: true,
-            requiredVersion: '^19.2.4',
-            strictVersion: false,
-          },
+          import: 'react',
+          request: 'react',
+          shareKey: 'react',
+          singleton: true,
         },
-      };
+      });
 
       expect(findSharedKey('react', shared)).toBe('my-alias');
     });
 
     it('does not expand an explicit exact request to common package subpaths', () => {
-      const shared: NormalizedShared = {
+      const shared = createSharedConfig({
         'my-alias': {
-          name: 'my-alias',
-          from: '',
           version: '19.2.4',
-          scope: 'default',
-          shareConfig: {
-            import: 'react',
-            request: 'react',
-            shareKey: 'react',
-            singleton: true,
-            requiredVersion: '^19.2.4',
-            strictVersion: false,
-          },
+          import: 'react',
+          request: 'react',
+          shareKey: 'react',
+          singleton: true,
         },
-      };
+      });
 
       expect(findSharedKey('react/jsx-runtime', shared)).toBeUndefined();
     });
 
     it('matches prefix requests while returning the configured alias key', () => {
-      const shared: NormalizedShared = {
-        'my-lodash/': {
-          name: 'my-lodash/',
-          from: '',
-          version: '4.17.21',
-          scope: 'default',
-          shareConfig: {
-            request: 'lodash/',
-            shareKey: 'lodash/',
-            singleton: false,
-            requiredVersion: '^4.17.21',
-            strictVersion: false,
-          },
-        },
-      };
+      const shared = createSharedConfig({
+        'my-lodash/': { version: '4.17.21', request: 'lodash/', shareKey: 'lodash/' },
+      });
 
       expect(findSharedKey('lodash/debounce', shared)).toBe('my-lodash/');
     });
 
     it('prefers the longest trailing-slash wildcard prefix', () => {
-      const wildcardShare = (name: string): NormalizedShared[string] => ({
-        name,
-        from: '',
-        version: '1.0.0',
-        scope: 'default',
-        shareConfig: {
-          singleton: false,
-          requiredVersion: '^1.0.0',
-          strictVersion: false,
-        },
-      });
+      const wildcardShare = (name: string): NormalizedShared[string] => shareItem(name);
 
       // Shorter prefix inserted first so first-key-wins would pick `@scope/ui/`.
       const shorterFirst: NormalizedShared = {
@@ -492,20 +396,9 @@ describe('pluginProxySharedModule_preBuild', () => {
     });
 
     it('covers imported react subpaths via a consumer-only react/ namespace prefix', () => {
-      const shared: NormalizedShared = {
-        'react/': {
-          name: 'react/',
-          from: '',
-          version: '19.2.4',
-          scope: 'default',
-          shareConfig: {
-            singleton: true,
-            import: false,
-            requiredVersion: '^19.2.4',
-            strictVersion: false,
-          },
-        },
-      };
+      const shared = createSharedConfig({
+        'react/': { version: '19.2.4', singleton: true, import: false },
+      });
 
       expect(findSharedKey('react', shared)).toBe('react/');
       expect(findSharedKey('react/jsx-runtime', shared)).toBe('react/');
@@ -546,30 +439,10 @@ describe('pluginProxySharedModule_preBuild', () => {
     });
 
     it('auto-maps solid-js jsx runtimes and zustand middleware/shallow for a local provider', () => {
-      const shared: NormalizedShared = {
-        'solid-js': {
-          name: 'solid-js',
-          from: '',
-          version: '1.9.0',
-          scope: 'default',
-          shareConfig: {
-            singleton: true,
-            requiredVersion: '^1.9.0',
-            strictVersion: false,
-          },
-        },
-        zustand: {
-          name: 'zustand',
-          from: '',
-          version: '5.0.0',
-          scope: 'default',
-          shareConfig: {
-            singleton: true,
-            requiredVersion: '^5.0.0',
-            strictVersion: false,
-          },
-        },
-      };
+      const shared = createSharedConfig({
+        'solid-js': { version: '1.9.0', singleton: true },
+        zustand: { version: '5.0.0', singleton: true },
+      });
 
       expect(findSharedKey('solid-js/jsx-runtime', shared)).toBe('solid-js');
       expect(findSharedKey('solid-js/jsx-dev-runtime', shared)).toBe('solid-js');
@@ -581,32 +454,10 @@ describe('pluginProxySharedModule_preBuild', () => {
     });
 
     it('does not auto-map solid-js or zustand common subpaths when the package uses import:false', () => {
-      const shared: NormalizedShared = {
-        'solid-js': {
-          name: 'solid-js',
-          from: '',
-          version: '1.9.0',
-          scope: 'default',
-          shareConfig: {
-            singleton: true,
-            import: false,
-            requiredVersion: '^1.9.0',
-            strictVersion: false,
-          },
-        },
-        zustand: {
-          name: 'zustand',
-          from: '',
-          version: '5.0.0',
-          scope: 'default',
-          shareConfig: {
-            singleton: true,
-            import: false,
-            requiredVersion: '^5.0.0',
-            strictVersion: false,
-          },
-        },
-      };
+      const shared = createSharedConfig({
+        'solid-js': { version: '1.9.0', singleton: true, import: false },
+        zustand: { version: '5.0.0', singleton: true, import: false },
+      });
 
       expect(findSharedKey('solid-js', shared)).toBe('solid-js');
       expect(findSharedKey('solid-js/jsx-runtime', shared)).toBeUndefined();
@@ -646,22 +497,7 @@ describe('pluginProxySharedModule_preBuild', () => {
         return '{}';
       });
 
-      const shared: NormalizedShared = {
-        'pkg-a': {
-          name: 'pkg-a',
-          from: '',
-          version: '1.0.0',
-          scope: 'default',
-          shareConfig: { singleton: true, requiredVersion: '^1.0.0', strictVersion: false },
-        },
-        'pkg-b': {
-          name: 'pkg-b',
-          from: '',
-          version: '1.0.0',
-          scope: 'default',
-          shareConfig: { singleton: false, requiredVersion: '^1.0.0', strictVersion: false },
-        },
-      };
+      const shared = createSharedConfig({ 'pkg-a': { singleton: true }, 'pkg-b': {} });
 
       // Prime findSharedKey's cached matcher for this `shared` object, as the
       // entry-import scanner does before excludeSharedSubDependencies runs.
@@ -894,17 +730,9 @@ describe('pluginProxySharedModule_preBuild', () => {
 
   it('keeps same-package subpaths inside the independent tree-shaking graph', async () => {
     const shared: NormalizedShared = {
-      'pkg/': {
-        name: 'pkg',
-        from: '',
-        version: '1.0.0',
-        scope: 'default',
-        shareConfig: {
-          singleton: false,
-          requiredVersion: '^1.0.0',
-          treeShaking: { mode: 'runtime-infer', usedExports: ['feature'] },
-        },
-      },
+      'pkg/': shareItem('pkg', {
+        treeShaking: { mode: 'runtime-infer', usedExports: ['feature'] },
+      }),
     };
     const graphPlugin = getTreeShakingGraphPlugin(
       proxySharedModule({ federationOptions: getNormalizeModuleFederationOptions(), shared })
@@ -1170,17 +998,7 @@ describe('pluginProxySharedModule_preBuild', () => {
 
     const shared: NormalizedShared = {
       ...makeShared(),
-      '@ui-lib/': {
-        name: '@ui-lib/',
-        from: '',
-        version: '1.0.0',
-        scope: 'default',
-        shareConfig: {
-          singleton: true,
-          requiredVersion: false,
-          strictVersion: false,
-        },
-      },
+      '@ui-lib/': shareItem('@ui-lib/', { singleton: true, requiredVersion: false }),
     };
 
     const plugins = proxySharedModule({
@@ -1219,17 +1037,7 @@ describe('pluginProxySharedModule_preBuild', () => {
 
     const shared: NormalizedShared = {
       ...makeShared(),
-      '@ui-lib/': {
-        name: '@ui-lib/',
-        from: '',
-        version: '1.0.0',
-        scope: 'default',
-        shareConfig: {
-          singleton: true,
-          requiredVersion: false,
-          strictVersion: false,
-        },
-      },
+      '@ui-lib/': shareItem('@ui-lib/', { singleton: true, requiredVersion: false }),
     };
 
     const plugins = proxySharedModule({
@@ -1268,17 +1076,7 @@ describe('pluginProxySharedModule_preBuild', () => {
 
     const shared: NormalizedShared = {
       ...makeShared(),
-      '@ui-lib/': {
-        name: '@ui-lib/',
-        from: '',
-        version: '1.0.0',
-        scope: 'default',
-        shareConfig: {
-          singleton: true,
-          requiredVersion: false,
-          strictVersion: false,
-        },
-      },
+      '@ui-lib/': shareItem('@ui-lib/', { singleton: true, requiredVersion: false }),
     };
 
     const plugins = proxySharedModule({
@@ -1324,17 +1122,7 @@ describe('pluginProxySharedModule_preBuild', () => {
 
     const shared: NormalizedShared = {
       ...makeShared(),
-      [key]: {
-        name: key,
-        from: '',
-        version: '1.0.0',
-        scope: 'default',
-        shareConfig: {
-          singleton: true,
-          requiredVersion: false,
-          strictVersion: false,
-        },
-      },
+      [key]: shareItem(key, { singleton: true, requiredVersion: false }),
     };
 
     const plugins = proxySharedModule({
@@ -1503,17 +1291,10 @@ describe('pluginProxySharedModule_preBuild', () => {
     });
 
     const shared = makeShared();
-    shared['@mf-vite-example/shared-ui'] = {
-      name: '@mf-vite-example/shared-ui',
-      from: '',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: {
-        singleton: true,
-        requiredVersion: false,
-        strictVersion: false,
-      },
-    };
+    shared['@mf-vite-example/shared-ui'] = shareItem('@mf-vite-example/shared-ui', {
+      singleton: true,
+      requiredVersion: false,
+    });
 
     const plugins = proxySharedModule({
       federationOptions: getNormalizeModuleFederationOptions(),
@@ -1553,28 +1334,11 @@ describe('pluginProxySharedModule_preBuild', () => {
     );
 
     const shared = makeShared();
-    shared['@repro/hooks'] = {
-      name: '@repro/hooks',
-      from: '',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: {
-        singleton: true,
-        requiredVersion: false,
-        strictVersion: false,
-      },
-    };
-    shared['@repro/hooks/media'] = {
-      name: '@repro/hooks/media',
-      from: '',
-      version: '1.0.0',
-      scope: 'default',
-      shareConfig: {
-        singleton: true,
-        requiredVersion: false,
-        strictVersion: false,
-      },
-    };
+    shared['@repro/hooks'] = shareItem('@repro/hooks', { singleton: true, requiredVersion: false });
+    shared['@repro/hooks/media'] = shareItem('@repro/hooks/media', {
+      singleton: true,
+      requiredVersion: false,
+    });
 
     const plugins = proxySharedModule({
       federationOptions: getNormalizeModuleFederationOptions(),
@@ -2710,18 +2474,7 @@ describe('pluginProxySharedModule_preBuild', () => {
 
     const shared: NormalizedShared = {
       ...makeShared(),
-      'host-only': {
-        name: 'host-only',
-        from: '',
-        version: undefined,
-        scope: 'default',
-        shareConfig: {
-          import: false,
-          singleton: true,
-          requiredVersion: '*',
-          strictVersion: false,
-        },
-      },
+      'host-only': shareItem('host-only', { version: undefined, import: false, singleton: true }),
     };
 
     const plugins = proxySharedModule({
@@ -3122,18 +2875,11 @@ describe('pluginProxySharedModule_preBuild', () => {
   it('materializes imported react subpaths from a consumer-only react/ prefix', async () => {
     hasPackageDependencyMock.mockReturnValue(false);
 
-    const reactNamespace: NormalizedShared[string] = {
-      name: 'react/',
-      from: '',
+    const reactNamespace: NormalizedShared[string] = shareItem('react/', {
       version: '19.2.4',
-      scope: 'default',
-      shareConfig: {
-        singleton: true,
-        import: false,
-        requiredVersion: '^19.2.4',
-        strictVersion: false,
-      },
-    };
+      singleton: true,
+      import: false,
+    });
     const shared: NormalizedShared = {
       'react/': reactNamespace,
     };
@@ -3410,36 +3156,12 @@ describe('pluginProxySharedModule_preBuild', () => {
       return '{}';
     });
 
-    const shared: NormalizedShared = {
-      lit: {
-        name: 'lit',
-        from: '',
-        version: '3.3.2',
-        scope: 'default',
-        shareConfig: { singleton: true, requiredVersion: '^3.3.2', strictVersion: false },
-      },
-      'lit-html': {
-        name: 'lit-html',
-        from: '',
-        version: '3.3.2',
-        scope: 'default',
-        shareConfig: { singleton: false, requiredVersion: '^3.3.2', strictVersion: false },
-      },
-      'lit-element': {
-        name: 'lit-element',
-        from: '',
-        version: '4.2.2',
-        scope: 'default',
-        shareConfig: { singleton: false, requiredVersion: '^4.2.2', strictVersion: false },
-      },
-      '@lit/reactive-element': {
-        name: '@lit/reactive-element',
-        from: '',
-        version: '2.1.0',
-        scope: 'default',
-        shareConfig: { singleton: false, requiredVersion: '^2.1.0', strictVersion: false },
-      },
-    };
+    const shared = createSharedConfig({
+      lit: { version: '3.3.2', singleton: true },
+      'lit-html': { version: '3.3.2' },
+      'lit-element': { version: '4.2.2' },
+      '@lit/reactive-element': { version: '2.1.0' },
+    });
 
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -3499,22 +3221,10 @@ describe('pluginProxySharedModule_preBuild', () => {
       return '{}';
     });
 
-    const shared: NormalizedShared = {
-      lit: {
-        name: 'lit',
-        from: '',
-        version: '3.3.2',
-        scope: 'default',
-        shareConfig: { singleton: true, requiredVersion: '^3.3.2', strictVersion: false },
-      },
-      'lit-html': {
-        name: 'lit-html',
-        from: '',
-        version: '3.3.2',
-        scope: 'default',
-        shareConfig: { singleton: true, requiredVersion: '^3.3.2', strictVersion: false },
-      },
-    };
+    const shared = createSharedConfig({
+      lit: { version: '3.3.2', singleton: true },
+      'lit-html': { version: '3.3.2', singleton: true },
+    });
 
     const plugins = proxySharedModule({
       federationOptions: getNormalizeModuleFederationOptions(),
@@ -3558,27 +3268,10 @@ describe('pluginProxySharedModule_preBuild', () => {
       return '{}';
     });
 
-    const shared: NormalizedShared = {
-      'shared-lib': {
-        name: 'shared-lib',
-        from: '',
-        version: '1.0.0',
-        scope: 'default',
-        shareConfig: { singleton: true, requiredVersion: '^1.0.0', strictVersion: false },
-      },
-      pinia: {
-        name: 'pinia',
-        from: '',
-        version: '3.0.0',
-        scope: 'default',
-        shareConfig: {
-          singleton: true,
-          requiredVersion: '^3.0.0',
-          strictVersion: false,
-          import: false,
-        },
-      },
-    };
+    const shared = createSharedConfig({
+      'shared-lib': { singleton: true },
+      pinia: { version: '3.0.0', singleton: true, import: false },
+    });
 
     const plugins = proxySharedModule({
       federationOptions: getNormalizeModuleFederationOptions(),
@@ -3622,29 +3315,11 @@ describe('pluginProxySharedModule_preBuild', () => {
       return '{}';
     });
 
-    const shared: NormalizedShared = {
-      'my-react-lib': {
-        name: 'my-react-lib',
-        from: '',
-        version: '1.0.0',
-        scope: 'default',
-        shareConfig: { singleton: false, requiredVersion: '^1.0.0', strictVersion: false },
-      },
-      react: {
-        name: 'react',
-        from: '',
-        version: '18.3.0',
-        scope: 'default',
-        shareConfig: { singleton: true, requiredVersion: '^18.0.0', strictVersion: false },
-      },
-      'react-dom': {
-        name: 'react-dom',
-        from: '',
-        version: '18.3.0',
-        scope: 'default',
-        shareConfig: { singleton: true, requiredVersion: '^18.0.0', strictVersion: false },
-      },
-    };
+    const shared = createSharedConfig({
+      'my-react-lib': {},
+      react: { version: '18.3.0', singleton: true, requiredVersion: '^18.0.0' },
+      'react-dom': { version: '18.3.0', singleton: true, requiredVersion: '^18.0.0' },
+    });
 
     const plugins = proxySharedModule({
       federationOptions: getNormalizeModuleFederationOptions(),
@@ -3686,29 +3361,11 @@ describe('pluginProxySharedModule_preBuild', () => {
       return '{}';
     });
 
-    const shared: NormalizedShared = {
-      'my-react-lib': {
-        name: 'my-react-lib',
-        from: '',
-        version: '1.0.0',
-        scope: 'default',
-        shareConfig: { singleton: false, requiredVersion: '^1.0.0', strictVersion: false },
-      },
-      react: {
-        name: 'react',
-        from: '',
-        version: '18.3.0',
-        scope: 'default',
-        shareConfig: { singleton: true, requiredVersion: '^18.0.0', strictVersion: false },
-      },
-      'some-util': {
-        name: 'some-util',
-        from: '',
-        version: '1.0.0',
-        scope: 'default',
-        shareConfig: { singleton: false, requiredVersion: '^1.0.0', strictVersion: false },
-      },
-    };
+    const shared = createSharedConfig({
+      'my-react-lib': {},
+      react: { version: '18.3.0', singleton: true, requiredVersion: '^18.0.0' },
+      'some-util': {},
+    });
 
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 

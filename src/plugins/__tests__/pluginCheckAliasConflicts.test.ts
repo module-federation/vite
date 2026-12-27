@@ -1,19 +1,12 @@
 import type { Alias, MinimalPluginContextWithoutEnvironment } from 'vite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { shareItem } from '../../utils/__tests__/helpers';
 import { checkAliasConflicts } from '../pluginCheckAliasConflicts';
 import type { ShareItem } from '../../utils/normalizeModuleFederationOptions';
 import { callHook } from '../../utils/__tests__/viteHookHelpers';
 
 function createSharedItem(name: string, version: string): ShareItem {
-  return {
-    name,
-    version,
-    scope: 'default',
-    from: 'host',
-    shareConfig: {
-      requiredVersion: `^${version}`,
-    },
-  };
+  return shareItem(name, { version, from: 'host' });
 }
 
 type MockResolvedConfig = {
