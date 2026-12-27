@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import * as path from 'node:path';
 import { tmpdir } from 'os';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { shareItem } from './helpers';
 import type { NormalizedShared } from '../normalizeModuleFederationOptions';
 import {
   createSharedSourceResolver,
@@ -15,13 +16,7 @@ function makeShared(keys: string[], shareConfig: Record<string, unknown> = {}): 
   return Object.fromEntries(
     keys.map((key) => [
       key,
-      {
-        name: key,
-        version: '1.0.0',
-        scope: 'default',
-        from: '',
-        shareConfig: { singleton: true, requiredVersion: '*', ...shareConfig },
-      },
+      shareItem(key, { singleton: true, requiredVersion: '*', ...shareConfig }),
     ])
   ) as unknown as NormalizedShared;
 }
