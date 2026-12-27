@@ -1,5 +1,6 @@
+import { createTempProject, pkg, writeFiles } from './tempProject';
 import type { HookContext } from '../viteTypes';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs';
+import { mkdirSync, rmSync, symlinkSync } from 'fs';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import { tmpdir } from 'os';
@@ -123,37 +124,15 @@ describe('isFile', () => {
 });
 
 describe('getInstalledPackageJson', () => {
-  const tempDirs: string[] = [];
-
-  afterEach(() => {
-    for (const dir of tempDirs.splice(0)) {
-      rmSync(dir, { force: true, recursive: true });
-    }
-  });
-
   it('finds packages in pnpm store layout when direct resolution fails', () => {
     const packageName = 'mf-test-scheduler';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-pnpm-'));
-    tempDirs.push(root);
-
-    mkdirSync(path.join(root, 'apps/host'), { recursive: true });
-    mkdirSync(
-      path.join(root, `node_modules/.pnpm/${packageName}@0.27.0/node_modules/${packageName}`),
-      {
-        recursive: true,
-      }
-    );
-    writeFileSync(
-      path.join(root, 'apps/host/package.json'),
-      JSON.stringify({ name: 'host', type: 'module' })
-    );
-    writeFileSync(
-      path.join(
-        root,
-        `node_modules/.pnpm/${packageName}@0.27.0/node_modules/${packageName}/package.json`
-      ),
-      JSON.stringify({ name: packageName, version: '0.27.0' })
-    );
+    const root = createTempProject({
+      'apps/host/package.json': { name: 'host', type: 'module' },
+      [`node_modules/.pnpm/${packageName}@0.27.0/node_modules/${packageName}/package.json`]: {
+        name: packageName,
+        version: '0.27.0',
+      },
+    });
 
     const installed = getInstalledPackageJson(packageName, { cwd: path.join(root, 'apps/host') });
 
@@ -164,20 +143,12 @@ describe('getInstalledPackageJson', () => {
   });
 
   it('reuses one pnpm store index for different package names', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-pnpm-index-'));
-    const packageRoot = path.join(root, 'node_modules/.pnpm');
-    const writeStorePackage = (name: string, version: string) => {
-      const dir = path.join(
-        packageRoot,
-        `${name.replace('/', '+')}@${version}`,
-        'node_modules',
-        name
-      );
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, version }));
-    };
-    tempDirs.push(root);
-    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'host' }));
+    const root = createTempProject({ 'package.json': { name: 'host' } });
+    const writeStorePackage = (name: string, version: string) =>
+      writeFiles(root, {
+        [`node_modules/.pnpm/${name.replace('/', '+')}@${version}/node_modules/${name}/package.json`]:
+          { name, version },
+      });
     writeStorePackage('mf-test-index-a', '1.0.0');
     writeStorePackage('@mf-test/index-b', '2.0.0');
 
@@ -194,9 +165,11 @@ describe('getInstalledPackageJson', () => {
   });
 
   it('finds a package the pnpm store only links into a store entry', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-pnpm-link-'));
-    tempDirs.push(root);
-    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'host' }));
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      'packages/linked/package.json': { name: 'mf-test-linked', version: '3.0.0' },
+      'packages/scoped-linked/package.json': { name: '@mf-test/linked', version: '3.0.0' },
+    });
     const linkTargets = {
       'mf-test-linked': path.join(root, 'packages/linked'),
       '@mf-test/linked': path.join(root, 'packages/scoped-linked'),
@@ -204,8 +177,6 @@ describe('getInstalledPackageJson', () => {
     const storeModules = path.join(root, 'node_modules/.pnpm/consumer@1.0.0/node_modules');
     mkdirSync(path.join(storeModules, '@mf-test'), { recursive: true });
     for (const [name, dir] of Object.entries(linkTargets)) {
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, version: '3.0.0' }));
       symlinkSync(dir, path.join(storeModules, name), 'dir');
     }
 
@@ -215,57 +186,45 @@ describe('getInstalledPackageJson', () => {
   });
 
   it('returns undefined for a Node core module instead of walking up from its bare specifier', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-core-module-'));
-    tempDirs.push(root);
-
-    const hostDir = path.join(root, 'apps/host');
-    mkdirSync(hostDir, { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
+    const root = createTempProject({ 'package.json': { name: 'host' } });
 
     // `require.resolve('readline')` returns 'readline' itself, not a file path
-    expect(getInstalledPackageJson('readline', { cwd: hostDir })).toBeUndefined();
-    expect(getInstalledPackageJson('node:readline', { cwd: hostDir })).toBeUndefined();
+    expect(getInstalledPackageJson('readline', { cwd: root })).toBeUndefined();
+    expect(getInstalledPackageJson('node:readline', { cwd: root })).toBeUndefined();
   });
 
   it('finds an installed package that shares its name with a Node core module', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-core-module-shadow-'));
-    tempDirs.push(root);
-
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', 'util');
-    mkdirSync(packageDir, { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({ name: 'util', version: '0.12.5', main: './util.js' })
-    );
-    writeFileSync(path.join(packageDir, 'util.js'), 'module.exports = {};');
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(
+        'util',
+        { version: '0.12.5', main: './util.js' },
+        { 'util.js': 'module.exports = {};' }
+      ),
+    });
 
     // `require.resolve('util')` still prefers the core module, so the lookup must fall back to node_modules
-    const installed = getInstalledPackageJson('util', { cwd: hostDir });
+    const installed = getInstalledPackageJson('util', { cwd: root });
 
     expect(installed?.packageJson.version).toBe('0.12.5');
     expect(normalizePathForImport(installed?.path || '')).toContain(
-      '/apps/host/node_modules/util/package.json'
+      `${normalizePathForImport(root)}/node_modules/util/package.json`
     );
   });
 
   it('caches lookups per (cwd, pkg) instead of re-reading the filesystem every call', () => {
     const packageName = 'mf-test-cache-pkg';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-cache-'));
-    tempDirs.push(root);
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(
+        packageName,
+        { version: '1.0.0', main: './index.js' },
+        { 'index.js': 'module.exports = {};' }
+      ),
+    });
+    const packageDir = path.join(root, 'node_modules', packageName);
 
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', packageName);
-    mkdirSync(packageDir, { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({ name: packageName, version: '1.0.0', main: './index.js' })
-    );
-    writeFileSync(path.join(packageDir, 'index.js'), 'module.exports = {};');
-
-    const first = getInstalledPackageJson(packageName, { cwd: hostDir });
+    const first = getInstalledPackageJson(packageName, { cwd: root });
     expect(first?.packageJson.name).toBe(packageName);
 
     // A fresh (uncached) lookup would now fail — the package is gone from
@@ -273,185 +232,163 @@ describe('getInstalledPackageJson', () => {
     // it served it from the cache instead of re-reading the filesystem.
     rmSync(packageDir, { recursive: true, force: true });
 
-    const second = getInstalledPackageJson(packageName, { cwd: hostDir });
+    const second = getInstalledPackageJson(packageName, { cwd: root });
     expect(second).toBe(first);
   });
 
   it('prefers browser conditional exports for installed package entries', () => {
     const packageName = 'mf-test-browser-conditional';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-browser-'));
-    tempDirs.push(root);
-
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', packageName);
-    mkdirSync(path.join(packageDir, 'dist'), { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({
-        name: packageName,
-        exports: {
-          '.': {
-            worker: {
-              import: './dist/server.js',
-            },
-            browser: {
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(
+        packageName,
+        {
+          exports: {
+            '.': {
+              worker: {
+                import: './dist/server.js',
+              },
+              browser: {
+                import: './dist/browser.js',
+              },
               import: './dist/browser.js',
             },
-            import: './dist/browser.js',
           },
         },
-      })
-    );
-    writeFileSync(path.join(packageDir, 'dist/server.js'), 'export const serverOnly = true;');
-    writeFileSync(path.join(packageDir, 'dist/browser.js'), 'export const clientOnly = true;');
+        {
+          'dist/server.js': 'export const serverOnly = true;',
+          'dist/browser.js': 'export const clientOnly = true;',
+        }
+      ),
+    });
+    const packageDir = path.join(root, 'node_modules', packageName);
 
-    const entry = getInstalledPackageEntry(packageName, { cwd: hostDir });
+    const entry = getInstalledPackageEntry(packageName, { cwd: root });
 
     expect(entry).toBe(path.join(packageDir, 'dist/browser.js'));
   });
 
   it('respects package export key order when multiple conditions are active', () => {
     const packageName = 'mf-test-conditional-key-order';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-conditional-order-'));
-    tempDirs.push(root);
-
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', packageName);
-    mkdirSync(path.join(packageDir, 'dist'), { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({
-        name: packageName,
-        exports: {
-          '.': {
-            browser: './dist/browser.js',
-            worker: './dist/worker.js',
-            default: './dist/default.js',
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(
+        packageName,
+        {
+          exports: {
+            '.': {
+              browser: './dist/browser.js',
+              worker: './dist/worker.js',
+              default: './dist/default.js',
+            },
           },
         },
-      })
-    );
-    writeFileSync(path.join(packageDir, 'dist/browser.js'), 'export const browserOnly = true;');
-    writeFileSync(path.join(packageDir, 'dist/worker.js'), 'export const workerOnly = true;');
-    writeFileSync(path.join(packageDir, 'dist/default.js'), 'export const defaultOnly = true;');
+        {
+          'dist/browser.js': 'export const browserOnly = true;',
+          'dist/worker.js': 'export const workerOnly = true;',
+          'dist/default.js': 'export const defaultOnly = true;',
+        }
+      ),
+    });
+    const packageDir = path.join(root, 'node_modules', packageName);
 
     const entry = getInstalledPackageEntry(packageName, {
-      cwd: hostDir,
+      cwd: root,
       conditions: ['worker', 'browser', 'import', 'default'],
     });
 
     // Conditional exports are matched in package.json key order. Although both
     // worker and browser are active, browser appears first and must win.
-    expect(entry).toBe(realpathSync(path.join(packageDir, 'dist/browser.js')));
+    expect(entry).toBe(path.join(packageDir, 'dist/browser.js'));
   });
 
   it('uses the import entry for default ESM package resolution', () => {
     const packageName = 'mf-test-default-import-condition';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-default-import-'));
-    tempDirs.push(root);
-
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', packageName);
-    mkdirSync(path.join(packageDir, 'dist'), { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({
-        name: packageName,
-        exports: {
-          '.': {
-            require: './dist/index.cjs',
-            import: './dist/index.js',
-            default: './dist/default.js',
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(
+        packageName,
+        {
+          exports: {
+            '.': {
+              require: './dist/index.cjs',
+              import: './dist/index.js',
+              default: './dist/default.js',
+            },
           },
         },
-      })
-    );
-    writeFileSync(path.join(packageDir, 'dist/index.cjs'), 'module.exports = {};');
-    writeFileSync(path.join(packageDir, 'dist/index.js'), 'export const esmOnly = true;');
-    writeFileSync(path.join(packageDir, 'dist/default.js'), 'export const defaultOnly = true;');
+        {
+          'dist/index.cjs': 'module.exports = {};',
+          'dist/index.js': 'export const esmOnly = true;',
+          'dist/default.js': 'export const defaultOnly = true;',
+        }
+      ),
+    });
+    const packageDir = path.join(root, 'node_modules', packageName);
 
-    const entry = getInstalledPackageEntry(packageName, { cwd: hostDir });
+    const entry = getInstalledPackageEntry(packageName, { cwd: root });
 
-    expect(entry).toBe(realpathSync(path.join(packageDir, 'dist/index.js')));
+    expect(entry).toBe(path.join(packageDir, 'dist/index.js'));
   });
 
   it('ignores copied package metadata beside the resolved entry', () => {
     const packageName = 'mf-test-copied-package-json';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-copied-package-json-'));
-    tempDirs.push(root);
-
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', packageName);
-    const packageJson = JSON.stringify({
+    const manifest = {
       name: packageName,
       exports: { import: './dist/index.js', require: './dist/index.cjs' },
+    };
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(packageName, manifest, {
+        'dist/package.json': manifest,
+        'dist/index.js': 'export const esmOnly = true;',
+        'dist/index.cjs': 'module.exports = {};',
+      }),
     });
-    mkdirSync(path.join(packageDir, 'dist'), { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(path.join(packageDir, 'package.json'), packageJson);
-    writeFileSync(path.join(packageDir, 'dist/package.json'), packageJson);
-    writeFileSync(path.join(packageDir, 'dist/index.js'), 'export const esmOnly = true;');
-    writeFileSync(path.join(packageDir, 'dist/index.cjs'), 'module.exports = {};');
 
-    expect(getInstalledPackageEntry(packageName, { cwd: hostDir })).toBe(
-      realpathSync(path.join(packageDir, 'dist/index.js'))
+    expect(getInstalledPackageEntry(packageName, { cwd: root })).toBe(
+      path.join(root, 'node_modules', packageName, 'dist/index.js')
     );
   });
 
   it('preserves legacy package subpaths when ESM condition resolution is requested', () => {
     const packageName = 'mf-test-legacy-subpath';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-legacy-subpath-'));
-    tempDirs.push(root);
-
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', packageName);
-    mkdirSync(packageDir, { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({ name: packageName, main: './index.js' })
-    );
-    writeFileSync(path.join(packageDir, 'index.js'), 'module.exports = { root: true };');
-    writeFileSync(
-      path.join(packageDir, 'jsx-runtime.js'),
-      'module.exports = { Fragment: Symbol.for("fragment"), jsx() {}, jsxs() {} };'
-    );
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(
+        packageName,
+        { main: './index.js' },
+        {
+          'index.js': 'module.exports = { root: true };',
+          'jsx-runtime.js':
+            'module.exports = { Fragment: Symbol.for("fragment"), jsx() {}, jsxs() {} };',
+        }
+      ),
+    });
+    const packageDir = path.join(root, 'node_modules', packageName);
 
     const entry = getInstalledPackageEntry(`${packageName}/jsx-runtime`, {
-      cwd: hostDir,
+      cwd: root,
       conditions: ['browser', 'import', 'module', 'default'],
       resolveSubpathWithRequire: false,
     });
 
-    expect(entry).toBe(realpathSync(path.join(packageDir, 'jsx-runtime.js')));
+    expect(entry).toBe(path.join(packageDir, 'jsx-runtime.js'));
   });
 
   it('resolves wildcard subpath exports (e.g. "./components/*")', () => {
     const packageName = 'mf-test-wildcard-ui';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-wildcard-'));
-    tempDirs.push(root);
-
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', packageName);
-    mkdirSync(path.join(packageDir, 'components'), { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({
-        name: packageName,
-        exports: { './components/*': './components/*.tsx' },
-      })
-    );
-    writeFileSync(
-      path.join(packageDir, 'components/button.tsx'),
-      'export const Button = () => null;'
-    );
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(
+        packageName,
+        { exports: { './components/*': './components/*.tsx' } },
+        { 'components/button.tsx': 'export const Button = () => null;' }
+      ),
+    });
 
     const entry = getInstalledPackageEntry(`${packageName}/components/button`, {
-      cwd: hostDir,
+      cwd: root,
       resolveSubpathWithRequire: false,
     });
 
@@ -460,69 +397,57 @@ describe('getInstalledPackageJson', () => {
 
   it('does not invent an entry for a package root its exports field does not expose', () => {
     const packageName = 'mf-test-subpath-only';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-subpath-only-'));
-    tempDirs.push(root);
-
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', packageName);
-    mkdirSync(packageDir, { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({ name: packageName, exports: { './button': './button.js' } })
-    );
-    writeFileSync(path.join(packageDir, 'button.js'), 'export const Button = () => null;');
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(
+        packageName,
+        { exports: { './button': './button.js' } },
+        { 'button.js': 'export const Button = () => null;' }
+      ),
+    });
+    const packageDir = path.join(root, 'node_modules', packageName);
 
     expect(
-      getInstalledPackageEntry(packageName, { cwd: hostDir, resolveSubpathWithRequire: false })
+      getInstalledPackageEntry(packageName, { cwd: root, resolveSubpathWithRequire: false })
     ).toBeUndefined();
     expect(
       getInstalledPackageEntry(`${packageName}/button`, {
-        cwd: hostDir,
+        cwd: root,
         resolveSubpathWithRequire: false,
       })
-    ).toBe(realpathSync(path.join(packageDir, 'button.js')));
+    ).toBe(path.join(packageDir, 'button.js'));
   });
 
   it('falls back to index.js only for a package without an exports field', () => {
     const packageName = 'mf-test-no-exports-index';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-no-exports-index-'));
-    tempDirs.push(root);
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(packageName, {}, { 'index.js': 'module.exports = {};' }),
+    });
+    const packageDir = path.join(root, 'node_modules', packageName);
 
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', packageName);
-    mkdirSync(packageDir, { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: packageName }));
-    writeFileSync(path.join(packageDir, 'index.js'), 'module.exports = {};');
-
-    expect(getInstalledPackageEntry(packageName, { cwd: hostDir })).toBe(
-      realpathSync(path.join(packageDir, 'index.js'))
+    expect(getInstalledPackageEntry(packageName, { cwd: root })).toBe(
+      path.join(packageDir, 'index.js')
     );
   });
 
   it('substitutes the wildcard into conditional exports targets', () => {
     const packageName = 'mf-test-wildcard-conditions';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-wildcard-cond-'));
-    tempDirs.push(root);
-
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', packageName);
-    mkdirSync(path.join(packageDir, 'esm'), { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({
-        name: packageName,
-        exports: {
-          './features/*': { import: './esm/*.js', require: './cjs/*.cjs' },
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(
+        packageName,
+        {
+          exports: {
+            './features/*': { import: './esm/*.js', require: './cjs/*.cjs' },
+          },
         },
-      })
-    );
-    writeFileSync(path.join(packageDir, 'esm/button.js'), 'export const Button = () => null;');
+        { 'esm/button.js': 'export const Button = () => null;' }
+      ),
+    });
 
     const entry = getInstalledPackageEntry(`${packageName}/features/button`, {
-      cwd: hostDir,
+      cwd: root,
       resolveSubpathWithRequire: false,
     });
 
@@ -531,24 +456,17 @@ describe('getInstalledPackageJson', () => {
 
   it('substitutes the wildcard into fallback-array exports targets', () => {
     const packageName = 'mf-test-wildcard-array';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-wildcard-arr-'));
-    tempDirs.push(root);
-
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', packageName);
-    mkdirSync(path.join(packageDir, 'esm'), { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({
-        name: packageName,
-        exports: { './features/*': ['./esm/*.js', './fallback/*.js'] },
-      })
-    );
-    writeFileSync(path.join(packageDir, 'esm/button.js'), 'export const Button = () => null;');
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(
+        packageName,
+        { exports: { './features/*': ['./esm/*.js', './fallback/*.js'] } },
+        { 'esm/button.js': 'export const Button = () => null;' }
+      ),
+    });
 
     const entry = getInstalledPackageEntry(`${packageName}/features/button`, {
-      cwd: hostDir,
+      cwd: root,
       resolveSubpathWithRequire: false,
     });
 
@@ -557,26 +475,21 @@ describe('getInstalledPackageJson', () => {
 
   describe('exports targets without a file extension (resolved the way Vite resolves them)', () => {
     const setup = (name: string) => {
-      const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-extensionless-'));
-      tempDirs.push(root);
-      const hostDir = path.join(root, 'apps/host');
-      const packageDir = path.join(hostDir, 'node_modules', name);
-      mkdirSync(path.join(packageDir, 'src/ui'), { recursive: true });
-      mkdirSync(path.join(packageDir, 'src/dir'), { recursive: true });
-      mkdirSync(path.join(packageDir, 'dist'), { recursive: true });
-      writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-      writeFileSync(
-        path.join(packageDir, 'package.json'),
-        JSON.stringify({
+      const root = createTempProject({
+        'package.json': { name: 'host' },
+        ...pkg(
           name,
-          exports: { './*': { source: './src/*', default: './dist/*.js' } },
-        })
-      );
-      writeFileSync(path.join(packageDir, 'src/a.ts'), 'export const a = 1;');
-      writeFileSync(path.join(packageDir, 'src/ui/b.tsx'), 'export const b = 1;');
-      writeFileSync(path.join(packageDir, 'src/dir/index.ts'), 'export const d = 1;');
-      writeFileSync(path.join(packageDir, 'src/s.css'), '.x {}');
-      return { hostDir, packageDir };
+          { exports: { './*': { source: './src/*', default: './dist/*.js' } } },
+          {
+            'src/a.ts': 'export const a = 1;',
+            'src/ui/b.tsx': 'export const b = 1;',
+            'src/dir/index.ts': 'export const d = 1;',
+            'src/s.css': '.x {}',
+          }
+        ),
+      });
+      const packageDir = path.join(root, 'node_modules', name);
+      return { hostDir: root, packageDir };
     };
     const resolve = (specifier: string, hostDir: string) =>
       getInstalledPackageEntry(specifier, {
@@ -608,7 +521,7 @@ describe('getInstalledPackageJson', () => {
     it('tries the extensions it is given, in their order', () => {
       const name = 'mf-test-extensionless-custom';
       const { hostDir, packageDir } = setup(name);
-      writeFileSync(path.join(packageDir, 'src/a.js'), 'export const fromJs = 1;');
+      writeFiles(packageDir, { 'src/a.js': 'export const fromJs = 1;' });
       const resolveWith = (extensions?: string[]) =>
         getInstalledPackageEntry(`${name}/a`, {
           cwd: hostDir,
@@ -633,27 +546,22 @@ describe('getInstalledPackageJson', () => {
 
   it('prefers the most specific (longest-prefix) wildcard pattern', () => {
     const packageName = 'mf-test-wildcard-specificity';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-wildcard-spec-'));
-    tempDirs.push(root);
-
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', packageName);
-    mkdirSync(path.join(packageDir, 'components'), { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({
-        name: packageName,
-        exports: {
-          './*': './src/*.js',
-          './components/*': './components/*.tsx',
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(
+        packageName,
+        {
+          exports: {
+            './*': './src/*.js',
+            './components/*': './components/*.tsx',
+          },
         },
-      })
-    );
-    writeFileSync(path.join(packageDir, 'components/card.tsx'), 'export const Card = () => null;');
+        { 'components/card.tsx': 'export const Card = () => null;' }
+      ),
+    });
 
     const entry = getInstalledPackageEntry(`${packageName}/components/card`, {
-      cwd: hostDir,
+      cwd: root,
       resolveSubpathWithRequire: false,
     });
 
@@ -662,27 +570,22 @@ describe('getInstalledPackageJson', () => {
 
   it('breaks ties between equal-length wildcard bases by longest key', () => {
     const packageName = 'mf-test-wildcard-tiebreak';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-wildcard-tie-'));
-    tempDirs.push(root);
-
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', packageName);
-    mkdirSync(path.join(packageDir, 'min'), { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({
-        name: packageName,
-        exports: {
-          './*': './src/*.js',
-          './*.js': './min/*.js',
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(
+        packageName,
+        {
+          exports: {
+            './*': './src/*.js',
+            './*.js': './min/*.js',
+          },
         },
-      })
-    );
-    writeFileSync(path.join(packageDir, 'min/button.js'), 'export const Button = () => null;');
+        { 'min/button.js': 'export const Button = () => null;' }
+      ),
+    });
 
     const entry = getInstalledPackageEntry(`${packageName}/button.js`, {
-      cwd: hostDir,
+      cwd: root,
       resolveSubpathWithRequire: false,
     });
 
@@ -691,27 +594,18 @@ describe('getInstalledPackageJson', () => {
 });
 
 describe('getInstalledPackageJson through dependents', () => {
-  const tempDirs: string[] = [];
-
   afterEach(() => {
     vi.restoreAllMocks();
-    for (const dir of tempDirs.splice(0)) {
-      rmSync(dir, { force: true, recursive: true });
-    }
   });
 
   // Nested installs keep `mf-test-shared` out of the project's own node_modules,
   // so only the dependents lookup can find it.
   function createProject(manifest: Record<string, unknown>) {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-dependents-'));
-    tempDirs.push(root);
-    const writePackage = (dir: string, packageJson: Record<string, unknown>) => {
-      mkdirSync(path.join(root, dir), { recursive: true });
-      writeFileSync(path.join(root, dir, 'package.json'), JSON.stringify(packageJson));
-    };
+    const root = createTempProject({ 'package.json': { name: 'host', ...manifest } });
+    const writePackage = (dir: string, packageJson: Record<string, unknown>) =>
+      writeFiles(root, { [`${dir}/package.json`]: packageJson });
     const installShared = (parentDir: string, version: string) =>
       writePackage(`${parentDir}/node_modules/mf-test-shared`, { name: 'mf-test-shared', version });
-    writePackage('.', { name: 'host', ...manifest });
     return { root, writePackage, installShared };
   }
 
@@ -789,7 +683,7 @@ describe('getInstalledPackageJson through dependents', () => {
 
     expect(findPackageInDependents('mf-test-shared', root)).toMatchObject({
       chain: ['mf-test-wrapper', 'mf-test-parent'],
-      dependentDir: realpathSync(path.join(root, 'node_modules/mf-test-parent')),
+      dependentDir: path.join(root, 'node_modules/mf-test-parent'),
     });
   });
 
@@ -831,53 +725,25 @@ describe('getInstalledPackageJson through dependents', () => {
 });
 
 describe('isPackageExportAvailable', () => {
-  const tempDirs: string[] = [];
-
-  afterEach(() => {
-    for (const dir of tempDirs) {
-      rmSync(dir, { force: true, recursive: true });
-    }
-  });
-
   it('accepts a bare import that has a "." export', () => {
     const packageName = 'mf-test-bare';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-bare-'));
-    tempDirs.push(root);
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(packageName, { exports: { '.': './dist/index.js' } }),
+    });
 
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', packageName);
-    mkdirSync(packageDir, { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({
-        name: packageName,
-        exports: { '.': './dist/index.js' },
-      })
-    );
-
-    expect(isPackageExportAvailable(packageName, { cwd: hostDir })).toBe(true);
+    expect(isPackageExportAvailable(packageName, { cwd: root })).toBe(true);
   });
 
   it('accepts a subpath whose export is a wildcard', () => {
     const packageName = 'mf-test-subpath';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-subpath-'));
-    tempDirs.push(root);
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(packageName, { exports: { './*': './dist/*.js' } }),
+    });
 
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', packageName);
-    mkdirSync(packageDir, { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({
-        name: packageName,
-        exports: { './*': './dist/*.js' },
-      })
-    );
-
-    expect(isPackageExportAvailable(`${packageName}/some`, { cwd: hostDir })).toBe(true);
-    expect(isPackageExportAvailable(`${packageName}/some/other`, { cwd: hostDir })).toBe(true);
+    expect(isPackageExportAvailable(`${packageName}/some`, { cwd: root })).toBe(true);
+    expect(isPackageExportAvailable(`${packageName}/some/other`, { cwd: root })).toBe(true);
   });
 
   it.each([
@@ -893,131 +759,73 @@ describe('isPackageExportAvailable', () => {
     'lets a null target in %j decide for conditions %j, as Node does',
     (exportsField, conditions, available) => {
       const packageName = 'mf-test-null-target';
-      const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-null-target-'));
-      tempDirs.push(root);
+      const root = createTempProject({
+        'package.json': { name: 'host' },
+        ...pkg(packageName, { exports: exportsField }),
+      });
 
-      const hostDir = path.join(root, 'apps/host');
-      const packageDir = path.join(hostDir, 'node_modules', packageName);
-      mkdirSync(packageDir, { recursive: true });
-      writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-      writeFileSync(
-        path.join(packageDir, 'package.json'),
-        JSON.stringify({ name: packageName, exports: exportsField })
-      );
-
-      expect(isPackageExportAvailable(packageName, { cwd: hostDir, conditions })).toBe(available);
+      expect(isPackageExportAvailable(packageName, { cwd: root, conditions })).toBe(available);
     }
   );
 
   it('rejects a package root that only publishes subpaths (no "." export)', () => {
     const packageName = 'mf-test-no-root-export';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-no-root-export-'));
-    tempDirs.push(root);
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(packageName, { exports: { './*': './dist/*.js' } }),
+    });
 
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', packageName);
-    mkdirSync(packageDir, { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({
-        name: packageName,
-        exports: { './*': './dist/*.js' },
-      })
-    );
-
-    expect(isPackageExportAvailable(packageName, { cwd: hostDir })).toBe(false);
-    expect(isPackageExportAvailable(`${packageName}/button`, { cwd: hostDir })).toBe(true);
+    expect(isPackageExportAvailable(packageName, { cwd: root })).toBe(false);
+    expect(isPackageExportAvailable(`${packageName}/button`, { cwd: root })).toBe(true);
   });
 
   it('rejects a two-segment subpath prefix whose export is wildcard-only (no bare match)', () => {
     // e.g. shared config key "@scope/pkg/provider/" with exports "./provider/*" but no "./provider".
     const packageName = 'mf-test-nested-prefix';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-nested-prefix-'));
-    tempDirs.push(root);
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(packageName, { exports: { './provider/*': './dist/provider/*.js' } }),
+    });
 
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', packageName);
-    mkdirSync(packageDir, { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({
-        name: packageName,
-        exports: { './provider/*': './dist/provider/*.js' },
-      })
-    );
-
-    expect(isPackageExportAvailable(`${packageName}/provider`, { cwd: hostDir })).toBe(false);
-    expect(isPackageExportAvailable(`${packageName}/provider/index`, { cwd: hostDir })).toBe(true);
+    expect(isPackageExportAvailable(`${packageName}/provider`, { cwd: root })).toBe(false);
+    expect(isPackageExportAvailable(`${packageName}/provider/index`, { cwd: root })).toBe(true);
   });
 
   it('accepts the root of a legacy package (no "exports" field)', () => {
     const packageName = 'mf-test-legacy-root';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-legacy-root-'));
-    tempDirs.push(root);
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(packageName, { main: './index.js' }),
+    });
 
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', packageName);
-    mkdirSync(packageDir, { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({ name: packageName, main: './index.js' })
-    );
-
-    expect(isPackageExportAvailable(packageName, { cwd: hostDir })).toBe(true);
+    expect(isPackageExportAvailable(packageName, { cwd: root })).toBe(true);
   });
 
   it('accepts a subpath of a legacy package (no "exports" field to confirm it)', () => {
     const packageName = 'mf-test-legacy-subpath';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-legacy-subpath-reject-'));
-    tempDirs.push(root);
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(packageName, { main: './index.js' }),
+    });
 
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', packageName);
-    mkdirSync(packageDir, { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({ name: packageName, main: './index.js' })
-    );
-
-    expect(isPackageExportAvailable(`${packageName}/components`, { cwd: hostDir })).toBe(true);
+    expect(isPackageExportAvailable(`${packageName}/components`, { cwd: root })).toBe(true);
   });
 
   it('stays lenient for a package that is not installed (Vite may still resolve it)', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-not-installed-'));
-    tempDirs.push(root);
-    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'host' }));
+    const root = createTempProject({ 'package.json': { name: 'host' } });
 
     expect(isPackageExportAvailable('mf-test-does-not-exist', { cwd: root })).toBe(true);
   });
 });
 
 describe('getPackageExportSpecifiersForFile', () => {
-  const tempDirs: string[] = [];
+  function installPackage(packageName: string, exports: unknown): string {
+    const root = createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg(packageName, { exports }),
+    });
 
-  afterEach(() => {
-    for (const dir of tempDirs) {
-      rmSync(dir, { force: true, recursive: true });
-    }
-  });
-
-  function installPackage(label: string, packageName: string, exports: unknown): string {
-    const root = mkdtempSync(path.join(tmpdir(), `mf-vite-${label}-`));
-    tempDirs.push(root);
-
-    const hostDir = path.join(root, 'apps/host');
-    const packageDir = path.join(hostDir, 'node_modules', packageName);
-    mkdirSync(packageDir, { recursive: true });
-    writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(
-      path.join(packageDir, 'package.json'),
-      JSON.stringify({ name: packageName, exports })
-    );
-
-    return hostDir;
+    return root;
   }
 
   it('reverses a directory-remapping wildcard to the specifiers the package publishes', () => {
@@ -1025,7 +833,7 @@ describe('getPackageExportSpecifiersForFile', () => {
     // A specifier rebuilt from the path would be "pkg/dist/button.js", which resolves to
     // ./dist/dist/button.js — a file the package never exports.
     const packageName = 'mf-test-reverse-remap';
-    const hostDir = installPackage('reverse-remap', packageName, {
+    const hostDir = installPackage(packageName, {
       './*.js': { import: './dist/*.js' },
       './*': { import: './dist/*.js' },
     });
@@ -1039,7 +847,7 @@ describe('getPackageExportSpecifiersForFile', () => {
     // A caller taking the first match must pick the same specifier in every container, so the
     // longer pattern key wins the tie exactly as matchExportsSubpath breaks it.
     const packageName = 'mf-test-order';
-    const hostDir = installPackage('order', packageName, {
+    const hostDir = installPackage(packageName, {
       './*': './dist/*.js',
       './nested/*.js': './dist/nested/*.js',
       './nested/*': './dist/nested/*.js',
@@ -1052,7 +860,7 @@ describe('getPackageExportSpecifiersForFile', () => {
 
   it('prefers an exact key over a pattern that reaches the file under another name', () => {
     const packageName = 'mf-test-exact-first';
-    const hostDir = installPackage('exact-first', packageName, {
+    const hostDir = installPackage(packageName, {
       './alias': './dist/button.js',
       './*.js': './dist/*.js',
     });
@@ -1064,7 +872,7 @@ describe('getPackageExportSpecifiersForFile', () => {
 
   it('collapses keys that publish the file under the same specifier', () => {
     const packageName = 'mf-test-dedupe';
-    const hostDir = installPackage('dedupe', packageName, {
+    const hostDir = installPackage(packageName, {
       './button': './dist/button.js',
       './*': './dist/*.js',
     });
@@ -1077,7 +885,7 @@ describe('getPackageExportSpecifiersForFile', () => {
 
   it('maps a file the package exports at its own path', () => {
     const packageName = 'mf-test-flat-reverse';
-    const hostDir = installPackage('flat-reverse', packageName, {
+    const hostDir = installPackage(packageName, {
       './decorators.js': { import: './decorators.js' },
     });
 
@@ -1088,7 +896,7 @@ describe('getPackageExportSpecifiersForFile', () => {
 
   it('maps the package root when an export points at the file', () => {
     const packageName = 'mf-test-root-reverse';
-    const hostDir = installPackage('root-reverse', packageName, { '.': './dist/index.js' });
+    const hostDir = installPackage(packageName, { '.': './dist/index.js' });
 
     expect(
       getPackageExportSpecifiersForFile(packageName, 'dist/index.js', { cwd: hostDir })
@@ -1097,7 +905,7 @@ describe('getPackageExportSpecifiersForFile', () => {
 
   it('maps the root through exports that only carry conditions', () => {
     const packageName = 'mf-test-conditions-only';
-    const hostDir = installPackage('conditions-only', packageName, {
+    const hostDir = installPackage(packageName, {
       import: './dist/index.js',
       require: './dist/index.cjs',
     });
@@ -1109,7 +917,7 @@ describe('getPackageExportSpecifiersForFile', () => {
 
   it('honours the requested conditions', () => {
     const packageName = 'mf-test-conditions';
-    const hostDir = installPackage('conditions', packageName, {
+    const hostDir = installPackage(packageName, {
       './*': { browser: './browser/*.js', import: './dist/*.js' },
     });
 
@@ -1130,7 +938,7 @@ describe('getPackageExportSpecifiersForFile', () => {
 
   it('takes the first usable target from an array', () => {
     const packageName = 'mf-test-array';
-    const hostDir = installPackage('array', packageName, { './*': [{ import: './dist/*.js' }] });
+    const hostDir = installPackage(packageName, { './*': [{ import: './dist/*.js' }] });
 
     expect(
       getPackageExportSpecifiersForFile(packageName, 'dist/button.js', { cwd: hostDir })
@@ -1139,7 +947,7 @@ describe('getPackageExportSpecifiersForFile', () => {
 
   it('publishes nothing for a subpath an explicit null blocks', () => {
     const packageName = 'mf-test-null-blocked';
-    const hostDir = installPackage('null-blocked', packageName, {
+    const hostDir = installPackage(packageName, {
       './*.styles.js': null,
       './*.styles': null,
       './*.js': './dist/*.js',
@@ -1158,7 +966,7 @@ describe('getPackageExportSpecifiersForFile', () => {
 
   it('publishes nothing for a package internal that exports never name', () => {
     const packageName = 'mf-test-internal';
-    const hostDir = installPackage('internal', packageName, { '.': './dist/index.js' });
+    const hostDir = installPackage(packageName, { '.': './dist/index.js' });
 
     expect(
       getPackageExportSpecifiersForFile(packageName, 'dist/chunk-RANDOM.js', { cwd: hostDir })
@@ -1167,7 +975,7 @@ describe('getPackageExportSpecifiersForFile', () => {
 
   it('treats the path as the specifier when the package has no exports', () => {
     const packageName = 'mf-test-no-exports';
-    const hostDir = installPackage('no-exports', packageName, undefined);
+    const hostDir = installPackage(packageName, undefined);
 
     expect(
       getPackageExportSpecifiersForFile(packageName, 'lib/thing.js', { cwd: hostDir })
@@ -1176,7 +984,7 @@ describe('getPackageExportSpecifiersForFile', () => {
 
   it('maps a scoped package without losing the scope', () => {
     const packageName = '@mf-test/scoped';
-    const hostDir = installPackage('scoped', packageName, { './*.js': './dist/*.js' });
+    const hostDir = installPackage(packageName, { './*.js': './dist/*.js' });
 
     expect(
       getPackageExportSpecifiersForFile(packageName, 'dist/button.js', { cwd: hostDir })
@@ -1185,7 +993,7 @@ describe('getPackageExportSpecifiersForFile', () => {
 
   it('ignores a pattern whose target has no wildcard to reverse', () => {
     const packageName = 'mf-test-static-target';
-    const hostDir = installPackage('static-target', packageName, { './*': './dist/index.js' });
+    const hostDir = installPackage(packageName, { './*': './dist/index.js' });
 
     expect(
       getPackageExportSpecifiersForFile(packageName, 'dist/index.js', { cwd: hostDir })
@@ -1194,7 +1002,7 @@ describe('getPackageExportSpecifiersForFile', () => {
 
   it('handles an identity wildcard', () => {
     const packageName = 'mf-test-identity-reverse';
-    const hostDir = installPackage('identity-reverse', packageName, { './*': './*' });
+    const hostDir = installPackage(packageName, { './*': './*' });
 
     expect(
       getPackageExportSpecifiersForFile(packageName, 'nested/thing.js', { cwd: hostDir })
@@ -1203,32 +1011,16 @@ describe('getPackageExportSpecifiersForFile', () => {
 });
 
 describe('isPackageInstalled', () => {
-  const tempDirs: string[] = [];
-
-  afterEach(() => {
-    for (const dir of tempDirs) {
-      rmSync(dir, { force: true, recursive: true });
-    }
-  });
-
   it('reports an installed package and its subpaths', () => {
     const packageName = 'mf-test-installed';
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-installed-'));
-    tempDirs.push(root);
-
-    const packageDir = path.join(root, 'node_modules', packageName);
-    mkdirSync(packageDir, { recursive: true });
-    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(path.join(packageDir, 'package.json'), JSON.stringify({ name: packageName }));
+    const root = createTempProject({ 'package.json': { name: 'host' }, ...pkg(packageName) });
 
     expect(isPackageInstalled(packageName, { cwd: root })).toBe(true);
     expect(isPackageInstalled(`${packageName}/button`, { cwd: root })).toBe(true);
   });
 
   it('rejects a package that is not installed', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-vite-not-installed-'));
-    tempDirs.push(root);
-    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'host' }));
+    const root = createTempProject({ 'package.json': { name: 'host' } });
 
     expect(isPackageInstalled('mf-test-does-not-exist', { cwd: root })).toBe(false);
   });
@@ -1246,25 +1038,13 @@ describe('resolveImportPath', () => {
 });
 
 describe('resolveModulePath', () => {
-  const tempDirs: string[] = [];
-
-  afterEach(() => {
-    for (const dir of tempDirs.splice(0)) {
-      rmSync(dir, { force: true, recursive: true });
-    }
-  });
-
   function createProject() {
-    const root = realpathSync(mkdtempSync(path.join(tmpdir(), 'mf-vite-resolve-module-')));
-    tempDirs.push(root);
-    const writePackage = (dir: string, name: string) => {
-      mkdirSync(path.join(root, dir), { recursive: true });
-      writeFileSync(
-        path.join(root, dir, 'package.json'),
-        JSON.stringify({ name, exports: { '.': './index.js', './sub': './index.js' } })
-      );
-      writeFileSync(path.join(root, dir, 'index.js'), '');
-    };
+    const root = createTempProject();
+    const writePackage = (dir: string, name: string) =>
+      writeFiles(root, {
+        [`${dir}/package.json`]: { name, exports: { '.': './index.js', './sub': './index.js' } },
+        [`${dir}/index.js`]: '',
+      });
     writePackage('apps/host', 'host');
     writePackage('node_modules/@mf-test/hoisted', '@mf-test/hoisted');
     writePackage('global/mf-test-global', 'mf-test-global');

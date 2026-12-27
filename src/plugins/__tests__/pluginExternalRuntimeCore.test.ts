@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { UserConfig } from 'vite';
+import { createTempProject } from '../../utils/__tests__/tempProject';
 import pluginExternalRuntimeCore, {
   EXTERNAL_RUNTIME_CORE_VIRTUAL_ID,
   RUNTIME_CORE_PACKAGE,
@@ -53,8 +54,6 @@ describe('pluginExternalRuntimeCore', () => {
   });
 
   it('allows evaluating the shim before the host global is published', async () => {
-    const { mkdtemp, writeFile, rm } = await import('node:fs/promises');
-    const { tmpdir } = await import('node:os');
     const { join } = await import('node:path');
     const { pathToFileURL } = await import('node:url');
 
@@ -69,9 +68,7 @@ describe('pluginExternalRuntimeCore', () => {
     const previous = globalRef._FEDERATION_RUNTIME_CORE;
     delete globalRef._FEDERATION_RUNTIME_CORE;
 
-    const dir = await mkdtemp(join(tmpdir(), 'mf-external-runtime-'));
-    const file = join(dir, `shim-${Date.now()}.mjs`);
-    await writeFile(file, code, 'utf8');
+    const file = join(createTempProject({ 'shim.mjs': code }), 'shim.mjs');
 
     try {
       const ns = await import(pathToFileURL(file).href);
@@ -97,7 +94,6 @@ describe('pluginExternalRuntimeCore', () => {
     } finally {
       if (previous) globalRef._FEDERATION_RUNTIME_CORE = previous;
       else delete globalRef._FEDERATION_RUNTIME_CORE;
-      await rm(dir, { recursive: true, force: true });
     }
   });
 

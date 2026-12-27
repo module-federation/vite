@@ -5,9 +5,9 @@ import type {
   Rollup,
 } from 'vite';
 import { resolve, join } from 'node:path';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
+import { createTempProject, writeFiles } from '../../utils/__tests__/tempProject';
 import { getDefaultMockOptions } from '../../utils/__tests__/helpers';
 import { callHook } from '../../utils/__tests__/viteHookHelpers';
 import { normalizeModuleFederationOptions } from '../../utils/normalizeModuleFederationOptions';
@@ -29,15 +29,13 @@ describe('pluginProxyRemoteEntry', () => {
   ] as const)(
     'preserves the correct expose-entry behavior for %s',
     async (_name, rootPath, activeStart, leafManifest, shouldEmit) => {
-      const packageRoot = mkdtempSync(join(tmpdir(), 'mf-start-root-'));
+      const packageRoot = createTempProject({
+        'package.json': { dependencies: { '@tanstack/react-start': '1.169.4' } },
+      });
       const root = resolve(packageRoot, rootPath);
       mkdirSync(root, { recursive: true });
-      writeFileSync(
-        join(packageRoot, 'package.json'),
-        JSON.stringify({ dependencies: { '@tanstack/react-start': '1.169.4' } })
-      );
       if (root !== packageRoot && leafManifest) {
-        writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'plain-vite-app' }));
+        writeFiles(root, { 'package.json': { name: 'plain-vite-app' } });
       }
       const options = normalizeModuleFederationOptions({
         name: 'remote',
@@ -57,29 +55,25 @@ describe('pluginProxyRemoteEntry', () => {
           return 'expose';
         },
       } as unknown as Rollup.PluginContext;
-      try {
-        callHook(
-          plugin.config,
-          {} as ConfigPluginContext,
-          {},
-          { command: 'build', mode: 'production' }
-        );
-        callHook(
-          plugin.configResolved,
-          {} as MinimalPluginContextWithoutEnvironment,
-          {
-            root,
-            base: '/',
-            plugins: activeStart ? [{ name: 'tanstack-start-core:config' }] : [],
-          } as unknown as ResolvedConfig
-        );
+      callHook(
+        plugin.config,
+        {} as ConfigPluginContext,
+        {},
+        { command: 'build', mode: 'production' }
+      );
+      callHook(
+        plugin.configResolved,
+        {} as MinimalPluginContextWithoutEnvironment,
+        {
+          root,
+          base: '/',
+          plugins: activeStart ? [{ name: 'tanstack-start-core:config' }] : [],
+        } as unknown as ResolvedConfig
+      );
 
-        await callHook(plugin.buildStart, context, {} as Rollup.NormalizedInputOptions);
+      await callHook(plugin.buildStart, context, {} as Rollup.NormalizedInputOptions);
 
-        expect(emitted).toEqual(shouldEmit ? [{ type: 'chunk', id: exposedId }] : []);
-      } finally {
-        rmSync(packageRoot, { recursive: true, force: true });
-      }
+      expect(emitted).toEqual(shouldEmit ? [{ type: 'chunk', id: exposedId }] : []);
     }
   );
 

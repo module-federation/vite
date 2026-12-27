@@ -1,5 +1,4 @@
 import * as fs from 'node:fs';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type {
@@ -17,6 +16,7 @@ import type {
   ResolvedConfig,
   Rollup,
 } from 'vite';
+import { createTempProject, writeFiles } from '../../utils/__tests__/tempProject';
 import {
   createSharedConfig,
   getDefaultMockOptions,
@@ -1301,16 +1301,12 @@ describe('pluginMFManifest', () => {
 
   it('repoints an on-disk manifest at the SSR entry emitted by a standalone SSR build', async () => {
     const fs = await import('node:fs');
-    const os = await import('node:os');
     const path = await import('node:path');
-    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-manifest-ssr-'));
+    const outDir = createTempProject();
     const write = (name: string, ssrName: string) =>
-      fs.writeFileSync(
-        path.join(outDir, name),
-        JSON.stringify({
-          metaData: { ssrRemoteEntry: { name: ssrName, path: '', type: 'module' } },
-        })
-      );
+      writeFiles(outDir, {
+        [name]: { metaData: { ssrRemoteEntry: { name: ssrName, path: '', type: 'module' } } },
+      });
     write('mf-manifest.json', 'remoteEntry.ssr.js');
     write('mf-stats.json', 'remoteEntry.ssr.js');
 
@@ -1355,8 +1351,7 @@ describe('pluginMFManifest', () => {
     expect(read('mf-manifest.json')).toBe('remoteEntry.ssr.js');
 
     // The client build omits the entry; a later SSR build adds it (#1403).
-    fs.writeFileSync(path.join(outDir, 'mf-manifest.json'), JSON.stringify({ metaData: {} }));
-    fs.writeFileSync(path.join(outDir, 'remoteEntry.ssr.js'), '');
+    writeFiles(outDir, { 'mf-manifest.json': { metaData: {} }, 'remoteEntry.ssr.js': '' });
     runWriteBundle(makePlugin('remoteEntry.js'), 'ssr');
     expect(
       JSON.parse(fs.readFileSync(path.join(outDir, 'mf-manifest.json'), 'utf8')).metaData
@@ -1365,7 +1360,7 @@ describe('pluginMFManifest', () => {
     fs.rmSync(path.join(outDir, 'remoteEntry.ssr.js'));
     write('mf-manifest.json', 'remoteEntry.ssr.js');
 
-    fs.writeFileSync(path.join(outDir, 'remoteEntry.server.ssr.js'), '');
+    writeFiles(outDir, { 'remoteEntry.server.ssr.js': '' });
     // A client build whose own SSR name is not on disk leaves it alone.
     runWriteBundle(makePlugin('remoteEntry.js'), 'client');
     expect(read('mf-manifest.json')).toBe('remoteEntry.ssr.js');
@@ -1385,8 +1380,6 @@ describe('pluginMFManifest', () => {
     write('mf-manifest.json', 'remoteEntry.ssr.js');
     runWriteBundle(makePlugin('remoteEntry.server.js', { ssr: 'src/entry-server.tsx' }));
     expect(read('mf-manifest.json')).toBe('remoteEntry.server.ssr.js');
-
-    fs.rmSync(outDir, { recursive: true, force: true });
   });
 
   it('preserves publicPath "auto" in manifest metaData', async () => {
@@ -1518,7 +1511,7 @@ describe('getBuildVersion', () => {
   let root: string;
 
   beforeEach(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-build-version-'));
+    tmpDir = createTempProject();
     root = path.join(tmpDir, 'project');
     fs.mkdirSync(root);
     vi.stubEnv('MF_BUILD_VERSION', undefined);
@@ -1526,7 +1519,6 @@ describe('getBuildVersion', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
   const writePackageJson = (dir: string, content: string) =>

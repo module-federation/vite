@@ -1,6 +1,3 @@
-import fs from 'fs';
-import os from 'os';
-import path from 'path';
 import { EventEmitter } from 'events';
 import { PassThrough } from 'stream';
 import type { IncomingMessage, ServerResponse } from 'http';
@@ -14,6 +11,7 @@ import type {
   ViteDevServer,
   Rollup,
 } from 'vite';
+import { createTempProject } from '../../utils/__tests__/tempProject';
 import { normalizeModuleFederationOptions } from '../../utils/normalizeModuleFederationOptions';
 import { callHook } from '../../utils/__tests__/viteHookHelpers';
 
@@ -157,14 +155,13 @@ describe('pluginDts build', () => {
   });
 
   it('serves dev dts assets from stable public paths', async () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-dts-assets-'));
-    const distDir = path.join(tempDir, 'dist');
-    fs.mkdirSync(distDir, { recursive: true });
-    fs.writeFileSync(path.join(distDir, '.dev-server.d.ts'), 'export type RemoteKeys = never;\n');
+    const root = createTempProject({
+      'dist/.dev-server.d.ts': 'export type RemoteKeys = never;\n',
+    });
 
     const middleware = createDevDtsAssetMiddleware(
       getDevDtsAssetPaths({
-        root: tempDir,
+        root,
         outputDir: 'dist',
         publicTypesFolder: '@mf-types',
         base: '/foo/',
@@ -201,10 +198,10 @@ describe('pluginDts build', () => {
   });
 
   it('returns 404 for missing public dev dts assets instead of falling through', () => {
-    const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-dts-missing-'));
+    const root = createTempProject();
     const middleware = createDevDtsAssetMiddleware(
       getDevDtsAssetPaths({
-        root: tempDir,
+        root,
         outputDir: 'dist',
         publicTypesFolder: '@mf-types',
         base: '/',

@@ -1,7 +1,5 @@
-import { mkdtempSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { createTempProject } from './tempProject';
 import {
   collectRemoteImports,
   exposeEntryName,
@@ -106,19 +104,17 @@ describe('hostProvidesAllShared manifest', () => {
   });
 
   it('reads a manifest from disk and rejects a runtime remote', async () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-importmap-'));
-    writeFileSync(path.join(root, 'mf-manifest.json'), JSON.stringify(manifest));
-    writeFileSync(
-      path.join(root, 'runtime-manifest.json'),
-      JSON.stringify({
+    const root = createTempProject({
+      'mf-manifest.json': manifest,
+      'runtime-manifest.json': {
         ...manifest,
         metaData: {
           ...manifest.metaData,
           remoteEntry: { name: 'remoteEntry.js', path: '', type: 'module' },
         },
-      })
-    );
-    writeFileSync(path.join(root, 'other.json'), JSON.stringify({ name: 'x' }));
+      },
+      'other.json': { name: 'x' },
+    });
 
     await expect(readHostProvidesAllSharedManifest('mf-manifest.json', root)).resolves.toEqual(
       manifest
@@ -132,11 +128,9 @@ describe('hostProvidesAllShared manifest', () => {
   });
 
   it('collects one import-map entry per expose, resolved against the manifest location', async () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-importmap-'));
-    writeFileSync(
-      path.join(root, 'mf-manifest.json'),
-      JSON.stringify(withPublicPath('http://cdn.test/remote/'))
-    );
+    const root = createTempProject({
+      'mf-manifest.json': withPublicPath('http://cdn.test/remote/'),
+    });
 
     await expect(
       collectRemoteImports({ r: { name: 'r', entry: 'mf-manifest.json' } }, root)

@@ -1,7 +1,6 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
-import { tmpdir } from 'node:os';
 import * as path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createTempProject, writeFiles } from './tempProject';
 import { shareItem } from './helpers';
 import { getImportedLocalShares, getLocalShareSourceFile } from '../localShareImports';
 import type { ShareItem } from '../normalizeModuleFederationOptions';
@@ -19,29 +18,15 @@ describe('local share source files', () => {
   let root: string;
 
   beforeEach(() => {
-    root = mkdtempSync(path.join(tmpdir(), 'mf-local-share-'));
-    mkdirSync(path.join(root, 'src', 'reducers'), { recursive: true });
-    writeFileSync(
-      path.join(root, 'src', 'slice.ts'),
-      "import { createSlice } from '@reduxjs/toolkit';\n"
-    );
-    writeFileSync(
-      path.join(root, 'src', 'reducers', 'index.ts'),
-      "export { default as counter } from './counter';\n"
-    );
-    writeFileSync(
-      path.join(root, 'src', 'reducers', 'counter.ts'),
-      "import { counter } from '../slice.js';\nimport type { Store } from 'app/store';\nexport default counter;\n"
-    );
-    writeFileSync(
-      path.join(root, 'src', 'store.ts'),
-      "import { configureStore } from '@reduxjs/toolkit';\nimport reducers from 'app/reducers';\nimport { helper } from './helper';\n"
-    );
-    writeFileSync(path.join(root, 'src', 'helper.ts'), "import { counter } from 'app/slice';\n");
-  });
-
-  afterEach(() => {
-    rmSync(root, { recursive: true, force: true });
+    root = createTempProject({
+      'src/slice.ts': "import { createSlice } from '@reduxjs/toolkit';\n",
+      'src/reducers/index.ts': "export { default as counter } from './counter';\n",
+      'src/reducers/counter.ts':
+        "import { counter } from '../slice.js';\nimport type { Store } from 'app/store';\nexport default counter;\n",
+      'src/store.ts':
+        "import { configureStore } from '@reduxjs/toolkit';\nimport reducers from 'app/reducers';\nimport { helper } from './helper';\n",
+      'src/helper.ts': "import { counter } from 'app/slice';\n",
+    });
   });
 
   it('resolves a path import of a share whose package is not installed', () => {
@@ -95,15 +80,14 @@ describe('local share source files', () => {
   });
 
   it('only follows the static, non-type imports a source evaluates', () => {
-    writeFileSync(
-      path.join(root, 'src', 'store.ts'),
-      [
+    writeFiles(root, {
+      'src/store.ts': [
         "import { type Store, type State } from 'app/reducers';",
         'const s = "import x from \'app/reducers\'";',
         "const lazy = () => import('app/reducers');",
         "const url = 'http://example.com//path'; import { helper } from './helper';",
-      ].join('\n')
-    );
+      ].join('\n'),
+    });
     const localShareFiles = new Map([
       ['app/slice', path.join(root, 'src', 'slice.ts')],
       ['app/reducers', path.join(root, 'src', 'reducers', 'index.ts')],

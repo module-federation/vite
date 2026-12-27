@@ -1,4 +1,6 @@
+import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTempProject } from '../../utils/__tests__/tempProject';
 import { createSharedConfig, shareItem } from '../../utils/__tests__/helpers';
 import type { NormalizedModuleFederationOptions } from '../../utils/normalizeModuleFederationOptions';
 
@@ -1959,19 +1961,12 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('materializes local shares after the packages they may import and after the local shares they import', async () => {
-    const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import('fs');
-    const { tmpdir } = await import('node:os');
-    const path = await import('node:path');
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-local-shares-'));
-    mkdirSync(path.join(root, 'src'));
-    writeFileSync(
-      path.join(root, 'src', 'slice.ts'),
-      "import { createSlice } from '@reduxjs/toolkit';\nexport const counter = createSlice({ name: 'counter', initialState: 0, reducers: {} });\n"
-    );
-    writeFileSync(
-      path.join(root, 'src', 'store.ts'),
-      "import { configureStore } from '@reduxjs/toolkit';\nimport { counter } from 'app/slice';\nexport default configureStore({ reducer: counter.reducer });\n"
-    );
+    const root = createTempProject({
+      'src/slice.ts':
+        "import { createSlice } from '@reduxjs/toolkit';\nexport const counter = createSlice({ name: 'counter', initialState: 0, reducers: {} });\n",
+      'src/store.ts':
+        "import { configureStore } from '@reduxjs/toolkit';\nimport { counter } from 'app/slice';\nexport default configureStore({ reducer: counter.reducer });\n",
+    });
     localShareFilesMock['app/slice'] = path.join(root, 'src', 'slice.ts');
     localShareFilesMock['app/store'] = path.join(root, 'src', 'store.ts');
     const share = (name: string) => shareItem(name, { singleton: true });
@@ -2013,21 +2008,14 @@ describe('virtualRemoteEntry', () => {
     } finally {
       delete localShareFilesMock['app/slice'];
       delete localShareFilesMock['app/store'];
-      rmSync(root, { recursive: true, force: true });
     }
   });
 
   it('materializes the local shares a materialized local share imports', async () => {
-    const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import('fs');
-    const { tmpdir } = await import('node:os');
-    const path = await import('node:path');
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-local-shares-'));
-    mkdirSync(path.join(root, 'src'));
-    writeFileSync(path.join(root, 'src', 'slice.ts'), 'export const counter = 1;\n');
-    writeFileSync(
-      path.join(root, 'src', 'store.ts'),
-      "import { counter } from 'app/slice';\nexport default counter;\n"
-    );
+    const root = createTempProject({
+      'src/slice.ts': 'export const counter = 1;\n',
+      'src/store.ts': "import { counter } from 'app/slice';\nexport default counter;\n",
+    });
     localShareFilesMock['app/slice'] = path.join(root, 'src', 'slice.ts');
     localShareFilesMock['app/store'] = path.join(root, 'src', 'store.ts');
     const share = (name: string) => shareItem(name, { singleton: true });
@@ -2050,7 +2038,6 @@ describe('virtualRemoteEntry', () => {
     } finally {
       delete localShareFilesMock['app/slice'];
       delete localShareFilesMock['app/store'];
-      rmSync(root, { recursive: true, force: true });
     }
   });
 

@@ -1,15 +1,14 @@
-import { mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { createTempProject } from './tempProject';
 import ssrEntryLoaderPlugin from '../ssrEntryLoader';
 
 describe('ssrEntryLoaderPlugin — resolvedShared and createRequire', () => {
   it('gives imports and createRequire the same pinned shared module', async () => {
     // A name Node cannot resolve from the temp dir, so only the pin can find it.
-    const pinned = join(realpathSync(mkdtempSync(join(tmpdir(), 'mf-ssr-pinned-'))), 'shared.cjs');
-    writeFileSync(pinned, 'module.exports = { marker: "pinned" };');
+    const root = createTempProject({ 'shared.cjs': 'module.exports = { marker: "pinned" };' });
+    const pinned = join(root, 'shared.cjs');
     // Rolldown's runtime helper next to a plain import of the same shared package.
     const entrySource = [
       'import shared from "mf-ssr-pinned-shared";',

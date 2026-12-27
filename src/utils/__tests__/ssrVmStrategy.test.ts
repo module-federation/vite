@@ -11,8 +11,10 @@
  * Like ssrEntryLoader, ssrVmStrategy keeps module-level caches, so tests use
  * vi.resetModules() + dynamic import for a fresh instance.
  */
+import path from 'node:path';
 import { build } from 'tsdown';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { createTempProject, pkg } from './tempProject';
 import { createSharedConfig } from './helpers';
 import { findSharedKey } from '../../plugins/pluginProxySharedModule_preBuild';
 import { findVmSharedKey } from '../ssrVmStrategy';
@@ -53,38 +55,29 @@ async function freshStrategy() {
   return await import('../ssrVmStrategy');
 }
 
-async function createFallbackSharedModule(prefix: string): Promise<string> {
-  const { mkdtempSync, writeFileSync } = await import('fs');
-  const { tmpdir } = await import('os');
-  const { join } = await import('path');
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  const file = join(dir, 'fallback.mjs');
-  writeFileSync(file, 'export const value = "fallback";', 'utf8');
-  return file;
+function createFallbackSharedModule(): string {
+  const root = createTempProject({ 'fallback.mjs': 'export const value = "fallback";' });
+  return path.join(root, 'fallback.mjs');
 }
 
-async function createFallbackWildcardPackage(prefix: string): Promise<string> {
-  const { mkdirSync, mkdtempSync, writeFileSync } = await import('fs');
-  const { tmpdir } = await import('os');
-  const { join } = await import('path');
-  const dir = mkdtempSync(join(tmpdir(), prefix));
-  const packageDir = join(dir, 'node_modules', '@scope', 'ui');
-  mkdirSync(packageDir, { recursive: true });
-  writeFileSync(
-    join(packageDir, 'package.json'),
-    JSON.stringify({
-      name: '@scope/ui',
-      exports: {
-        '.': './index.mjs',
-        './button': { require: './button.cjs', import: './button.mjs' },
+function createFallbackWildcardPackage(): string {
+  const root = createTempProject(
+    pkg(
+      '@scope/ui',
+      {
+        exports: {
+          '.': './index.mjs',
+          './button': { require: './button.cjs', import: './button.mjs' },
+        },
       },
-    }),
-    'utf8'
+      {
+        'index.mjs': 'export const value = "index";',
+        'button.mjs': 'export const value = "fallback";',
+        'button.cjs': 'exports.value = "cjs";',
+      }
+    )
   );
-  writeFileSync(join(packageDir, 'index.mjs'), 'export const value = "index";', 'utf8');
-  writeFileSync(join(packageDir, 'button.mjs'), 'export const value = "fallback";', 'utf8');
-  writeFileSync(join(packageDir, 'button.cjs'), 'exports.value = "cjs";', 'utf8');
-  return join(packageDir, 'index.mjs');
+  return path.join(root, 'node_modules/@scope/ui/index.mjs');
 }
 
 const baseOptions = {
@@ -382,7 +375,7 @@ describe.skipIf(!hasVmModules)('ssrVmStrategy — module graph evaluation', () =
   });
 
   it('negotiates static and dynamic common shared subpaths through the parent share', async () => {
-    const fallbackFile = await createFallbackSharedModule('mf-vm-subpath-');
+    const fallbackFile = createFallbackSharedModule();
 
     global.fetch = makeFetchMock({
       'http://localhost:5001/remoteEntry.ssr.js': {
@@ -418,7 +411,7 @@ describe.skipIf(!hasVmModules)('ssrVmStrategy — module graph evaluation', () =
   });
 
   it('prefers an explicit shared subpath configuration over its parent', async () => {
-    const fallbackFile = await createFallbackSharedModule('mf-vm-explicit-subpath-');
+    const fallbackFile = createFallbackSharedModule();
 
     global.fetch = makeFetchMock({
       'http://localhost:5001/remoteEntry.ssr.js': {
@@ -453,7 +446,7 @@ describe.skipIf(!hasVmModules)('ssrVmStrategy — module graph evaluation', () =
   });
 
   it('matches wildcard shared packages', async () => {
-    const fallbackFile = await createFallbackSharedModule('mf-vm-wildcard-');
+    const fallbackFile = createFallbackSharedModule();
 
     global.fetch = makeFetchMock({
       'http://localhost:5001/remoteEntry.ssr.js': {
@@ -485,7 +478,7 @@ describe.skipIf(!hasVmModules)('ssrVmStrategy — module graph evaluation', () =
   it.skipIf(!hasVmModules)(
     'resolves a wildcard shared concrete subpath from the host map with ESM conditions',
     async () => {
-      const packageEntry = await createFallbackWildcardPackage('mf-vm-wildcard-fallback-');
+      const packageEntry = createFallbackWildcardPackage();
 
       global.fetch = makeFetchMock({
         'http://localhost:5001/remoteEntry.ssr.js': {
@@ -505,7 +498,7 @@ describe.skipIf(!hasVmModules)('ssrVmStrategy — module graph evaluation', () =
   );
 
   it('does not negotiate common shared subpaths when the parent uses import:false', async () => {
-    const fallbackFile = await createFallbackSharedModule('mf-vm-import-false-subpath-');
+    const fallbackFile = createFallbackSharedModule();
 
     global.fetch = makeFetchMock({
       'http://localhost:5001/remoteEntry.ssr.js': {
@@ -537,7 +530,7 @@ describe.skipIf(!hasVmModules)('ssrVmStrategy — module graph evaluation', () =
   });
 
   it('prefers the longest trailing-slash wildcard when scopes differ', async () => {
-    const fallbackFile = await createFallbackSharedModule('mf-vm-wildcard-longest-');
+    const fallbackFile = createFallbackSharedModule();
 
     global.fetch = makeFetchMock({
       'http://localhost:5001/remoteEntry.ssr.js': {
@@ -574,7 +567,7 @@ describe.skipIf(!hasVmModules)('ssrVmStrategy — module graph evaluation', () =
   });
 
   it('does not treat arbitrary package subpaths as parent shared modules', async () => {
-    const fallbackFile = await createFallbackSharedModule('mf-vm-unmatched-subpath-');
+    const fallbackFile = createFallbackSharedModule();
 
     global.fetch = makeFetchMock({
       'http://localhost:5001/remoteEntry.ssr.js': {
@@ -698,12 +691,8 @@ describe.skipIf(!hasVmModules)('ssrVmStrategy — module graph evaluation', () =
   });
 
   it('falls back to the resolvedShared file map when no instance shares the package', async () => {
-    const { mkdtempSync, writeFileSync } = await import('fs');
-    const { tmpdir } = await import('os');
-    const { join } = await import('path');
-    const dir = mkdtempSync(join(tmpdir(), 'mf-vm-shared-'));
-    const sharedFile = join(dir, 'file-shared.mjs');
-    writeFileSync(sharedFile, 'export const v = "from-file";', 'utf8');
+    const root = createTempProject({ 'file-shared.mjs': 'export const v = "from-file";' });
+    const sharedFile = path.join(root, 'file-shared.mjs');
 
     global.fetch = makeFetchMock({
       'http://localhost:5001/remoteEntry.ssr.js': {
@@ -749,16 +738,13 @@ describe.skipIf(!hasVmModules)('ssrVmStrategy — module graph evaluation', () =
   });
 
   it('gives imports and createRequire the same resolvedShared module', async () => {
-    const { mkdirSync, mkdtempSync, realpathSync, writeFileSync } = await import('fs');
-    const { tmpdir } = await import('os');
-    const { join } = await import('path');
     // A name Node cannot resolve from the app root, so only the pin can find it.
     // Under node_modules so vitest externalizes it: an inlined file would give
     // `import` and `require` different module wrappers regardless of the pin.
-    const dir = join(realpathSync(mkdtempSync(join(tmpdir(), 'mf-vm-pinned-'))), 'node_modules');
-    mkdirSync(dir);
-    const pinned = join(dir, 'shared.cjs');
-    writeFileSync(pinned, 'module.exports = { marker: "pinned" };', 'utf8');
+    const root = createTempProject({
+      'node_modules/shared.cjs': 'module.exports = { marker: "pinned" };',
+    });
+    const pinned = path.join(root, 'node_modules/shared.cjs');
 
     global.fetch = makeFetchMock({
       'http://localhost:5001/remoteEntry.ssr.js': {
@@ -988,14 +974,12 @@ describe.skipIf(!hasVmModules)('ssrVmStrategy — module graph evaluation', () =
   });
 
   it('partitions module and namespace caches by resolved shares and scope', async () => {
-    const { mkdtempSync, writeFileSync } = await import('fs');
-    const { tmpdir } = await import('os');
-    const { join } = await import('path');
-    const dir = mkdtempSync(join(tmpdir(), 'mf-vm-cache-scope-'));
-    const firstShared = join(dir, 'first.mjs');
-    const secondShared = join(dir, 'second.mjs');
-    writeFileSync(firstShared, 'export const v = "first";', 'utf8');
-    writeFileSync(secondShared, 'export const v = "second";', 'utf8');
+    const root = createTempProject({
+      'first.mjs': 'export const v = "first";',
+      'second.mjs': 'export const v = "second";',
+    });
+    const firstShared = path.join(root, 'first.mjs');
+    const secondShared = path.join(root, 'second.mjs');
 
     const entryUrl = 'http://localhost:5001/remoteEntry.ssr.js';
     global.fetch = makeFetchMock({

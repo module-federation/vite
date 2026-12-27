@@ -1,7 +1,6 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createTempProject, writeFiles } from './tempProject';
 import { collectRemoteDependencies } from '../remoteDependencies';
 
 const isRemoteImport = (source: string) => source.startsWith('remote/');
@@ -9,19 +8,15 @@ const isRemoteImport = (source: string) => source.startsWith('remote/');
 describe('collectRemoteDependencies', () => {
   let root: string;
 
-  const writeModule = (name: string, code: string) => writeFileSync(path.join(root, name), code);
+  const writeModule = (name: string, code: string) => writeFiles(root, { [name]: code });
   const resolve = vi.fn(async (source: string) =>
     source.startsWith('./') ? { id: path.join(root, source) } : undefined
   );
   const context = { resolve, getModuleInfo: () => null };
 
   beforeEach(() => {
-    root = mkdtempSync(path.join(tmpdir(), 'mf-remote-dependencies-'));
+    root = createTempProject();
     resolve.mockClear();
-  });
-
-  afterEach(() => {
-    rmSync(root, { recursive: true, force: true });
   });
 
   it('collects sorted remotes once from a graph with cycles and shared modules', async () => {

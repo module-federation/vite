@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { mkdirSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import {
   mergeConfig,
@@ -13,6 +12,7 @@ import {
   type ViteBuilder,
 } from 'vite';
 import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+import { createTempProject, pkg, writeFiles } from '../utils/__tests__/tempProject';
 import { callHook } from '../utils/__tests__/viteHookHelpers';
 import {
   normalizeModuleFederationOptions,
@@ -1864,22 +1864,49 @@ describe('vite:module-federation-early-init', () => {
   });
 
   it('materializes shares imported by the entry graph but leaves configured-only shares lazy', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-entry-shares-'));
-    mkdirSync(path.join(root, 'src'));
-    writeFileSync(
-      path.join(root, 'index.html'),
-      '<script type="module" src="/src/main.ts"></script>'
-    );
-    writeFileSync(path.join(root, 'src/main.ts'), 'import("./App")');
-    writeFileSync(
-      path.join(root, 'src/App.tsx'),
-      'import React from "react"; export default React'
-    );
+    const root = createTempProject({
+      'index.html': '<script type="module" src="/src/main.ts"></script>',
+      'src/main.ts': 'import("./App")',
+      'src/App.tsx': 'import React from "react"; export default React',
+    });
 
-    try {
+    const plugins = federation({
+      name: 'entry-shares',
+      shared: { react: {}, vue: {} },
+    }) as Plugin[];
+    const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
+    const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
+      | (Plugin & { _options: NormalizedModuleFederationOptions })
+      | undefined;
+    if (!early || !owner) throw new Error('module federation plugins not found');
+
+    runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
+      command: 'serve',
+      mode: 'test',
+    });
+
+    const code = generateLocalSharedImportMap(owner._options);
+    expect(code).toMatch(/"react": \{[\s\S]*?materialize: true,/);
+    expect(code).toMatch(/"vue": \{[\s\S]*?materialize: false,/);
+  });
+
+  it.each([
+    { reactScope: 'default', materialized: true },
+    { reactScope: 'heavy-ui', materialized: false },
+  ])(
+    'only materializes package dependencies from the same share scope',
+    ({ reactScope, materialized }) => {
+      const root = createTempProject({
+        'index.html': '<script type="module" src="/src/main.ts"></script>',
+        'src/main.ts': 'import "react-dom"',
+      });
+
       const plugins = federation({
-        name: 'entry-shares',
-        shared: { react: {}, vue: {} },
+        name: 'entry-share-scope',
+        shared: {
+          react: { shareScope: reactScope },
+          'react-dom': { shareScope: 'default' },
+        },
       }) as Plugin[];
       const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
       const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
@@ -1893,52 +1920,8 @@ describe('vite:module-federation-early-init', () => {
       });
 
       const code = generateLocalSharedImportMap(owner._options);
-      expect(code).toMatch(/"react": \{[\s\S]*?materialize: true,/);
-      expect(code).toMatch(/"vue": \{[\s\S]*?materialize: false,/);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
-  it.each([
-    { reactScope: 'default', materialized: true },
-    { reactScope: 'heavy-ui', materialized: false },
-  ])(
-    'only materializes package dependencies from the same share scope',
-    ({ reactScope, materialized }) => {
-      const root = mkdtempSync(path.join(tmpdir(), 'mf-entry-share-scope-'));
-      mkdirSync(path.join(root, 'src'));
-      writeFileSync(
-        path.join(root, 'index.html'),
-        '<script type="module" src="/src/main.ts"></script>'
-      );
-      writeFileSync(path.join(root, 'src/main.ts'), 'import "react-dom"');
-
-      try {
-        const plugins = federation({
-          name: 'entry-share-scope',
-          shared: {
-            react: { shareScope: reactScope },
-            'react-dom': { shareScope: 'default' },
-          },
-        }) as Plugin[];
-        const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
-        const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
-          | (Plugin & { _options: NormalizedModuleFederationOptions })
-          | undefined;
-        if (!early || !owner) throw new Error('module federation plugins not found');
-
-        runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
-          command: 'serve',
-          mode: 'test',
-        });
-
-        const code = generateLocalSharedImportMap(owner._options);
-        expect(code).toMatch(/"react-dom": \{[\s\S]*?materialize: true,/);
-        expect(code).toMatch(new RegExp(`"react": \\{[\\s\\S]*?materialize: ${materialized},`));
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
+      expect(code).toMatch(/"react-dom": \{[\s\S]*?materialize: true,/);
+      expect(code).toMatch(new RegExp(`"react": \\{[\\s\\S]*?materialize: ${materialized},`));
     }
   );
 
@@ -1949,43 +1932,36 @@ describe('vite:module-federation-early-init', () => {
     // but never react-dom, so the root was not seeded before the subpath read
     // its loadShare wrapper (`Cannot set properties of undefined (setting
     // 'usingClientEntryPoint')`).
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-subpath-root-shares-'));
-    mkdirSync(path.join(root, 'src'));
-    writeFileSync(
-      path.join(root, 'index.html'),
-      '<script type="module" src="/src/main.ts"></script>'
-    );
-    writeFileSync(path.join(root, 'src/main.ts'), 'import { createRoot } from "react-dom/client"');
+    const root = createTempProject({
+      'index.html': '<script type="module" src="/src/main.ts"></script>',
+      'src/main.ts': 'import { createRoot } from "react-dom/client"',
+    });
 
-    try {
-      const plugins = federation({
-        name: 'subpath-root-shares',
-        shared: { 'react-dom': {}, vue: {} },
-      }) as Plugin[];
-      const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
-      const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
-        | (Plugin & { _options: NormalizedModuleFederationOptions })
-        | undefined;
-      if (!early || !owner) throw new Error('module federation plugins not found');
+    const plugins = federation({
+      name: 'subpath-root-shares',
+      shared: { 'react-dom': {}, vue: {} },
+    }) as Plugin[];
+    const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
+    const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
+      | (Plugin & { _options: NormalizedModuleFederationOptions })
+      | undefined;
+    if (!early || !owner) throw new Error('module federation plugins not found');
 
-      runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
-        command: 'serve',
-        mode: 'test',
-      });
+    runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
+      command: 'serve',
+      mode: 'test',
+    });
 
-      const code = generateLocalSharedImportMap(owner._options);
-      // Anchor on the entry's own `name:` so a lazy `[\s\S]*?` cannot slide
-      // forward into the next share's materialize flag.
-      const materializeOf = (key: string) =>
-        new RegExp(
-          `"${key.replace('/', '\\/')}": \\{\\s*name: "${key.replace('/', '\\/')}",[^{}]*?materialize: (true|false),`
-        ).exec(code)?.[1];
-      expect(materializeOf('react-dom/client')).toBe('true');
-      expect(materializeOf('react-dom')).toBe('true');
-      expect(materializeOf('vue')).toBe('false');
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const code = generateLocalSharedImportMap(owner._options);
+    // Anchor on the entry's own `name:` so a lazy `[\s\S]*?` cannot slide
+    // forward into the next share's materialize flag.
+    const materializeOf = (key: string) =>
+      new RegExp(
+        `"${key.replace('/', '\\/')}": \\{\\s*name: "${key.replace('/', '\\/')}",[^{}]*?materialize: (true|false),`
+      ).exec(code)?.[1];
+    expect(materializeOf('react-dom/client')).toBe('true');
+    expect(materializeOf('react-dom')).toBe('true');
+    expect(materializeOf('vue')).toBe('false');
   });
 
   it('does not materialize the root of a prefix share whose package has no root export', () => {
@@ -1993,13 +1969,10 @@ describe('vite:module-federation-early-init', () => {
     // `pkg/<subpath>` import seeded the root too. For a package whose
     // `exports` has no "." (only "./*"), an eager host then emitted
     // `import * as x from "<pkg>/index.js"`, a file that does not exist.
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-subpath-no-root-export-'));
-    mkdirSync(path.join(root, 'src'));
-    writeFileSync(
-      path.join(root, 'index.html'),
-      '<script type="module" src="/src/main.ts"></script>'
-    );
-    writeFileSync(path.join(root, 'src/main.ts'), 'import "no-root-pkg/button.js"');
+    const root = createTempProject({
+      'index.html': '<script type="module" src="/src/main.ts"></script>',
+      'src/main.ts': 'import "no-root-pkg/button.js"',
+    });
     const exportAvailableMock = vi.mocked(isPackageExportAvailable);
     const originalImplementation = exportAvailableMock.getMockImplementation()!;
     exportAvailableMock.mockImplementation((pkg, opts) =>
@@ -2027,43 +2000,35 @@ describe('vite:module-federation-early-init', () => {
       expect(code).not.toContain('"no-root-pkg": {');
     } finally {
       exportAvailableMock.mockReset();
-      rmSync(root, { recursive: true, force: true });
     }
   });
 
   it('does not materialize the unrequested root of a prefix-only share', () => {
     // Regression (#1645): `pkg/` also matches the bare `pkg`, so importing
     // `pkg/button` loaded the whole root barrel and its optional dependencies.
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-prefix-only-root-'));
-    mkdirSync(path.join(root, 'src'));
-    writeFileSync(
-      path.join(root, 'index.html'),
-      '<script type="module" src="/src/main.ts"></script>'
-    );
-    writeFileSync(path.join(root, 'src/main.ts'), 'import "prefix-only-pkg/button"');
+    const root = createTempProject({
+      'index.html': '<script type="module" src="/src/main.ts"></script>',
+      'src/main.ts': 'import "prefix-only-pkg/button"',
+    });
 
-    try {
-      const plugins = federation({
-        name: 'prefix-only-root',
-        shared: { 'prefix-only-pkg/': {} },
-      }) as Plugin[];
-      const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
-      const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
-        | (Plugin & { _options: NormalizedModuleFederationOptions })
-        | undefined;
-      if (!early || !owner) throw new Error('module federation plugins not found');
+    const plugins = federation({
+      name: 'prefix-only-root',
+      shared: { 'prefix-only-pkg/': {} },
+    }) as Plugin[];
+    const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
+    const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
+      | (Plugin & { _options: NormalizedModuleFederationOptions })
+      | undefined;
+    if (!early || !owner) throw new Error('module federation plugins not found');
 
-      runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
-        command: 'serve',
-        mode: 'test',
-      });
+    runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
+      command: 'serve',
+      mode: 'test',
+    });
 
-      const code = generateLocalSharedImportMap(owner._options);
-      expect(code).toContain('"prefix-only-pkg/button": {');
-      expect(code).not.toContain('"prefix-only-pkg": {');
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const code = generateLocalSharedImportMap(owner._options);
+    expect(code).toContain('"prefix-only-pkg/button": {');
+    expect(code).not.toContain('"prefix-only-pkg": {');
   });
 
   it('materializes the automatic JSX runtime a JSX entry graph imports, and its root package', () => {
@@ -2075,50 +2040,43 @@ describe('vite:module-federation-early-init', () => {
     // warm. On a warm dev server the share stayed unmaterialized, init() never
     // seeded it, and its loadShare wrapper handed the entry an undefined
     // binding (`_jsxDEV is not a function`).
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-jsx-runtime-shares-'));
-    mkdirSync(path.join(root, 'src'));
-    writeFileSync(
-      path.join(root, 'index.html'),
-      '<script type="module" src="/src/main.jsx"></script>'
-    );
-    // Deliberately names neither react nor its JSX runtime: the only import of
-    // either is the one the JSX transform injects.
-    writeFileSync(path.join(root, 'src/main.jsx'), 'export default <div />');
+    const root = createTempProject({
+      'index.html': '<script type="module" src="/src/main.jsx"></script>',
+      // Deliberately names neither react nor its JSX runtime: the only import of
+      // either is the one the JSX transform injects.
+      'src/main.jsx': 'export default <div />',
+    });
 
-    try {
-      const plugins = federation({
-        name: 'jsx-runtime-shares',
-        shared: { react: {}, vue: {} },
-      }) as Plugin[];
-      const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
-      const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
-        | (Plugin & { _options: NormalizedModuleFederationOptions })
-        | undefined;
-      if (!early || !owner) throw new Error('module federation plugins not found');
+    const plugins = federation({
+      name: 'jsx-runtime-shares',
+      shared: { react: {}, vue: {} },
+    }) as Plugin[];
+    const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
+    const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
+      | (Plugin & { _options: NormalizedModuleFederationOptions })
+      | undefined;
+    if (!early || !owner) throw new Error('module federation plugins not found');
 
-      runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
+    runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
+      command: 'serve',
+      mode: 'test',
+    });
+    callHook(
+      early.configResolved,
+      {} as MinimalPluginContextWithoutEnvironment,
+      {
+        root,
         command: 'serve',
-        mode: 'test',
-      });
-      callHook(
-        early.configResolved,
-        {} as MinimalPluginContextWithoutEnvironment,
-        {
-          root,
-          command: 'serve',
-          oxc: { jsx: { runtime: 'automatic', importSource: 'react', development: true } },
-        } as ResolvedConfig
-      );
+        oxc: { jsx: { runtime: 'automatic', importSource: 'react', development: true } },
+      } as ResolvedConfig
+    );
 
-      const code = generateLocalSharedImportMap(owner._options);
-      expect(code).toMatch(/"react\/jsx-dev-runtime": \{[\s\S]*?materialize: true,/);
-      // The subpath is served by its root package, so the root comes with it.
-      expect(code).toMatch(/"react": \{[\s\S]*?materialize: true,/);
-      // A configured share nothing imports still stays lazy.
-      expect(code).toMatch(/"vue": \{[\s\S]*?materialize: false,/);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const code = generateLocalSharedImportMap(owner._options);
+    expect(code).toMatch(/"react\/jsx-dev-runtime": \{[\s\S]*?materialize: true,/);
+    // The subpath is served by its root package, so the root comes with it.
+    expect(code).toMatch(/"react": \{[\s\S]*?materialize: true,/);
+    // A configured share nothing imports still stays lazy.
+    expect(code).toMatch(/"vue": \{[\s\S]*?materialize: false,/);
   });
 
   it.each([
@@ -2137,366 +2095,302 @@ describe('vite:module-federation-early-init', () => {
       lazy: ['react', 'react/jsx-dev-runtime'],
     },
   ])('respects $name when materializing JSX shares', ({ jsx, shared, materialized, lazy }) => {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-configured-jsx-runtime-'));
-    mkdirSync(path.join(root, 'src'));
-    writeFileSync(
-      path.join(root, 'index.html'),
-      '<script type="module" src="/src/main.jsx"></script>'
+    const root = createTempProject({
+      'index.html': '<script type="module" src="/src/main.jsx"></script>',
+      'src/main.jsx': 'export default <div />',
+    });
+
+    const plugins = federation({
+      name: 'configured-jsx-runtime',
+      shared: shared as ModuleFederationOptions['shared'],
+    }) as Plugin[];
+    const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
+    const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
+      | (Plugin & { _options: NormalizedModuleFederationOptions })
+      | undefined;
+    if (!early || !owner) throw new Error('module federation plugins not found');
+
+    runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
+      command: 'serve',
+      mode: 'test',
+    });
+    callHook(
+      early.configResolved,
+      {} as MinimalPluginContextWithoutEnvironment,
+      { root, command: 'serve', oxc: { jsx } } as ResolvedConfig
     );
-    writeFileSync(path.join(root, 'src/main.jsx'), 'export default <div />');
 
-    try {
-      const plugins = federation({
-        name: 'configured-jsx-runtime',
-        shared: shared as ModuleFederationOptions['shared'],
-      }) as Plugin[];
-      const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
-      const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
-        | (Plugin & { _options: NormalizedModuleFederationOptions })
-        | undefined;
-      if (!early || !owner) throw new Error('module federation plugins not found');
-
-      runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
-        command: 'serve',
-        mode: 'test',
-      });
-      callHook(
-        early.configResolved,
-        {} as MinimalPluginContextWithoutEnvironment,
-        { root, command: 'serve', oxc: { jsx } } as ResolvedConfig
+    const code = generateLocalSharedImportMap(owner._options);
+    for (const share of materialized) {
+      expect(code).toMatch(
+        new RegExp(`${share.replace('/', '\\/')}": \\{[\\s\\S]*?materialize: true,`)
       );
-
-      const code = generateLocalSharedImportMap(owner._options);
-      for (const share of materialized) {
-        expect(code).toMatch(
-          new RegExp(`${share.replace('/', '\\/')}": \\{[\\s\\S]*?materialize: true,`)
-        );
-      }
-      for (const share of lazy) {
-        expect(code).toMatch(
-          new RegExp(`${share.replace('/', '\\/')}": \\{[\\s\\S]*?materialize: false,`)
-        );
-      }
-    } finally {
-      rmSync(root, { recursive: true, force: true });
+    }
+    for (const share of lazy) {
+      expect(code).toMatch(
+        new RegExp(`${share.replace('/', '\\/')}": \\{[\\s\\S]*?materialize: false,`)
+      );
     }
   });
 
   it('resolves directory imports in the entry graph to their index file', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-entry-dir-import-'));
-    mkdirSync(path.join(root, 'src'));
-    mkdirSync(path.join(root, 'src/provider'));
-    writeFileSync(
-      path.join(root, 'index.html'),
-      '<script type="module" src="/src/main.ts"></script>'
-    );
-    // A bare directory request: `src/provider` exists as a directory, so reading
-    // it as source would fail with EISDIR instead of picking up its index file.
-    writeFileSync(path.join(root, 'src/main.ts'), 'import { Provider } from "./provider"');
-    writeFileSync(
-      path.join(root, 'src/provider/index.ts'),
-      'import React from "react"; export const Provider = React'
-    );
+    const root = createTempProject({
+      'index.html': '<script type="module" src="/src/main.ts"></script>',
+      // A bare directory request: `src/provider` exists as a directory, so reading
+      // it as source would fail with EISDIR instead of picking up its index file.
+      'src/main.ts': 'import { Provider } from "./provider"',
+      'src/provider/index.ts': 'import React from "react"; export const Provider = React',
+    });
 
-    try {
-      const plugins = federation({
-        name: 'entry-dir-import',
-        shared: { react: {}, vue: {} },
-      }) as Plugin[];
-      const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
-      const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
-        | (Plugin & { _options: NormalizedModuleFederationOptions })
-        | undefined;
-      if (!early || !owner) throw new Error('module federation plugins not found');
+    const plugins = federation({
+      name: 'entry-dir-import',
+      shared: { react: {}, vue: {} },
+    }) as Plugin[];
+    const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
+    const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
+      | (Plugin & { _options: NormalizedModuleFederationOptions })
+      | undefined;
+    if (!early || !owner) throw new Error('module federation plugins not found');
 
-      expect(() =>
-        runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
-          command: 'serve',
-          mode: 'test',
-        })
-      ).not.toThrow();
+    expect(() =>
+      runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
+        command: 'serve',
+        mode: 'test',
+      })
+    ).not.toThrow();
 
-      // The directory's index file was crawled, so its react import is materialized.
-      const code = generateLocalSharedImportMap(owner._options);
-      expect(code).toMatch(/"react": \{[\s\S]*?materialize: true,/);
-      expect(code).toMatch(/"vue": \{[\s\S]*?materialize: false,/);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    // The directory's index file was crawled, so its react import is materialized.
+    const code = generateLocalSharedImportMap(owner._options);
+    expect(code).toMatch(/"react": \{[\s\S]*?materialize: true,/);
+    expect(code).toMatch(/"vue": \{[\s\S]*?materialize: false,/);
   });
 
   it('registers nested static remotes before the first dev load', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-entry-static-remote-'));
-    mkdirSync(path.join(root, 'src/store'), { recursive: true });
-    writeFileSync(
-      path.join(root, 'index.html'),
-      '<script type="module" src="/src/main.ts"></script>'
-    );
-    writeFileSync(path.join(root, 'src/main.ts'), 'import "./store"; import("./lazy")');
-    writeFileSync(path.join(root, 'src/store/index.ts'), 'import "modules/authSlice"');
-    writeFileSync(path.join(root, 'src/lazy.ts'), 'import "modules/lazy"');
+    const root = createTempProject({
+      'index.html': '<script type="module" src="/src/main.ts"></script>',
+      'src/main.ts': 'import "./store"; import("./lazy")',
+      'src/store/index.ts': 'import "modules/authSlice"',
+      'src/lazy.ts': 'import "modules/lazy"',
+    });
 
-    try {
-      const plugins = federation({
-        name: 'entry-static-remote',
-        remotes: {
-          modules: {
-            name: 'modules',
-            type: 'module',
-            entry: '/modules/assets/remoteEntry.js',
-          },
+    const plugins = federation({
+      name: 'entry-static-remote',
+      remotes: {
+        modules: {
+          name: 'modules',
+          type: 'module',
+          entry: '/modules/assets/remoteEntry.js',
         },
-      }) as Plugin[];
-      const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
-      const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
-        | (Plugin & { _options: NormalizedModuleFederationOptions })
-        | undefined;
-      if (!early || !owner) throw new Error('module federation plugins not found');
+      },
+    }) as Plugin[];
+    const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
+    const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
+      | (Plugin & { _options: NormalizedModuleFederationOptions })
+      | undefined;
+    if (!early || !owner) throw new Error('module federation plugins not found');
 
-      runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
-        command: 'serve',
-        mode: 'test',
-      });
+    runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
+      command: 'serve',
+      mode: 'test',
+    });
 
-      expect(Object.keys(getUsedRemotesMap(owner._options))).toContain('modules');
-      expect([...getUsedRemotesMap(owner._options).modules]).toContain('modules/authSlice');
-      expect([...getUsedRemotesMap(owner._options).modules]).not.toContain('modules');
-      expect([...getUsedRemotesMap(owner._options).modules]).not.toContain('modules/lazy');
-      expect(getPreloadRemotes(owner._options)).toEqual(new Set(['modules/authSlice']));
-      expect(generateLocalSharedImportMap(owner._options)).toContain('"alias":"modules"');
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    expect(Object.keys(getUsedRemotesMap(owner._options))).toContain('modules');
+    expect([...getUsedRemotesMap(owner._options).modules]).toContain('modules/authSlice');
+    expect([...getUsedRemotesMap(owner._options).modules]).not.toContain('modules');
+    expect([...getUsedRemotesMap(owner._options).modules]).not.toContain('modules/lazy');
+    expect(getPreloadRemotes(owner._options)).toEqual(new Set(['modules/authSlice']));
+    expect(generateLocalSharedImportMap(owner._options)).toContain('"alias":"modules"');
   });
 
   it('follows resolve.alias imports while scanning entry remotes', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-entry-alias-remote-'));
-    mkdirSync(path.join(root, 'src'), { recursive: true });
-    writeFileSync(
-      path.join(root, 'index.html'),
-      '<script type="module" src="/src/main.tsx"></script>'
-    );
-    writeFileSync(path.join(root, 'src/main.tsx'), 'import "@/app"; import "~app"');
-    writeFileSync(path.join(root, 'src/app.tsx'), 'import { Button } from "lib/ui"');
-    writeFileSync(path.join(root, 'src/other.tsx'), 'import { Card } from "lib/card"');
+    const root = createTempProject({
+      'index.html': '<script type="module" src="/src/main.tsx"></script>',
+      'src/main.tsx': 'import "@/app"; import "~app"',
+      'src/app.tsx': 'import { Button } from "lib/ui"',
+      'src/other.tsx': 'import { Card } from "lib/card"',
+    });
 
-    try {
-      const plugins = federation({
-        name: 'entry-alias-remote',
-        remotes: {
-          lib: { name: 'lib', type: 'module', entry: '/lib/remoteEntry.js' },
+    const plugins = federation({
+      name: 'entry-alias-remote',
+      remotes: {
+        lib: { name: 'lib', type: 'module', entry: '/lib/remoteEntry.js' },
+      },
+    }) as Plugin[];
+    const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
+    const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
+      | (Plugin & { _options: NormalizedModuleFederationOptions })
+      | undefined;
+    if (!early || !owner) throw new Error('module federation plugins not found');
+
+    runConfig(
+      early,
+      { meta: {} } as ConfigPluginContext,
+      {
+        root,
+        resolve: {
+          alias: [
+            { find: '@', replacement: path.join(root, 'src') },
+            { find: /^~app$/, replacement: path.join(root, 'src/other') },
+          ],
         },
-      }) as Plugin[];
-      const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
-      const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
-        | (Plugin & { _options: NormalizedModuleFederationOptions })
-        | undefined;
-      if (!early || !owner) throw new Error('module federation plugins not found');
+      } as UserConfig,
+      { command: 'serve', mode: 'test' }
+    );
 
-      runConfig(
-        early,
-        { meta: {} } as ConfigPluginContext,
-        {
-          root,
-          resolve: {
-            alias: [
-              { find: '@', replacement: path.join(root, 'src') },
-              { find: /^~app$/, replacement: path.join(root, 'src/other') },
-            ],
-          },
-        } as UserConfig,
-        { command: 'serve', mode: 'test' }
-      );
-
-      expect(getPreloadRemotes(owner._options)).toEqual(new Set(['lib/ui', 'lib/card']));
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    expect(getPreloadRemotes(owner._options)).toEqual(new Set(['lib/ui', 'lib/card']));
   });
 
   it('scans build entry imports after configResolved generated sources exist', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-entry-generated-remote-'));
-    mkdirSync(path.join(root, 'src/routes'), { recursive: true });
-    writeFileSync(
-      path.join(root, 'index.html'),
-      '<script type="module" src="/src/main.tsx"></script>'
-    );
-    writeFileSync(path.join(root, 'src/main.tsx'), 'import { routeTree } from "./routeTree.gen"');
-    writeFileSync(path.join(root, 'src/routes/index.tsx'), 'import { Button } from "lib/ui"');
+    const root = createTempProject({
+      'index.html': '<script type="module" src="/src/main.tsx"></script>',
+      'src/main.tsx': 'import { routeTree } from "./routeTree.gen"',
+      'src/routes/index.tsx': 'import { Button } from "lib/ui"',
+    });
 
-    try {
-      const plugins = federation({
-        name: 'entry-generated-remote',
-        remotes: {
-          lib: { name: 'lib', type: 'module', entry: '/lib/remoteEntry.js' },
-        },
-      }) as Plugin[];
-      const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
-      const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
-        | (Plugin & { _options: NormalizedModuleFederationOptions })
-        | undefined;
-      if (!early || !owner) throw new Error('module federation plugins not found');
+    const plugins = federation({
+      name: 'entry-generated-remote',
+      remotes: {
+        lib: { name: 'lib', type: 'module', entry: '/lib/remoteEntry.js' },
+      },
+    }) as Plugin[];
+    const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
+    const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
+      | (Plugin & { _options: NormalizedModuleFederationOptions })
+      | undefined;
+    if (!early || !owner) throw new Error('module federation plugins not found');
 
-      runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
-        command: 'build',
-        mode: 'production',
-      });
-      // A router plugin writes the route tree in its (parallel) configResolved.
-      writeFileSync(
-        path.join(root, 'src/routeTree.gen.ts'),
-        'import "./routes/index"; export const routeTree = {}'
-      );
-      (early.buildStart as () => void).call({});
+    runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
+      command: 'build',
+      mode: 'production',
+    });
+    // A router plugin writes the route tree in its (parallel) configResolved.
+    writeFiles(root, {
+      'src/routeTree.gen.ts': 'import "./routes/index"; export const routeTree = {}',
+    });
+    (early.buildStart as () => void).call({});
 
-      expect(getPreloadRemotes(owner._options)).toEqual(new Set(['lib/ui']));
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    expect(getPreloadRemotes(owner._options)).toEqual(new Set(['lib/ui']));
   });
 
   it('registers configured remotes for version-first init without importing the bare alias', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-entry-remote-init-'));
-    mkdirSync(path.join(root, 'src'));
-    writeFileSync(
-      path.join(root, 'index.html'),
-      '<script type="module" src="/src/main.ts"></script>'
-    );
-    writeFileSync(path.join(root, 'src/main.ts'), 'import "remote/AppWebComponent"');
+    const root = createTempProject({
+      'index.html': '<script type="module" src="/src/main.ts"></script>',
+      'src/main.ts': 'import "remote/AppWebComponent"',
+    });
 
-    try {
-      const plugins = federation({
-        name: 'entry-remote-init',
-        shareStrategy: 'version-first',
-        remotes: {
-          remote: {
-            name: 'remote',
-            type: 'module',
-            entry: 'http://localhost:5001/remoteEntry.js',
-          },
+    const plugins = federation({
+      name: 'entry-remote-init',
+      shareStrategy: 'version-first',
+      remotes: {
+        remote: {
+          name: 'remote',
+          type: 'module',
+          entry: 'http://localhost:5001/remoteEntry.js',
         },
-      }) as Plugin[];
-      const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
-      const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
-        | (Plugin & { _options: NormalizedModuleFederationOptions })
-        | undefined;
-      if (!early || !owner) throw new Error('module federation plugins not found');
+      },
+    }) as Plugin[];
+    const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
+    const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
+      | (Plugin & { _options: NormalizedModuleFederationOptions })
+      | undefined;
+    if (!early || !owner) throw new Error('module federation plugins not found');
 
-      runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
-        command: 'serve',
-        mode: 'test',
-      });
+    runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
+      command: 'serve',
+      mode: 'test',
+    });
 
-      expect(Object.keys(getUsedRemotesMap(owner._options))).toEqual(['remote']);
-      expect([...getUsedRemotesMap(owner._options).remote]).toEqual(['remote/AppWebComponent']);
-      expect(generateLocalSharedImportMap(owner._options)).toContain('"alias":"remote"');
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    expect(Object.keys(getUsedRemotesMap(owner._options))).toEqual(['remote']);
+    expect([...getUsedRemotesMap(owner._options).remote]).toEqual(['remote/AppWebComponent']);
+    expect(generateLocalSharedImportMap(owner._options)).toContain('"alias":"remote"');
   });
 
   it('keeps unused configured remotes in version-first usedRemotes without a root expose', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-entry-unused-remote-'));
-    mkdirSync(path.join(root, 'src'));
-    writeFileSync(
-      path.join(root, 'index.html'),
-      '<script type="module" src="/src/main.ts"></script>'
-    );
-    writeFileSync(path.join(root, 'src/main.ts'), 'export default 1');
+    const root = createTempProject({
+      'index.html': '<script type="module" src="/src/main.ts"></script>',
+      'src/main.ts': 'export default 1',
+    });
 
-    try {
-      const plugins = federation({
-        name: 'entry-unused-remote',
-        shareStrategy: 'version-first',
-        remotes: {
-          remote: {
-            name: 'remote',
-            type: 'module',
-            entry: 'http://localhost:5001/remoteEntry.js',
-          },
+    const plugins = federation({
+      name: 'entry-unused-remote',
+      shareStrategy: 'version-first',
+      remotes: {
+        remote: {
+          name: 'remote',
+          type: 'module',
+          entry: 'http://localhost:5001/remoteEntry.js',
         },
-      }) as Plugin[];
-      const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
-      const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
-        | (Plugin & { _options: NormalizedModuleFederationOptions })
-        | undefined;
-      if (!early || !owner) throw new Error('module federation plugins not found');
+      },
+    }) as Plugin[];
+    const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
+    const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
+      | (Plugin & { _options: NormalizedModuleFederationOptions })
+      | undefined;
+    if (!early || !owner) throw new Error('module federation plugins not found');
 
-      runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
-        command: 'serve',
-        mode: 'test',
-      });
+    runConfig(early, { meta: {} } as ConfigPluginContext, { root } as UserConfig, {
+      command: 'serve',
+      mode: 'test',
+    });
 
-      expect(Object.keys(getUsedRemotesMap(owner._options))).toEqual(['remote']);
-      expect([...getUsedRemotesMap(owner._options).remote]).toEqual([]);
-      expect(generateLocalSharedImportMap(owner._options)).toContain('"alias":"remote"');
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    expect(Object.keys(getUsedRemotesMap(owner._options))).toEqual(['remote']);
+    expect([...getUsedRemotesMap(owner._options).remote]).toEqual([]);
+    expect(generateLocalSharedImportMap(owner._options)).toContain('"alias":"remote"');
   });
 
   it('scans only the configured client entry and ignores type-only or textual imports', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-entry-static-build-'));
-    const entry = path.join(root, 'src/entry.ts');
-    mkdirSync(path.dirname(entry), { recursive: true });
-    writeFileSync(
-      path.join(root, 'index.html'),
-      '<script type="module" src="/src/unused.ts"></script>'
-    );
-    writeFileSync(path.join(root, 'src/unused.ts'), 'import "remote/only-in-index-html";');
-    writeFileSync(
-      entry,
-      [
+    const root = createTempProject({
+      'index.html': '<script type="module" src="/src/unused.ts"></script>',
+      'src/unused.ts': 'import "remote/only-in-index-html";',
+      'src/entry.ts': [
         '// import "remote/comment";',
         'const text = "import \'remote/string\'";',
         'import type { RemoteType } from "remote/type";',
         'import "remote/runtime";',
         'const lazy = require("remote/commonjs");',
-      ].join('\n')
-    );
+      ].join('\n'),
+    });
+    const entry = path.join(root, 'src/entry.ts');
 
-    try {
-      const plugins = federation({
-        name: 'entry-static-build',
-        remotes: {
-          remote: {
-            name: 'remote',
-            type: 'module',
-            entry: '/modules/assets/remoteEntry.js',
-          },
+    const plugins = federation({
+      name: 'entry-static-build',
+      remotes: {
+        remote: {
+          name: 'remote',
+          type: 'module',
+          entry: '/modules/assets/remoteEntry.js',
         },
-      }) as Plugin[];
-      const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
-      const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
-        | (Plugin & { _options: NormalizedModuleFederationOptions })
-        | undefined;
-      if (!early || !owner) throw new Error('module federation plugins not found');
+      },
+    }) as Plugin[];
+    const early = plugins.find((plugin) => plugin.name === 'vite:module-federation-early-init');
+    const owner = plugins.find((plugin) => plugin.name === 'module-federation-vite') as
+      | (Plugin & { _options: NormalizedModuleFederationOptions })
+      | undefined;
+    if (!early || !owner) throw new Error('module federation plugins not found');
 
-      runConfig(
-        early,
-        { meta: {} } as ConfigPluginContext,
-        {
-          root,
-          build: { rollupOptions: { input: entry } },
-        } as UserConfig,
-        {
-          command: 'build',
-          mode: 'production',
-        }
-      );
-      (early.buildStart as () => void).call({});
+    runConfig(
+      early,
+      { meta: {} } as ConfigPluginContext,
+      {
+        root,
+        build: { rollupOptions: { input: entry } },
+      } as UserConfig,
+      {
+        command: 'build',
+        mode: 'production',
+      }
+    );
+    (early.buildStart as () => void).call({});
 
-      const candidates = [
-        'remote/only-in-index-html',
-        'remote/comment',
-        'remote/string',
-        'remote/type',
-        'remote/runtime',
-        'remote/commonjs',
-      ];
-      expect(filterStaticRemotes(candidates, owner._options)).toEqual(['remote/runtime']);
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
+    const candidates = [
+      'remote/only-in-index-html',
+      'remote/comment',
+      'remote/string',
+      'remote/type',
+      'remote/runtime',
+      'remote/commonjs',
+    ];
+    expect(filterStaticRemotes(candidates, owner._options)).toEqual(['remote/runtime']);
   });
 
   it.each([
@@ -2505,42 +2399,35 @@ describe('vite:module-federation-early-init', () => {
   ] as const)(
     'finds the same remotes with rolldownNativeScan on Vite $viteVersion',
     async ({ viteVersion, warns }) => {
-      const root = mkdtempSync(path.join(tmpdir(), 'mf-native-entry-scan-'));
-      mkdirSync(path.join(root, 'src'));
-      writeFileSync(
-        path.join(root, 'index.html'),
-        '<script type="module" src="/src/main.ts"></script>'
-      );
-      writeFileSync(path.join(root, 'src/main.ts'), 'import "remote/static"; import("./lazy");');
-      writeFileSync(path.join(root, 'src/lazy.ts'), 'import "remote/lazy";');
+      const root = createTempProject({
+        'index.html': '<script type="module" src="/src/main.ts"></script>',
+        'src/main.ts': 'import "remote/static"; import("./lazy");',
+        'src/lazy.ts': 'import "remote/lazy";',
+      });
       mfWarn.mockClear();
 
-      try {
-        const plugins = federation({
-          name: 'native-entry-scan',
-          remotes: { remote: { name: 'remote', type: 'module', entry: '/remoteEntry.js' } },
-          experiments: { rolldownNativeScan: true },
-        }) as Plugin[];
-        const scan = plugins.find((p) => p.name === 'vite:module-federation-native-entry-scan')!;
-        const early = plugins.find((p) => p.name === 'vite:module-federation-early-init')!;
-        const owner = plugins.find((p) => p.name === 'module-federation-vite') as Plugin & {
-          _options: NormalizedModuleFederationOptions;
-        };
-        const context = { meta: { viteVersion } } as unknown as ConfigPluginContext;
-        const env = { command: 'serve', mode: 'test' } as const;
+      const plugins = federation({
+        name: 'native-entry-scan',
+        remotes: { remote: { name: 'remote', type: 'module', entry: '/remoteEntry.js' } },
+        experiments: { rolldownNativeScan: true },
+      }) as Plugin[];
+      const scan = plugins.find((p) => p.name === 'vite:module-federation-native-entry-scan')!;
+      const early = plugins.find((p) => p.name === 'vite:module-federation-early-init')!;
+      const owner = plugins.find((p) => p.name === 'module-federation-vite') as Plugin & {
+        _options: NormalizedModuleFederationOptions;
+      };
+      const context = { meta: { viteVersion } } as unknown as ConfigPluginContext;
+      const env = { command: 'serve', mode: 'test' } as const;
 
-        await callHook(scan.config, context, { root }, env);
-        await callHook(early.config, context, { root }, env);
+      await callHook(scan.config, context, { root }, env);
+      await callHook(early.config, context, { root }, env);
 
-        expect(filterStaticRemotes(['remote/static', 'remote/lazy'], owner._options)).toEqual([
-          'remote/static',
-        ]);
-        expect(mfWarn.mock.calls).toEqual(
-          warns ? [[expect.stringContaining('rolldownNativeScan requires Vite 8')]] : []
-        );
-      } finally {
-        rmSync(root, { recursive: true, force: true });
-      }
+      expect(filterStaticRemotes(['remote/static', 'remote/lazy'], owner._options)).toEqual([
+        'remote/static',
+      ]);
+      expect(mfWarn.mock.calls).toEqual(
+        warns ? [[expect.stringContaining('rolldownNativeScan requires Vite 8')]] : []
+      );
     }
   );
 
@@ -2868,17 +2755,16 @@ describe('vite:module-federation-early-init', () => {
   ])(
     'proxies an internal require of its own package in dev only when import is false ($importFallback)',
     ({ importFallback, proxied }) => {
-      const root = mkdtempSync(path.join(tmpdir(), 'mf-own-package-edge-'));
-      onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+      const root = createTempProject(
+        pkg(
+          'react',
+          { version: '19.2.0', exports: { '.': './index.js' } },
+          { 'index.js': 'exports.version = "19.2.0";\n' }
+        )
+      );
       const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(root);
       onTestFinished(() => cwdSpy.mockRestore());
       const reactDir = path.join(root, 'node_modules/react');
-      mkdirSync(reactDir, { recursive: true });
-      writeFileSync(
-        path.join(reactDir, 'package.json'),
-        JSON.stringify({ name: 'react', version: '19.2.0', exports: { '.': './index.js' } })
-      );
-      writeFileSync(path.join(reactDir, 'index.js'), 'exports.version = "19.2.0";\n');
       const importer = path.join(reactDir, 'cjs/react-compiler-runtime.development.js');
       const shared = { react: { singleton: true, import: importFallback } };
 
@@ -2922,18 +2808,16 @@ describe('vite:module-federation-early-init', () => {
   );
 
   it('keeps a Rolldown edge from a public entry of a shared package dependency', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-shared-dep-cycle-'));
-    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    const root = createTempProject({
+      ...pkg(
+        'cycle-shared',
+        { dependencies: { 'cycle-dep': '1.0.0' } },
+        { 'index.js': 'export {};\n' }
+      ),
+      ...pkg('cycle-dep', { exports: { '.': './index.js' } }, { 'index.js': 'export {};\n' }),
+    });
     const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(root);
     onTestFinished(() => cwdSpy.mockRestore());
-    const writePackage = (name: string, manifest: Record<string, unknown>) => {
-      const dir = path.join(root, 'node_modules', name);
-      mkdirSync(dir, { recursive: true });
-      writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, ...manifest }));
-      writeFileSync(path.join(dir, 'index.js'), 'export {};\n');
-    };
-    writePackage('cycle-shared', { dependencies: { 'cycle-dep': '1.0.0' } });
-    writePackage('cycle-dep', { exports: { '.': './index.js' } });
 
     const plugin = (
       federation({ name: 'host', shared: { 'cycle-shared': { singleton: true } } }) as Plugin[]
@@ -3696,95 +3580,76 @@ describe('vite:module-federation-early-init', () => {
     // its generated prebuild imports the raw package source and its transitive CommonJS
     // deps are served raw to the browser, which blanks the app.
     // https://github.com/module-federation/vite/issues/974
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-esm-only-'));
-    try {
-      writeFileSync(
-        path.join(root, 'package.json'),
-        JSON.stringify({ name: 'host', dependencies: { '@fixture/esm-ui': '1.0.0' } })
-      );
-      const pkgDir = path.join(root, 'node_modules', '@fixture', 'esm-ui');
-      mkdirSync(pkgDir, { recursive: true });
-      writeFileSync(
-        path.join(pkgDir, 'package.json'),
-        JSON.stringify({
-          name: '@fixture/esm-ui',
+    const root = createTempProject({
+      'package.json': { name: 'host', dependencies: { '@fixture/esm-ui': '1.0.0' } },
+      ...pkg(
+        '@fixture/esm-ui',
+        {
           version: '1.0.0',
           type: 'module',
           // Only an `import` condition — no `require`/`default` — so CJS require.resolve
           // throws ERR_PACKAGE_PATH_NOT_EXPORTED while Vite can still resolve it.
           exports: { '.': { import: './index.js' } },
-        })
-      );
-      writeFileSync(path.join(pkgDir, 'index.js'), 'export const marker = 1;\n');
+        },
+        { 'index.js': 'export const marker = 1;\n' }
+      ),
+    });
 
-      const earlyInitPlugin = (
-        federation({
-          name: 'host',
-          filename: 'remoteEntry.js',
-          shared: { '@fixture/esm-ui': { singleton: true } },
-        }) as Plugin[]
-      ).find((entry) => entry.name === 'vite:module-federation-early-init');
-      if (!earlyInitPlugin) {
-        throw new Error('vite:module-federation-early-init plugin not found');
-      }
-
-      const config: any = { root, optimizeDeps: { include: [], exclude: [] } };
-      runConfig(earlyInitPlugin, {} as ConfigPluginContext, config, {
-        command: 'serve',
-        mode: 'test',
-      });
-
-      expect(config.optimizeDeps.include).toContain('@fixture/esm-ui');
-      expect(config.optimizeDeps.exclude).not.toContain('@fixture/esm-ui');
-    } finally {
-      rmSync(root, { recursive: true, force: true });
+    const earlyInitPlugin = (
+      federation({
+        name: 'host',
+        filename: 'remoteEntry.js',
+        shared: { '@fixture/esm-ui': { singleton: true } },
+      }) as Plugin[]
+    ).find((entry) => entry.name === 'vite:module-federation-early-init');
+    if (!earlyInitPlugin) {
+      throw new Error('vite:module-federation-early-init plugin not found');
     }
+
+    const config: any = { root, optimizeDeps: { include: [], exclude: [] } };
+    runConfig(earlyInitPlugin, {} as ConfigPluginContext, config, {
+      command: 'serve',
+      mode: 'test',
+    });
+
+    expect(config.optimizeDeps.include).toContain('@fixture/esm-ui');
+    expect(config.optimizeDeps.exclude).not.toContain('@fixture/esm-ui');
   });
 
   it('includes a share only a dependency installs through that dependency', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-dependent-only-'));
-    try {
-      writeFileSync(
-        path.join(root, 'package.json'),
-        JSON.stringify({ name: 'host', dependencies: { '@fixture/ui': '1.0.0' } })
-      );
-      const uiDir = path.join(root, 'node_modules', '@fixture', 'ui');
-      mkdirSync(uiDir, { recursive: true });
-      writeFileSync(
-        path.join(uiDir, 'package.json'),
-        JSON.stringify({ name: '@fixture/ui', dependencies: { '@fixture/i18n': '1.0.0' } })
-      );
-      const sharedDir = path.join(uiDir, 'node_modules', '@fixture', 'i18n');
-      mkdirSync(sharedDir, { recursive: true });
-      writeFileSync(
-        path.join(sharedDir, 'package.json'),
-        JSON.stringify({ name: '@fixture/i18n', version: '1.0.0', main: './index.js' })
-      );
-      writeFileSync(path.join(sharedDir, 'index.js'), 'exports.marker = 1;\n');
+    const root = createTempProject({
+      'package.json': { name: 'host', dependencies: { '@fixture/ui': '1.0.0' } },
+      ...pkg(
+        '@fixture/ui',
+        { dependencies: { '@fixture/i18n': '1.0.0' } },
+        pkg(
+          '@fixture/i18n',
+          { version: '1.0.0', main: './index.js' },
+          { 'index.js': 'exports.marker = 1;\n' }
+        )
+      ),
+    });
 
-      const earlyInitPlugin = (
-        federation({
-          name: 'host',
-          filename: 'remoteEntry.js',
-          shared: { '@fixture/i18n': { singleton: true } },
-        }) as Plugin[]
-      ).find((entry) => entry.name === 'vite:module-federation-early-init');
-      if (!earlyInitPlugin) {
-        throw new Error('vite:module-federation-early-init plugin not found');
-      }
-
-      const config: any = { root, optimizeDeps: { include: [], exclude: [] } };
-      runConfig(earlyInitPlugin, {} as ConfigPluginContext, config, {
-        command: 'serve',
-        mode: 'test',
-      });
-
-      expect(config.optimizeDeps.include).toContain('@fixture/ui > @fixture/i18n');
-      expect(config.optimizeDeps.include).not.toContain('@fixture/i18n');
-      expect(config.optimizeDeps.exclude).not.toContain('@fixture/i18n');
-    } finally {
-      rmSync(root, { recursive: true, force: true });
+    const earlyInitPlugin = (
+      federation({
+        name: 'host',
+        filename: 'remoteEntry.js',
+        shared: { '@fixture/i18n': { singleton: true } },
+      }) as Plugin[]
+    ).find((entry) => entry.name === 'vite:module-federation-early-init');
+    if (!earlyInitPlugin) {
+      throw new Error('vite:module-federation-early-init plugin not found');
     }
+
+    const config: any = { root, optimizeDeps: { include: [], exclude: [] } };
+    runConfig(earlyInitPlugin, {} as ConfigPluginContext, config, {
+      command: 'serve',
+      mode: 'test',
+    });
+
+    expect(config.optimizeDeps.include).toContain('@fixture/ui > @fixture/i18n');
+    expect(config.optimizeDeps.include).not.toContain('@fixture/i18n');
+    expect(config.optimizeDeps.exclude).not.toContain('@fixture/i18n');
   });
 
   it.each([
@@ -3805,47 +3670,34 @@ describe('vite:module-federation-early-init', () => {
   ])(
     'excludes a shared singleton that $name from dev optimizeDeps',
     ({ packageName, exports, entry }) => {
-      const root = mkdtempSync(path.join(tmpdir(), 'mf-unoptimizable-esm-'));
-      try {
-        writeFileSync(
-          path.join(root, 'package.json'),
-          JSON.stringify({ name: 'host', dependencies: { [packageName]: '1.0.0' } })
-        );
-        const pkgDir = path.join(root, 'node_modules', ...packageName.split('/'));
-        mkdirSync(pkgDir, { recursive: true });
-        writeFileSync(
-          path.join(pkgDir, 'package.json'),
-          JSON.stringify({
-            name: packageName,
-            version: '1.0.0',
-            type: 'module',
-            exports,
-          })
-        );
-        writeFileSync(path.join(pkgDir, entry), 'export const marker = 1;\n');
+      const root = createTempProject({
+        'package.json': { name: 'host', dependencies: { [packageName]: '1.0.0' } },
+        ...pkg(
+          packageName,
+          { version: '1.0.0', type: 'module', exports },
+          { [entry]: 'export const marker = 1;\n' }
+        ),
+      });
 
-        const earlyInitPlugin = (
-          federation({
-            name: 'host',
-            filename: 'remoteEntry.js',
-            shared: { [packageName]: { singleton: true } },
-          }) as Plugin[]
-        ).find((plugin) => plugin.name === 'vite:module-federation-early-init');
-        if (!earlyInitPlugin) {
-          throw new Error('vite:module-federation-early-init plugin not found');
-        }
-
-        const config: any = { root, optimizeDeps: { include: [], exclude: [] } };
-        runConfig(earlyInitPlugin, {} as ConfigPluginContext, config, {
-          command: 'serve',
-          mode: 'test',
-        });
-
-        expect(config.optimizeDeps.include).not.toContain(packageName);
-        expect(config.optimizeDeps.exclude).toContain(packageName);
-      } finally {
-        rmSync(root, { recursive: true, force: true });
+      const earlyInitPlugin = (
+        federation({
+          name: 'host',
+          filename: 'remoteEntry.js',
+          shared: { [packageName]: { singleton: true } },
+        }) as Plugin[]
+      ).find((plugin) => plugin.name === 'vite:module-federation-early-init');
+      if (!earlyInitPlugin) {
+        throw new Error('vite:module-federation-early-init plugin not found');
       }
+
+      const config: any = { root, optimizeDeps: { include: [], exclude: [] } };
+      runConfig(earlyInitPlugin, {} as ConfigPluginContext, config, {
+        command: 'serve',
+        mode: 'test',
+      });
+
+      expect(config.optimizeDeps.include).not.toContain(packageName);
+      expect(config.optimizeDeps.exclude).toContain(packageName);
     }
   );
 
@@ -3914,67 +3766,60 @@ describe('vite:module-federation-early-init', () => {
   });
 
   it('preserves optimizeDeps exclusion for linked shared source', () => {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-linked-shared-'));
-    try {
-      const hostDir = path.join(root, 'packages', 'host');
-      const sharedDir = path.join(root, 'packages', 'shared');
-      const sharedSource = path.join(sharedDir, 'src', 'index.ts');
-      mkdirSync(path.join(hostDir, 'node_modules', '@fixture'), { recursive: true });
-      mkdirSync(path.dirname(sharedSource), { recursive: true });
-      writeFileSync(path.join(hostDir, 'package.json'), JSON.stringify({ name: 'host' }));
-      writeFileSync(
-        path.join(sharedDir, 'package.json'),
-        JSON.stringify({
-          name: '@fixture/shared',
-          version: '1.0.0',
-          exports: {
-            '.': {
-              development: './src/index.ts',
-              browser: './dist/index.js',
-              import: './dist/index.js',
-            },
+    const root = createTempProject({
+      'packages/host/package.json': { name: 'host' },
+      'packages/shared/package.json': {
+        name: '@fixture/shared',
+        version: '1.0.0',
+        exports: {
+          '.': {
+            development: './src/index.ts',
+            browser: './dist/index.js',
+            import: './dist/index.js',
           },
-        })
-      );
-      writeFileSync(sharedSource, 'export const marker = 1;\n');
-      symlinkSync(sharedDir, path.join(hostDir, 'node_modules', '@fixture', 'shared'), 'junction');
+        },
+      },
+      'packages/shared/src/index.ts': 'export const marker = 1;\n',
+    });
+    const hostDir = path.join(root, 'packages', 'host');
+    const sharedDir = path.join(root, 'packages', 'shared');
+    const sharedSource = path.join(sharedDir, 'src', 'index.ts');
+    mkdirSync(path.join(hostDir, 'node_modules', '@fixture'), { recursive: true });
+    symlinkSync(sharedDir, path.join(hostDir, 'node_modules', '@fixture', 'shared'), 'junction');
 
-      const plugin = (
-        federation({
-          name: 'host',
-          shared: {
-            '@fixture/shared': {
-              singleton: true,
-              version: '1.0.0',
-              import: sharedSource,
-            },
+    const plugin = (
+      federation({
+        name: 'host',
+        shared: {
+          '@fixture/shared': {
+            singleton: true,
+            version: '1.0.0',
+            import: sharedSource,
           },
-        }) as Plugin[]
-      ).find((entry) => entry.name === 'vite:module-federation-early-init');
-      if (!plugin) throw new Error('vite:module-federation-early-init plugin not found');
+        },
+      }) as Plugin[]
+    ).find((entry) => entry.name === 'vite:module-federation-early-init');
+    if (!plugin) throw new Error('vite:module-federation-early-init plugin not found');
 
-      const config: any = {
-        root: hostDir,
-        optimizeDeps: { include: [], exclude: ['@fixture/shared'] },
-      };
-      runConfig(plugin, {} as ConfigPluginContext, config, {
-        command: 'serve',
-        mode: 'test',
-      });
-      const normalizeHook = getNormalizeOptimizeDepsPlugin().configResolved;
-      if (typeof normalizeHook !== 'function') {
-        throw new Error('normalizeOptimizeDeps configResolved hook not found');
-      }
-      normalizeHook.call({} as MinimalPluginContextWithoutEnvironment, config);
-
-      expect({
-        included: config.optimizeDeps.include.includes('@fixture/shared'),
-        excluded: config.optimizeDeps.exclude.includes('@fixture/shared'),
-        sourceEntry: config.optimizeDeps.entries?.includes(sharedSource) ?? false,
-      }).toEqual({ included: false, excluded: true, sourceEntry: true });
-    } finally {
-      rmSync(root, { recursive: true, force: true });
+    const config: any = {
+      root: hostDir,
+      optimizeDeps: { include: [], exclude: ['@fixture/shared'] },
+    };
+    runConfig(plugin, {} as ConfigPluginContext, config, {
+      command: 'serve',
+      mode: 'test',
+    });
+    const normalizeHook = getNormalizeOptimizeDepsPlugin().configResolved;
+    if (typeof normalizeHook !== 'function') {
+      throw new Error('normalizeOptimizeDeps configResolved hook not found');
     }
+    normalizeHook.call({} as MinimalPluginContextWithoutEnvironment, config);
+
+    expect({
+      included: config.optimizeDeps.include.includes('@fixture/shared'),
+      excluded: config.optimizeDeps.exclude.includes('@fixture/shared'),
+      sourceEntry: config.optimizeDeps.entries?.includes(sharedSource) ?? false,
+    }).toEqual({ included: false, excluded: true, sourceEntry: true });
   });
 
   it('does not create optimizer entries for missing exposes', () => {
@@ -4052,16 +3897,10 @@ describe('vite:module-federation-early-init', () => {
   });
 
   function createReactProjectRoot() {
-    const root = mkdtempSync(path.join(tmpdir(), 'mf-react-optimize-deps-'));
-    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
-    mkdirSync(path.join(root, 'node_modules/react'), { recursive: true });
-    writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'host' }));
-    writeFileSync(
-      path.join(root, 'node_modules/react/package.json'),
-      JSON.stringify({ name: 'react', main: 'index.js' })
-    );
-    writeFileSync(path.join(root, 'node_modules/react/index.js'), 'module.exports = {};');
-    return root;
+    return createTempProject({
+      'package.json': { name: 'host' },
+      ...pkg('react', { main: 'index.js' }, { 'index.js': 'module.exports = {};' }),
+    });
   }
 
   it('includes shared react in dev optimizeDeps when react-redux is installed', () => {
