@@ -33,6 +33,7 @@ describe('virtualExposesSSR', () => {
       }
       return Promise.reject(new Error(`unexpected import: ${id}`));
     });
+    expect(code.match(/__esModule/g)).toHaveLength(1);
     const exposes = await toRunnableModule(code)(dynamicImport);
     const plain = await exposes['./plain']();
     expect(plain).not.toHaveProperty('__mf_island');
