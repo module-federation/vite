@@ -39,6 +39,22 @@ describe('collectRemoteDependencies', () => {
     expect(dependencies).toEqual(['remote/a', 'remote/b', 'remote/z']);
   });
 
+  it('skips lazy resolution without losing edges for a later full scan', async () => {
+    writeModule('entry.js', `import 'remote/a'; import('./lazy.js');`);
+    writeModule('lazy.js', `import 'remote/b';`);
+    const entry = path.join(root, 'entry.js');
+    const cache = new Map();
+    const options = { cache, followDynamicImports: false };
+    expect(await collectRemoteDependencies(context, entry, isRemoteImport, options)).toEqual([
+      'remote/a',
+    ]);
+    expect(resolve).not.toHaveBeenCalled();
+    expect(await collectRemoteDependencies(context, entry, isRemoteImport, { cache })).toEqual([
+      'remote/a',
+      'remote/b',
+    ]);
+  });
+
   it('resolves the imports of a module concurrently', async () => {
     writeModule('entry.js', `import './a.js'; import './b.js';`);
     writeModule('a.js', `import 'remote/a';`);
