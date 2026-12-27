@@ -732,10 +732,14 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
   request.then((response) => response.clone().json()).then(({ metaData: { publicPath, remoteEntry }, exposes = [] }) => {
     if (typeof publicPath !== "string" || remoteEntry.type !== "module" || remoteEntry.path) return;
     const base = publicPath === "auto" ? url.replace(/[^/]*([?#].*)?$/, "") : publicPath;
+    const preloaded = new Set();
     for (const { path, assets: { js, css } } of exposes)
       if (${JSON.stringify(staticExposes)}.includes(url + path.slice(1)))
-        for (const file of [...js.sync, ...css.sync])
+        for (const file of [...js.sync, ...css.sync]) {
+          if (preloaded.has(file)) continue;
+          preloaded.add(file);
           document.head.append(Object.assign(document.createElement("link"), file.endsWith(".css") ? { rel: "preload", as: "style" } : { rel: "modulepreload" }, { crossOrigin: "", href: base + file }));
+        }
     // The entry imports the runtime chunk. Requesting it here saves a round trip.
     const runtime = exposes[0]?.assets.js.sync.find((file) => file.includes("mf-runtime"));
     if (runtime) import(/* @vite-ignore */ base + runtime).catch(() => {});
