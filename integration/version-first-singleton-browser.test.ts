@@ -220,45 +220,65 @@ describe('version-first singleton static import browser bootstrap', () => {
     });
   }, 60_000);
 
-  it.each<[string, 'entry' | 'html', Record<string, string>]>([
-    ['an older React', 'entry', {}],
-    ['a newer React', 'html', pkg('react', { version: '19.2.9' })],
-    [
-      'a newer React and renderer',
-      'html',
-      { ...pkg('react', { version: '19.2.9' }), ...pkg('react-dom', { version: '19.2.9' }) },
-    ],
+  it('keeps eager React fallbacks coherent across patch versions', async () => {
+    const { app, open } = await createFederationTest();
+    const reactOptions = {
+      shareStrategy: 'version-first',
+      shared: {
+        react: { singleton: true, requiredVersion: '^19.2.4' },
+        'react-dom/client': { singleton: true, requiredVersion: '^19.2.4' },
+      },
+      hostInitInjectLocation: 'entry',
+    } as const;
+
+    const remote = await app({
+      fixture: 'react-skew-remote',
+      federation: {
+        name: 'reactSkewRemote',
+        exposes: { './Module': './exposed-module.js' },
+        ...reactOptions,
+      },
+    });
+    const host = await app({
+      fixture: 'react-skew-host',
+      remotes: { remote },
+      federation: { name: 'reactSkewHost', ...reactOptions },
+    });
+
+    const { pageErrors, waitFor } = await open(host);
+    await waitFor(() => document.querySelector('#app')?.textContent === 'rendered');
+    expect(pageErrors).toEqual([]);
+  }, 60_000);
+
+  it.each([
+    ['React', ['react']],
+    ['React and renderer', ['react', 'react-dom']],
   ])(
-    'renders a remote component when the remote has %s',
-    async (_remote, hostInitInjectLocation, files) => {
+    'keeps the host React when a remote has a newer %s',
+    async (_name, upgraded) => {
       const { app, open } = await createFederationTest();
-      const reactOptions = {
-        shareStrategy: 'version-first',
-        shared: {
-          react: { singleton: true, requiredVersion: '^19.2.4' },
-          'react-dom/client': { singleton: true, requiredVersion: '^19.2.4' },
-        },
-        hostInitInjectLocation,
-      } as const;
+      const singleton = { singleton: true, strictVersion: true };
+      const shared = { react: singleton, 'react-dom/client': singleton };
 
       const remote = await app({
         fixture: 'react-skew-remote',
-        files,
+        files: Object.assign({}, ...upgraded.map((name) => pkg(name, { version: '19.2.9' }))),
         federation: {
           name: 'reactSkewRemote',
           exposes: { './Module': './exposed-module.js' },
-          ...reactOptions,
+          shared,
         },
       });
       const host = await app({
         fixture: 'react-skew-host',
         remotes: { remote },
-        federation: { name: 'reactSkewHost', ...reactOptions },
+        federation: { name: 'reactSkewHost', shared },
       });
 
-      const { pageErrors, waitFor } = await open(host);
+      const { consoleErrors, pageErrors, waitFor } = await open(host);
       await waitFor(() => document.querySelector('#app')?.textContent === 'rendered');
       expect(pageErrors).toEqual([]);
+      expect(consoleErrors.join()).toContain('Version 19.2.8 from reactSkewHost');
     },
     60_000
   );
