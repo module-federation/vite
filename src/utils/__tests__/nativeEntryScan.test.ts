@@ -1,19 +1,13 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { symlinkSync } from 'node:fs';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createTempProject, writeFiles } from './tempProject';
 import { scanEntryImports } from '../nativeEntryScan';
 
 describe('scanEntryImports', () => {
   let root: string;
 
-  const write = (files: Record<string, string>) => {
-    for (const [name, code] of Object.entries(files)) {
-      const file = path.join(root, name);
-      mkdirSync(path.dirname(file), { recursive: true });
-      writeFileSync(file, code);
-    }
-  };
+  const write = (files: Record<string, string>) => writeFiles(root, files);
   const scan = (options: Partial<Parameters<typeof scanEntryImports>[0]> = {}) =>
     scanEntryImports({
       root,
@@ -26,11 +20,7 @@ describe('scanEntryImports', () => {
     });
 
   beforeEach(() => {
-    root = mkdtempSync(path.join(tmpdir(), 'mf-native-scan-'));
-  });
-
-  afterEach(() => {
-    rmSync(root, { recursive: true, force: true });
+    root = createTempProject();
   });
 
   it('follows the HTML entry and preloads only remotes on its static graph', async () => {
