@@ -444,14 +444,6 @@ export function generateRemotes(
   const browserHostInitCode = `import(${JSON.stringify(hostAutoInitPath)})
         .then((mod) => mod.hostInitPromise)
         .then(initResolve, initReject);`;
-  const devRuntimeBootstrap = () => `${getRuntimeInitBootstrapCode(
-    enableSsrInit,
-    getRuntimeInitStatusImportId(options),
-    enableSsrInit ? getSsrRuntimeRemotes(options) : undefined,
-    hostAutoInitPath,
-    exportConditions
-  )}
-    const { initPromise, initResolve, initReject, moduleCache: __mfModuleCache } = globalThis[globalKey];`;
   const devHostInitLine = command === 'serve' && consumer !== 'server' ? browserHostInitCode : '';
   // Build reaches hostInitPromise through a dynamic import, like dev. A static
   // import would make hostAutoInit a module shared between the emitted hostInit
@@ -464,7 +456,14 @@ export function generateRemotes(
       ? `${getRuntimeModuleCacheBootstrapCode(exportConditions)}
     const __mfHostInitPromise = () => import(${JSON.stringify(hostAutoInitPath)})
       .then((mod) => mod.hostInitPromise);`
-      : `${devRuntimeBootstrap()}
+      : `${getRuntimeInitBootstrapCode(
+          enableSsrInit,
+          getRuntimeInitStatusImportId(options),
+          enableSsrInit ? getSsrRuntimeRemotes(options) : undefined,
+          hostAutoInitPath,
+          exportConditions
+        )}
+    const { initPromise, initResolve, initReject, moduleCache: __mfModuleCache } = globalThis[globalKey];
     ${devHostInitLine}`;
   const remoteLoadRuntimePromise = command === 'build' ? '__mfHostInitPromise()' : 'initPromise';
   const remoteCacheKey = `${getRuntimeRemoteCachePrefix(options)}${id}`;
