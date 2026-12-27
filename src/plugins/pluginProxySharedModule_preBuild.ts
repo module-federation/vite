@@ -51,6 +51,8 @@ import {
 } from '../utils/sharedSource';
 import { PromiseStore } from '../utils/PromiseStore';
 import { getSharedExportConditions } from '../utils/sharedExportConditions';
+import { addBundledPackage } from '../utils/shareDependents';
+import { isServerContext } from '../utils/remoteConsumerTarget';
 import { isServerEnvironment } from '../utils/ssrCapabilities';
 import VirtualModule, { assertModuleFound, type VirtualModuleTag } from '../utils/VirtualModule';
 import {
@@ -1105,6 +1107,9 @@ export function proxySharedModule(options: {
             const localSource = getPrebuildResolutionSource(shareSource, shared[key]);
             // A sibling prebuild would re-enter Vite's CommonJS proxy on Vite 5–7.
             return tryResolveFromProjectRoot(localSource) || localSource;
+          }
+          if (!isServerContext(this, Boolean(resolveOptions.ssr))) {
+            addBundledPackage(importer, federationOptions);
           }
           const loadSharePath = getLoadShareModulePath(shareSource, federationOptions);
           // A share that only an alias or tsconfig `paths` resolves has no package for the

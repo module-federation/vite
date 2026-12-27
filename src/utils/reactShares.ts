@@ -27,14 +27,20 @@ export function isReactCoreShare(pkg: string): boolean {
   return pkg === 'react' || pkg.startsWith('react/');
 }
 
-/** Matches React and its renderer, including subpath exports. */
-export const REACT_FAMILY_SHARE_RE = /^react(-dom)?(\/|$)/;
-
 /**
  * React and its renderer, including subpath exports. Their wrappers bind
  * synchronously and carry the mixed-mode guard, so the generic deferral of a
  * negotiated singleton's local copy does not apply to them.
  */
 export function isReactFamilyShare(pkg: string): boolean {
-  return REACT_FAMILY_SHARE_RE.test(pkg);
+  return isReactCoreShare(pkg) || pkg === 'react-dom' || pkg.startsWith('react-dom/');
+}
+
+/**
+ * The exact React version that `packageName` needs. React DOM 19 rejects any other version, although
+ * its peer dependency accepts later ones.
+ */
+export function getRequiredReactVersion(packageName: string, version: unknown): string | undefined {
+  if (packageName !== 'react-dom' || typeof version !== 'string') return undefined;
+  return parseInt(version, 10) >= 19 ? version : undefined;
 }
