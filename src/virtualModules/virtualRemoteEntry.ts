@@ -19,6 +19,7 @@ import {
 } from '../utils/packageUtils';
 import { getImportedLocalShares, getLocalShareSourceFile } from '../utils/localShareImports';
 import { getCommonSharedSubpaths } from '../utils/pathNormalization';
+import { generateReactFamilyCoherenceCode } from '../utils/reactFamilyCoherence';
 import { isReactFamilyShare, REACT_DOM_CLIENT_SHARE } from '../utils/reactShares';
 import { filterRuntimePluginsForTarget } from '../utils/runtimePluginSpecifier';
 import { serializeRuntimeOptions, toSafeJsLiteral } from '../utils/serializeRuntimeOptions';
@@ -620,12 +621,10 @@ function getSharePrerequisites(ordered: string[], options: NormalizedModuleFeder
     const prerequisites = getSharePackageDependencies(pkg).flatMap((dependency) =>
       roots.has(dependency) ? [dependency] : (subpaths.get(dependency) ?? [])
     );
-    if (pkg !== packageName && (packageName === 'react' || packageName === 'react-dom')) {
-      const root = roots.get(packageName);
-      if (root) prerequisites.push(root);
-    } else if (pkg === packageName && packageName !== 'react' && packageName !== 'react-dom') {
-      prerequisites.push(...(subpaths.get(packageName) ?? []));
-    }
+    // A subpath imports its package root through the shared copy, while the root keeps imports
+    // of its own subpaths internal (see #924).
+    const root = roots.get(packageName);
+    if (root && root !== pkg) prerequisites.push(root);
     prerequisitesByShare.set(pkg, prerequisites);
   }
   return prerequisitesByShare;
@@ -683,30 +682,11 @@ function orderSharedDependenciesFirst(
       ordered.push(pkg);
       return;
     }
-    const packageName = getPackageName(pkg);
     getSharePackageDependencies(pkg).forEach((dependency) => {
       const sharedDependency = sharedKeyByPackageName.get(dependency);
       if (sharedDependency === dependency) visit(dependency);
       else subpathKeysByPackageName.get(dependency)?.forEach(visit);
     });
-    // Most packages can consume their own shared subpath exports through
-    // self-referencing bare specifiers at module-evaluation time, so subpath
-    // share keys must come before their package root (see #767, #805).
-    // React's subpath implementations have the opposite dependency: React 18
-    // evaluates react/jsx-runtime against ReactSharedInternals from the root
-    // package. Initializing the subpath first crashes in dev (see #924).
-    if (pkg === packageName) {
-      const subpaths = subpathKeysByPackageName.get(packageName) || [];
-      const rootMustBeInitializedFirst = packageName === 'react' || packageName === 'react-dom';
-      if (rootMustBeInitializedFirst) {
-        visiting.delete(pkg);
-        visited.add(pkg);
-        ordered.push(pkg);
-        subpaths.forEach(visit);
-        return;
-      }
-      subpaths.forEach(visit);
-    }
     visiting.delete(pkg);
     visited.add(pkg);
     ordered.push(pkg);
@@ -2873,6 +2853,7 @@ export function generateHostAutoInitCode(
             ));
           };`
       : '';
+  const keepsLocalShareCode = generateReactFamilyCoherenceCode(resolvedOptions);
   return `
     ${hostInitSharedProviderHelperImport}
     ${getRuntimeModuleCacheBootstrapCode(exportConditions)}
@@ -2914,6 +2895,7 @@ export function generateHostAutoInitCode(
           });
           await __mfPreviousHostShareInit;
           try {
+          ${keepsLocalShareCode}
           for (const __mfHostInitShareBatch of __mfHostInitShareBatches) {
             await Promise.all(__mfHostInitShareBatch.map(async (pkg) => {
               const share = usedShared[pkg];
@@ -2938,6 +2920,14 @@ export function generateHostAutoInitCode(
                 return true;
               };
               if (__mfKeepsCachedSingleton()) return;
+              ${
+                keepsLocalShareCode
+                  ? `if (
+                __mfKeepsLocalShare(pkg) &&
+                __mfReadSharedCache(__mfModuleCache.share, cacheDescriptor) !== undefined
+              ) return;`
+                  : ''
+              }
               if (
                 __mfReadSharedCache(__mfModuleCache.share, cacheDescriptor) !== undefined &&
                 ${

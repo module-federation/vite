@@ -181,6 +181,7 @@ import {
   findSharedKey,
   getRuntimeImportSpecifiers,
   isSharedPackageDependency,
+  keepsOwnPackageEdge,
   proxySharedModule,
 } from '../pluginProxySharedModule_preBuild';
 import { getInstalledPackageJson } from '../../utils/packageUtils';
@@ -2254,7 +2255,7 @@ describe('pluginProxySharedModule_preBuild', () => {
     expect(writeLoadShareModuleMock).toHaveBeenCalled();
   });
 
-  it('does not proxy imports from another shared public subpath of the same package', async () => {
+  it('proxies root imports from a shared public subpath of the same package', async () => {
     hasPackageDependencyMock.mockReturnValue(false);
     getPackageExportSpecifiersForFileMock.mockImplementation((pkg, p) => {
       if (pkg === 'vue' && p === 'dist/sub/index.js') return ['vue/sub'];
@@ -2301,8 +2302,30 @@ describe('pluginProxySharedModule_preBuild', () => {
       { isEntry: false }
     );
 
-    expect(resolution).toBeUndefined();
-    expect(writeLoadShareModuleMock).not.toHaveBeenCalled();
+    expect(resolution).toEqual({ id: '/resolved/mock-import-id' });
+  });
+
+  it('keeps imports of its own package except root imports from a public subpath', () => {
+    getPackageExportSpecifiersForFileMock.mockImplementation((_pkg, file) => {
+      if (file === 'index.js') return ['vue'];
+      if (file === 'sub.js') return ['vue/sub'];
+      return [];
+    });
+    readFileSyncMock.mockReturnValue('{"exports":{".":"./index.js","./sub":"./sub.js"}}');
+    existsSyncMock.mockReturnValue(true);
+
+    const { vue } = makeShared();
+    const keepsEdge = (source: string, file: string, eager = false) =>
+      keepsOwnPackageEdge(source, `/repo/node_modules/vue/${file}`, 'vue/', {
+        'vue/': { ...vue, name: 'vue/', shareConfig: { ...vue.shareConfig, eager } },
+      });
+
+    expect(keepsEdge('vue', 'sub.js')).toBe(false);
+    expect(keepsEdge('vue', 'sub.js', true)).toBe(true);
+    expect(keepsEdge('vue/other', 'sub.js')).toBe(true);
+    expect(keepsEdge('vue', 'internal.js')).toBe(true);
+    expect(keepsEdge('vue/sub', 'index.js')).toBe(true);
+    expect(keepsEdge('vue', 'index.js')).toBe(true);
   });
 
   it('keeps walking the dependency tree past an unresolvable optional peer when detecting cycles', async () => {

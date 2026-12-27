@@ -214,19 +214,25 @@ export function getSharedPackageFromFile(
 }
 
 /**
- * Whether an import of its own package from `importer` keeps an ordinary module edge. Internal
- * files and files of shared subpaths do; a file published only under an unshared subpath (e.g.
- * `vue/sub` when only `vue` is shared) imports the shared root like any consumer. So does every
- * file when `key` is `import: false`: the share has no local fallback to stay coherent with, and
- * an ordinary edge would bundle a second instance next to the host's.
+ * Whether `source`, an import of its own package from `importer`, keeps an ordinary module edge.
+ * Internal files and the package root keep all of them. A file published only under a subpath
+ * imports the shared root like any consumer (e.g. `solid-js/web`), or it stays bound to the local
+ * root when another container's version is selected. If the subpath is shared, it keeps its imports
+ * of sibling subpaths, and of an eager root: each container then evaluates its own copy, and an
+ * unused one must not attach to the shared root (e.g. `preact/hooks`).
+ * No import keeps its edge when `key` is `import: false`: the share has no local fallback to stay
+ * coherent with, and an ordinary edge would bundle a second instance next to the host's.
  */
 export function keepsOwnPackageEdge(
+  source: string,
   importer: string | undefined,
   key: string,
   shared: NormalizedShared,
   cwd = getPackageDetectionCwd()
 ): boolean {
-  if (shared[key].shareConfig.import === false) return false;
+  const { eager, import: fallback } = shared[key].shareConfig;
+  if (fallback === false) return false;
+
   const nodeModulePackage = importer && getPackageNameFromNodeModulePath(importer);
   if (!nodeModulePackage) return true;
   // Without `exports` every file is public at its own path, which never names a share key.
@@ -236,7 +242,10 @@ export function keepsOwnPackageEdge(
   if (!packageSubpath) return true;
   const specifiers = getPackageExportSpecifiersForFile(nodeModulePackage, packageSubpath, { cwd });
   return (
-    specifiers.length === 0 || specifiers.some((specifier) => findSharedKey(specifier, shared))
+    specifiers.length === 0 ||
+    specifiers.includes(nodeModulePackage) ||
+    ((eager || source !== nodeModulePackage) &&
+      specifiers.some((specifier) => findSharedKey(specifier, shared)))
   );
 }
 
@@ -1034,7 +1043,10 @@ export function proxySharedModule(options: {
           // Compare package roots because `key` may be an explicit subpath or a
           // trailing-slash wildcard share key.
           const importerPackage = getSharedPackageFromFile(importer, shared);
-          if (importerPackage === getPackageName(key) && keepsOwnPackageEdge(importer, key, shared))
+          if (
+            importerPackage === getPackageName(key) &&
+            keepsOwnPackageEdge(sharedSource, importer, key, shared)
+          )
             return;
           // A dependency of the shared package that imports it back (a package-level
           // cycle) keeps its ordinary edge too. Proxying it would place the loadShare

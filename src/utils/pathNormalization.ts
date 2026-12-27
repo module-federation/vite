@@ -8,6 +8,7 @@ const COMMON_SHARED_SUBPATHS: Record<string, string[]> = {
   // entries into the client share set. SSR imports them as normal modules, or
   // users add an explicit shared key.
   'react-dom': ['react-dom/client', 'react-dom/profiling'],
+  preact: ['preact/hooks'],
   'solid-js': [
     'solid-js/web',
     'solid-js/store',
