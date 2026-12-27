@@ -1,19 +1,15 @@
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+import { createTempProject, pkg, writeFiles } from './tempProject';
 import ssrEntryLoaderPlugin from '../ssrEntryLoader';
 
-function writeSharedPackage(nodeModules: string, marker: string) {
-  const pkgDir = join(nodeModules, 'mf-ssr-rebase-shared');
-  mkdirSync(pkgDir, { recursive: true });
-  writeFileSync(join(pkgDir, 'package.json'), '{"name":"mf-ssr-rebase-shared","main":"index.cjs"}');
-  writeFileSync(
-    join(pkgDir, 'index.cjs'),
-    `module.exports = { marker: ${JSON.stringify(marker)} };`
+const sharedPackage = (marker: string) =>
+  pkg(
+    'mf-ssr-rebase-shared',
+    { main: 'index.cjs' },
+    { 'index.cjs': `module.exports = { marker: ${JSON.stringify(marker)} };` }
   );
-}
 
 async function loadSharedMarker(serverEntry: string): Promise<string | undefined> {
   const server = createServer((_request, response) => {
@@ -49,24 +45,20 @@ async function loadSharedMarker(serverEntry: string): Promise<string | undefined
 describe('ssrEntryLoaderPlugin — rebaseSharedAtRuntime', () => {
   it('pins shared imports to the copy next to the running server entry', async () => {
     // A relocated server output with its own copy of the shared package.
-    const output = realpathSync(mkdtempSync(join(tmpdir(), 'mf-ssr-output-')));
-    writeSharedPackage(join(output, 'node_modules'), 'deployed');
+    const output = createTempProject({ 'index.mjs': '', ...sharedPackage('deployed') });
     const serverEntry = join(output, 'index.mjs');
-    writeFileSync(serverEntry, '');
 
     expect(await loadSharedMarker(serverEntry)).toBe('deployed');
   });
 
   it('resolves from the app root when the entry is a CLI inside node_modules', async () => {
     // `vite preview`: argv[1] is the CLI in the pnpm store, next to a hoisted copy.
-    const root = realpathSync(mkdtempSync(join(tmpdir(), 'mf-ssr-cli-')));
-    writeSharedPackage(join(root, 'node_modules', '.pnpm', 'node_modules'), 'hoisted');
-    const cliDir = join(root, 'node_modules', '.pnpm', 'cli@1.0.0', 'node_modules', 'cli', 'bin');
-    mkdirSync(cliDir, { recursive: true });
-    const cliEntry = join(cliDir, 'cli.js');
-    writeFileSync(cliEntry, '');
+    const cli = 'node_modules/.pnpm/cli@1.0.0/node_modules/cli/bin/cli.js';
+    const root = createTempProject({ [cli]: '' });
+    writeFiles(join(root, 'node_modules/.pnpm'), sharedPackage('hoisted'));
+    const cliEntry = join(root, cli);
     const app = join(root, 'app');
-    writeSharedPackage(join(app, 'node_modules'), 'host');
+    writeFiles(app, sharedPackage('host'));
 
     const cwd = vi.spyOn(process, 'cwd').mockReturnValue(app);
     try {
