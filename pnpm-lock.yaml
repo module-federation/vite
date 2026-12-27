@@ -79,11 +79,11 @@ importers:
         specifier: 7.0.2
         version: 7.0.2
       vite:
-        specifier: 8.5.0-beta.0
-        version: 8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)
+        specifier: 8.4.6
+        version: 8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)
       vitest:
         specifier: 4.1.12
-        version: 4.1.12(@types/node@26.1.2)(vite@8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))
+        version: 4.1.12(@types/node@26.1.2)(vite@8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))
 
   .github/publish-ci/node-esm:
     dependencies:
@@ -173,16 +173,16 @@ importers:
     devDependencies:
       '@rolldown/plugin-babel':
         specifier: 0.2.3
-        version: 0.2.3(@babel/core@7.29.6)(@babel/runtime@8.0.0)(rolldown@1.6.0)(vite@8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))
+        version: 0.2.3(@babel/core@7.29.6)(@babel/runtime@8.0.0)(rolldown@1.6.0)(vite@8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))
       '@vitejs/plugin-react':
         specifier: 6.0.2
-        version: 6.0.2(@rolldown/plugin-babel@0.2.3(@babel/core@7.29.6)(@babel/runtime@8.0.0)(rolldown@1.6.0)(vite@8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)))(babel-plugin-react-compiler@1.0.0)(vite@8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))
+        version: 6.0.2(@rolldown/plugin-babel@0.2.3(@babel/core@7.29.6)(@babel/runtime@8.0.0)(rolldown@1.6.0)(vite@8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)))(babel-plugin-react-compiler@1.0.0)(vite@8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))
       babel-plugin-react-compiler:
         specifier: 1.0.0
         version: 1.0.0
       vite:
-        specifier: 8.5.0-beta.0
-        version: 8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)
+        specifier: 8.4.6
+        version: 8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)
 
   examples/vite-runtime-register/vite-remote:
     dependencies:
@@ -198,16 +198,16 @@ importers:
     devDependencies:
       '@rolldown/plugin-babel':
         specifier: 0.2.3
-        version: 0.2.3(@babel/core@7.29.6)(@babel/runtime@8.0.0)(rolldown@1.6.0)(vite@8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))
+        version: 0.2.3(@babel/core@7.29.6)(@babel/runtime@8.0.0)(rolldown@1.6.0)(vite@8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))
       '@vitejs/plugin-react':
         specifier: 6.0.2
-        version: 6.0.2(@rolldown/plugin-babel@0.2.3(@babel/core@7.29.6)(@babel/runtime@8.0.0)(rolldown@1.6.0)(vite@8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)))(babel-plugin-react-compiler@1.0.0)(vite@8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))
+        version: 6.0.2(@rolldown/plugin-babel@0.2.3(@babel/core@7.29.6)(@babel/runtime@8.0.0)(rolldown@1.6.0)(vite@8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)))(babel-plugin-react-compiler@1.0.0)(vite@8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))
       babel-plugin-react-compiler:
         specifier: 1.0.0
         version: 1.0.0
       vite:
-        specifier: 8.5.0-beta.0
-        version: 8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)
+        specifier: 8.4.6
+        version: 8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)
 
   examples/vite-vite/shared-consumer:
     dependencies:
@@ -292,10 +292,10 @@ importers:
         version: 19.2.3(@types/react@19.2.14)
       '@vitejs/plugin-react':
         specifier: 6.0.2
-        version: 6.0.2(@rolldown/plugin-babel@0.2.3(@babel/core@7.29.6)(@babel/runtime@8.0.0)(rolldown@1.6.0)(vite@8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)))(babel-plugin-react-compiler@1.0.0)(vite@8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))
+        version: 6.0.2(@rolldown/plugin-babel@0.2.3(@babel/core@7.29.6)(@babel/runtime@8.0.0)(rolldown@1.6.0)(vite@8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)))(babel-plugin-react-compiler@1.0.0)(vite@8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))
       vite:
-        specifier: 8.5.0-beta.0
-        version: 8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)
+        specifier: 8.4.6
+        version: 8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)
 
   examples/vite-vite/vite-remote:
     dependencies:
@@ -433,7 +433,7 @@ importers:
         version: 18.3.0
       '@vitejs/plugin-react':
         specifier: 6.0.2
-        version: 6.0.2(@rolldown/plugin-babel@0.2.3(@babel/core@7.29.6)(@babel/runtime@8.0.0)(rolldown@1.6.0)(vite@8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)))(babel-plugin-react-compiler@1.0.0)(vite@8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))
+        version: 6.0.2(@rolldown/plugin-babel@0.2.3(@babel/core@7.29.6)(@babel/runtime@8.0.0)(rolldown@1.6.0)(vite@8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)))(babel-plugin-react-compiler@1.0.0)(vite@8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))
       globals:
         specifier: 15.14.0
         version: 15.14.0
@@ -441,14 +441,14 @@ importers:
         specifier: 3.4.17
         version: 3.4.17
       vite:
-        specifier: 8.5.0-beta.0
-        version: 8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)
+        specifier: 8.4.6
+        version: 8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)
 
   examples/vite-webpack-rspack/host:
     dependencies:
       '@module-federation/enhanced':
         specifier: 2.9.7
-        version: 2.9.7(@rspack/core@2.1.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.23))(typescript@7.0.2)(webpack@5.109.2(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25))
+        version: 2.9.7(@rspack/core@2.1.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.23))(typescript@7.0.2)(webpack@5.109.2(esbuild@0.28.1)(lightningcss@1.33.0))
       '@module-federation/vite':
         specifier: workspace:*
         version: link:../../..
@@ -7059,8 +7059,8 @@ packages:
       yaml:
         optional: true
 
-  vite@8.5.0-beta.0:
-    resolution: {integrity: sha512-CPI/y1iisb0wlumAq3tpNMGL7koW2bnrF18fxOGV5SpKYLgvV5f+NdziV7JfZop/cjsXSDCLJ7AnT6Cu5GoHxQ==}
+  vite@8.4.6:
+    resolution: {integrity: sha512-b1z0zEJbkB03Zew5iB1JBhEDjfukt/W8pSMyfe+nkXt6H5Etws8QMNrupnu2+sbvy8zwHmW7He47DrYXSgpdAw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
     peerDependencies:
@@ -7069,8 +7069,8 @@ packages:
       esbuild: ^0.27.0 || ^0.28.0
       jiti: '>=1.21.0'
       less: ^4.0.0
-      sass: ^1.70.0 || ^2.0.0
-      sass-embedded: ^1.70.0 || ^2.0.0
+      sass: ^1.70.0
+      sass-embedded: ^1.70.0
       stylus: '>=0.54.8'
       sugarss: ^5.0.0
       terser: 5.51.3
@@ -8908,7 +8908,7 @@ snapshots:
       - bufferutil
       - utf-8-validate
 
-  '@module-federation/enhanced@2.9.7(@rspack/core@2.1.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.23))(typescript@7.0.2)(webpack@5.109.2(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25))':
+  '@module-federation/enhanced@2.9.7(@rspack/core@2.1.7(@module-federation/runtime-tools@2.9.7)(@swc/helpers@0.5.23))(typescript@7.0.2)(webpack@5.109.2(esbuild@0.28.1)(lightningcss@1.33.0))':
     dependencies:
       '@module-federation/bridge-react-webpack-plugin': 2.9.7
       '@module-federation/cli': 2.9.7(typescript@7.0.2)
@@ -8925,7 +8925,7 @@ snapshots:
       tapable: 2.3.0
     optionalDependencies:
       typescript: 7.0.2
-      webpack: 5.109.2(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25)
+      webpack: 5.109.2(esbuild@0.28.1)(lightningcss@1.33.0)
     transitivePeerDependencies:
       - '@rspack/core'
       - bufferutil
@@ -10064,14 +10064,14 @@ snapshots:
   '@rolldown/binding-win32-x64-msvc@1.6.0':
     optional: true
 
-  '@rolldown/plugin-babel@0.2.3(@babel/core@7.29.6)(@babel/runtime@8.0.0)(rolldown@1.6.0)(vite@8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))':
+  '@rolldown/plugin-babel@0.2.3(@babel/core@7.29.6)(@babel/runtime@8.0.0)(rolldown@1.6.0)(vite@8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))':
     dependencies:
       '@babel/core': 7.29.6
       picomatch: 4.0.4
       rolldown: 1.6.0
     optionalDependencies:
       '@babel/runtime': 8.0.0
-      vite: 8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)
+      vite: 8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)
 
   '@rolldown/pluginutils@1.0.0-beta.53': {}
 
@@ -10659,12 +10659,12 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@vitejs/plugin-react@6.0.2(@rolldown/plugin-babel@0.2.3(@babel/core@7.29.6)(@babel/runtime@8.0.0)(rolldown@1.6.0)(vite@8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)))(babel-plugin-react-compiler@1.0.0)(vite@8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))':
+  '@vitejs/plugin-react@6.0.2(@rolldown/plugin-babel@0.2.3(@babel/core@7.29.6)(@babel/runtime@8.0.0)(rolldown@1.6.0)(vite@8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)))(babel-plugin-react-compiler@1.0.0)(vite@8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))':
     dependencies:
       '@rolldown/pluginutils': 1.0.1
-      vite: 8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)
+      vite: 8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)
     optionalDependencies:
-      '@rolldown/plugin-babel': 0.2.3(@babel/core@7.29.6)(@babel/runtime@8.0.0)(rolldown@1.6.0)(vite@8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))
+      '@rolldown/plugin-babel': 0.2.3(@babel/core@7.29.6)(@babel/runtime@8.0.0)(rolldown@1.6.0)(vite@8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))
       babel-plugin-react-compiler: 1.0.0
 
   '@vitest/expect@4.1.12':
@@ -10676,13 +10676,13 @@ snapshots:
       chai: 6.2.2
       tinyrainbow: 3.1.0
 
-  '@vitest/mocker@4.1.12(vite@8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))':
+  '@vitest/mocker@4.1.12(vite@8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))':
     dependencies:
       '@vitest/spy': 4.1.12
       estree-walker: 3.0.3
       magic-string: 0.30.21
     optionalDependencies:
-      vite: 8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)
+      vite: 8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)
 
   '@vitest/pretty-format@4.1.12':
     dependencies:
@@ -12226,17 +12226,16 @@ snapshots:
 
   minimalistic-assert@1.0.1: {}
 
-  minimizer-webpack-plugin@5.6.1(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25)(webpack@5.109.2(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25)):
+  minimizer-webpack-plugin@5.6.1(esbuild@0.28.1)(lightningcss@1.33.0)(webpack@5.109.2(esbuild@0.28.1)(lightningcss@1.33.0)):
     dependencies:
       '@jridgewell/trace-mapping': 0.3.31
       jest-worker: 27.5.1
       schema-utils: 4.3.3
       terser: 5.51.3
-      webpack: 5.109.2(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25)
+      webpack: 5.109.2(esbuild@0.28.1)(lightningcss@1.33.0)
     optionalDependencies:
       esbuild: 0.28.1
       lightningcss: 1.33.0
-      postcss: 8.5.25
     optional: true
 
   minimizer-webpack-plugin@5.6.1(esbuild@0.28.1)(postcss@8.5.25)(webpack@5.109.2(esbuild@0.28.1)(postcss@8.5.25)):
@@ -13813,7 +13812,7 @@ snapshots:
       terser: 5.51.3
       yaml: 2.9.1
 
-  vite@8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1):
+  vite@8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1):
     dependencies:
       lightningcss: 1.33.0
       picomatch: 4.0.7
@@ -13830,10 +13829,10 @@ snapshots:
       terser: 5.51.3
       yaml: 2.9.1
 
-  vitest@4.1.12(@types/node@26.1.2)(vite@8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)):
+  vitest@4.1.12(@types/node@26.1.2)(vite@8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)):
     dependencies:
       '@vitest/expect': 4.1.12
-      '@vitest/mocker': 4.1.12(vite@8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))
+      '@vitest/mocker': 4.1.12(vite@8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1))
       '@vitest/pretty-format': 4.1.12
       '@vitest/runner': 4.1.12
       '@vitest/snapshot': 4.1.12
@@ -13850,7 +13849,7 @@ snapshots:
       tinyexec: 1.2.4
       tinyglobby: 0.2.17
       tinyrainbow: 3.1.0
-      vite: 8.5.0-beta.0(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)
+      vite: 8.4.6(@types/node@26.1.2)(esbuild@0.28.1)(jiti@2.7.0)(sass-embedded@1.77.8)(terser@5.51.3)(yaml@2.9.1)
       why-is-node-running: 2.3.0
     optionalDependencies:
       '@types/node': 26.1.2
@@ -14003,7 +14002,7 @@ snapshots:
       - uglify-js
     optional: true
 
-  webpack@5.109.2(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25):
+  webpack@5.109.2(esbuild@0.28.1)(lightningcss@1.33.0):
     dependencies:
       '@types/estree': 1.0.9
       '@types/json-schema': 7.0.15
@@ -14019,7 +14018,7 @@ snapshots:
       events: 3.3.0
       graceful-fs: 4.2.11
       mime-db: 1.54.0
-      minimizer-webpack-plugin: 5.6.1(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25)(webpack@5.109.2(esbuild@0.28.1)(lightningcss@1.33.0)(postcss@8.5.25))
+      minimizer-webpack-plugin: 5.6.1(esbuild@0.28.1)(lightningcss@1.33.0)(webpack@5.109.2(esbuild@0.28.1)(lightningcss@1.33.0))
       neo-async: 2.6.2
       schema-utils: 4.3.3
       tapable: 2.3.3
