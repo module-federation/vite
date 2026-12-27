@@ -2,16 +2,18 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { shareItem } from './helpers';
 import { getImportedLocalShares, getLocalShareSourceFile } from '../localShareImports';
 import type { ShareItem } from '../normalizeModuleFederationOptions';
 
-const shareItem = (importSource: string | false | undefined): ShareItem => ({
-  name: 'app/slice',
-  version: '0.0.1',
-  scope: 'default',
-  from: '',
-  shareConfig: { import: importSource, singleton: true, eager: false, requiredVersion: '0.0.1' },
-});
+const share = (importSource: string | false | undefined): ShareItem =>
+  shareItem('app/slice', {
+    version: '0.0.1',
+    import: importSource,
+    singleton: true,
+    eager: false,
+    requiredVersion: '0.0.1',
+  });
 
 describe('local share source files', () => {
   let root: string;
@@ -43,23 +45,23 @@ describe('local share source files', () => {
   });
 
   it('resolves a path import of a share whose package is not installed', () => {
-    expect(getLocalShareSourceFile('app/slice', shareItem(path.join(root, 'src', 'slice')))).toBe(
+    expect(getLocalShareSourceFile('app/slice', share(path.join(root, 'src', 'slice')))).toBe(
       path.join(root, 'src', 'slice.ts')
     );
-    expect(
-      getLocalShareSourceFile('app/reducers', shareItem(path.join(root, 'src', 'reducers')))
-    ).toBe(path.join(root, 'src', 'reducers', 'index.ts'));
+    expect(getLocalShareSourceFile('app/reducers', share(path.join(root, 'src', 'reducers')))).toBe(
+      path.join(root, 'src', 'reducers', 'index.ts')
+    );
   });
 
   it('ignores bare imports, consume-only shares, shims of installed packages and missing files', () => {
-    expect(getLocalShareSourceFile('app/slice', shareItem(undefined))).toBeUndefined();
-    expect(getLocalShareSourceFile('app/slice', shareItem(false))).toBeUndefined();
-    expect(getLocalShareSourceFile('app/slice', shareItem('some-package'))).toBeUndefined();
+    expect(getLocalShareSourceFile('app/slice', share(undefined))).toBeUndefined();
+    expect(getLocalShareSourceFile('app/slice', share(false))).toBeUndefined();
+    expect(getLocalShareSourceFile('app/slice', share('some-package'))).toBeUndefined();
     expect(
-      getLocalShareSourceFile('vite', shareItem(path.join(root, 'src', 'slice.ts')))
+      getLocalShareSourceFile('vite', share(path.join(root, 'src', 'slice.ts')))
     ).toBeUndefined();
     expect(
-      getLocalShareSourceFile('app/missing', shareItem(path.join(root, 'src', 'missing.ts')))
+      getLocalShareSourceFile('app/missing', share(path.join(root, 'src', 'missing.ts')))
     ).toBeUndefined();
   });
 
