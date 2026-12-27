@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   collectRemoteImports,
   exposeEntryName,
@@ -87,6 +87,22 @@ describe('hostProvidesAllShared manifest', () => {
     expect(() =>
       remotePublicPath(withPublicPath('auto'), '../remote/dist/mf-manifest.json')
     ).toThrow(/publicPath is "auto"/);
+  });
+
+  it('reads each location concurrently once and reports the first configured error', async () => {
+    const a = { name: 'a', entry: 'https://cdn.test/a.json' };
+    const b = { name: 'b', entry: 'https://cdn.test/b.json' };
+    const fetch = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({}))
+      .mockRejectedValueOnce(new Error('later remote'));
+    try {
+      const imports = collectRemoteImports({ a, b, alias: a }, '.');
+      expect(fetch).toHaveBeenCalledTimes(2);
+      await expect(imports).rejects.toThrow('a.json is not a Module Federation manifest');
+    } finally {
+      fetch.mockRestore();
+    }
   });
 
   it('reads a manifest from disk and rejects a runtime remote', async () => {
