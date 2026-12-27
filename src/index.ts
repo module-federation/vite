@@ -2302,10 +2302,16 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
                 ? (dep: string) => dep.includes('__prebuild__')
                 : () => false;
 
+              // The deps of an import() are its static imports, so a share wrapper is downloaded
+              // anyway: without a hint, only after the chunk that imports it has arrived.
+              const isLazyShareWrapper = (dep: string) =>
+                context.hostType === 'js' && path.basename(dep).includes(LOAD_SHARE_TAG);
+
               return hasFederationHtmlDeps || hasFederationJsDeps
                 ? resolvedDeps.filter(
                     (dep) =>
-                      !isFederationHtmlPreloadDependency(dep, true) && !treeShakingFallbackDeps(dep)
+                      (isLazyShareWrapper(dep) || !isFederationHtmlPreloadDependency(dep, true)) &&
+                      !treeShakingFallbackDeps(dep)
                   )
                 : resolvedDeps.filter((dep) => !treeShakingFallbackDeps(dep));
             },

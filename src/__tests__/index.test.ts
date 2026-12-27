@@ -1118,6 +1118,24 @@ describe('module-federation-esm-shims', () => {
     expect(deps).toEqual(['assets/feature.js']);
   });
 
+  it.each([
+    ['js', ['assets/feature.js', 'assets/__mfe_internal__host__loadShare__shared-abc.js']],
+    ['html', ['assets/feature.js']],
+  ])('keeps share wrappers in the deps of an import() only (%s)', (hostType, expected) => {
+    const plugin = getEsmShimsPlugin();
+    const config: any = { build: {} };
+
+    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+
+    const deps = config.build.modulePreload.resolveDependencies(
+      'assets/index.js',
+      ['assets/feature.js', 'assets/__mfe_internal__host__loadShare__shared-abc.js'],
+      { hostId: 'assets/index.js', hostType }
+    );
+
+    expect(deps).toEqual(expected);
+  });
+
   it('keeps non-federation html modulepreload deps', () => {
     const plugin = getEsmShimsPlugin();
     const existingResolveDependencies = vi.fn((_filename, deps) => [...deps, 'assets/extra.js']);
