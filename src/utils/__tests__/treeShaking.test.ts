@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { shareItem } from './helpers';
 import type {
   NormalizedModuleFederationOptions,
   NormalizedShared,
@@ -16,18 +17,7 @@ import {
 } from '../treeShaking';
 
 function createShareItem(treeShaking?: TreeShakingConfig): ShareItem {
-  return {
-    name: 'test-package',
-    from: '',
-    version: '1.0.0',
-    scope: 'default',
-    shareConfig: {
-      requiredVersion: '^1.0.0',
-      singleton: false,
-      strictVersion: false,
-      ...(treeShaking ? { treeShaking } : {}),
-    },
-  };
+  return shareItem('test-package', treeShaking && { treeShaking });
 }
 
 // Tree-shaking state is keyed by the options object; one instance stands in for a federation() call.
@@ -263,39 +253,39 @@ describe('tree-shaking export usage state', () => {
   });
 
   it('unions configured exports with inferred exports, deduplicates, and sorts them', () => {
-    const shareItem = createShareItem({
+    const mockShareItem = createShareItem({
       mode: 'runtime-infer',
       usedExports: ['Input', 'Button'],
     });
     recordTreeShakingExports('antd', ['Button', 'Alert'], 'antd', federationOptions);
 
-    expect(getTreeShakingExportUsage('antd', shareItem, 'antd', federationOptions)).toEqual({
+    expect(getTreeShakingExportUsage('antd', mockShareItem, 'antd', federationOptions)).toEqual({
       kind: 'exports',
       usedExports: ['Alert', 'Button', 'Input'],
     });
   });
 
   it('preserves full-bundle state even when configured exports exist', () => {
-    const shareItem = createShareItem({
+    const mockShareItem = createShareItem({
       mode: 'runtime-infer',
       usedExports: ['Button'],
     });
     recordTreeShakingExports('antd', ['Input'], 'antd', federationOptions);
     markTreeShakingPackageUnsafe('antd', 'antd', federationOptions);
 
-    expect(getTreeShakingExportUsage('antd', shareItem, 'antd', federationOptions)).toEqual({
+    expect(getTreeShakingExportUsage('antd', mockShareItem, 'antd', federationOptions)).toEqual({
       kind: 'full',
     });
   });
 
   it('distinguishes an analyzed empty export list from unknown analysis', () => {
-    const shareItem = createShareItem({ mode: 'runtime-infer' });
+    const mockShareItem = createShareItem({ mode: 'runtime-infer' });
 
-    expect(getTreeShakingExportUsage('antd', shareItem, 'antd', federationOptions)).toEqual({
+    expect(getTreeShakingExportUsage('antd', mockShareItem, 'antd', federationOptions)).toEqual({
       kind: 'unknown',
     });
     recordTreeShakingExports('antd', [], 'antd', federationOptions);
-    expect(getTreeShakingExportUsage('antd', shareItem, 'antd', federationOptions)).toEqual({
+    expect(getTreeShakingExportUsage('antd', mockShareItem, 'antd', federationOptions)).toEqual({
       kind: 'exports',
       usedExports: [],
     });
