@@ -2260,11 +2260,12 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         if (config.build.modulePreload !== false) {
           // The configured filename may carry a `[hash]` placeholder (the default
           // is `remoteEntry-[hash]`, emitted as `remoteEntry-<hash>.js`); match
-          // the emitted file, not the pattern.
+          // the emitted file, not the pattern. Vite 8.5 resolves preloads before
+          // hashing, when the name still has a placeholder such as `!~{004}~`.
           const remoteEntryBasename = path.posix.basename(options.filename);
           const hashParts = remoteEntryBasename.split(/\[hash(?::\d+)?\]/);
           const remoteEntryFilePattern = new RegExp(
-            `^${hashParts.map((part) => escapeRegExp(part)).join('[\\w-]+')}${
+            `^${hashParts.map((part) => escapeRegExp(part)).join('(?:[\\w-]+|!~\\{[\\w$]+\\}~)')}${
               hashParts.length > 1 && !/\.[^/.]+$/.test(remoteEntryBasename) ? '\\.js' : ''
             }$`
           );

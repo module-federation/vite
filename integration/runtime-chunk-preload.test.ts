@@ -4,9 +4,11 @@ import { findChunk } from './helpers/matchers';
 
 // The dependency list Vite's preload helper receives for `import(<target>)`.
 function preloadDepsOf(importer: string, target: string): string[] {
-  const files: string[] = JSON.parse(importer.match(/m\.f\|\|\(m\.f=(\[[^\]]*\])/)?.[1] ?? '[]');
+  const files: string[] = JSON.parse(
+    importer.match(/m\.f\s*\|\|\s*\(m\.f\s*=\s*(\[[^\]]*\])/)?.[1] ?? '[]'
+  );
   const call = new RegExp(
-    `import\\("\\./${target}-[^"]+"\\)[^\\n]*__vite__mapDeps\\(\\[([\\d,]*)\\]\\)`
+    `import\\("\\./${target}-[^"]+"\\)(?:(?!import\\()[^])*?__vite__mapDeps\\(\\[([\\d,\\s]*)\\]\\)`
   ).exec(importer);
   return (call?.[1] ?? '')
     .split(',')

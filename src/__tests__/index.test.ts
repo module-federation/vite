@@ -1066,6 +1066,7 @@ describe('module-federation-esm-shims', () => {
   it.each([
     ['remoteEntry-[hash]', 'remoteEntry-CfWOGJUt.js'],
     ['remoteEntry-[hash:8].js', 'remoteEntry-CfWOGJUt.js'],
+    ['remoteEntry-[hash]', 'remoteEntry-!~{004}~.js'],
     ['static/entry.[hash].mjs', 'entry.CfWOGJUt.mjs'],
   ])(
     'skips modulepreload deps for the remote entry emitted from filename %s',
