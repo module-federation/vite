@@ -1,9 +1,7 @@
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import { createContext, runInContext, SyntheticModule } from 'node:vm';
 import type { MinimalPluginContextWithoutEnvironment, ResolvedConfig, Rollup } from 'vite';
 import { describe, expect, it } from 'vitest';
+import { createTempProject } from '../../utils/__tests__/tempProject';
 import { callHook } from '../../utils/__tests__/viteHookHelpers';
 import type { NormalizedModuleFederationOptions } from '../../utils/normalizeModuleFederationOptions';
 import {
@@ -23,59 +21,55 @@ async function generateBootstrap(
   provideExternalRuntime: boolean,
   importsRemote = true
 ) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mf-external-provider-bootstrap-'));
-  try {
-    const federationOptions = {
-      internalName: 'host',
-      name: 'host',
-      shareStrategy,
-      shared: {},
-      exposes: {},
-      experiments: { provideExternalRuntime },
-      runtimePlugins: [],
-      remotes: {
-        remote: {
-          entry: REMOTE_ENTRY,
-          entryGlobalName: 'remote',
-          name: 'remote',
-          type: 'module',
-          shareScope: 'default',
-        },
+  const root = createTempProject();
+  const federationOptions = {
+    internalName: 'host',
+    name: 'host',
+    shareStrategy,
+    shared: {},
+    exposes: {},
+    experiments: { provideExternalRuntime },
+    runtimePlugins: [],
+    remotes: {
+      remote: {
+        entry: REMOTE_ENTRY,
+        entryGlobalName: 'remote',
+        name: 'remote',
+        type: 'module',
+        shareScope: 'default',
       },
-    } as unknown as NormalizedModuleFederationOptions;
-    ensureUsedRemote('remote', federationOptions);
-    if (importsRemote) {
-      addUsedRemote('remote', REMOTE_MODULE, federationOptions);
-      markStaticRemote(REMOTE_MODULE, federationOptions);
-      markPreloadRemote(REMOTE_MODULE, federationOptions);
-    }
-    const plugin = addEntry({
-      entryName: 'hostInit',
-      entryPath: HOST_INIT,
-      inject: 'entry',
-      federationOptions,
-    })[1];
-    callHook(
-      plugin.configResolved!,
-      {} as MinimalPluginContextWithoutEnvironment,
-      {
-        root,
-        base: '/',
-        command: 'build',
-        build: { rollupOptions: { input: '/src/main.ts' } },
-      } as ResolvedConfig
-    );
-    const result = await callHook(
-      plugin.transform!,
-      {} as Rollup.TransformPluginContext,
-      'export const app = true;',
-      '/src/main.ts'
-    );
-    expect(result).toHaveProperty('code');
-    return (result as { code: string }).code;
-  } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+    },
+  } as unknown as NormalizedModuleFederationOptions;
+  ensureUsedRemote('remote', federationOptions);
+  if (importsRemote) {
+    addUsedRemote('remote', REMOTE_MODULE, federationOptions);
+    markStaticRemote(REMOTE_MODULE, federationOptions);
+    markPreloadRemote(REMOTE_MODULE, federationOptions);
   }
+  const plugin = addEntry({
+    entryName: 'hostInit',
+    entryPath: HOST_INIT,
+    inject: 'entry',
+    federationOptions,
+  })[1];
+  callHook(
+    plugin.configResolved!,
+    {} as MinimalPluginContextWithoutEnvironment,
+    {
+      root,
+      base: '/',
+      command: 'build',
+      build: { rollupOptions: { input: '/src/main.ts' } },
+    } as ResolvedConfig
+  );
+  const result = await callHook(
+    plugin.transform!,
+    {} as Rollup.TransformPluginContext,
+    'export const app = true;',
+    '/src/main.ts'
+  );
+  expect(result).toHaveProperty('code');
+  return (result as { code: string }).code;
 }
 
 function deferred() {
