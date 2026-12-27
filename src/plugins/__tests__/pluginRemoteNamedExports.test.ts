@@ -1,7 +1,5 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseAst } from 'rollup/parseAst';
 
 const { getIsRolldownMock, getInstalledPackageEntryMock } = vi.hoisted(() => ({
@@ -14,6 +12,7 @@ vi.mock('../../utils/packageUtils', () => ({
   getInstalledPackageEntry: getInstalledPackageEntryMock,
 }));
 
+import { createTempProject, writeFiles } from '../../utils/__tests__/tempProject';
 import { getHookHandler } from '../../utils/__tests__/viteHookHelpers';
 import { pluginRemoteNamedExports } from '../pluginRemoteNamedExports';
 import { filterStaticRemotes } from '../../virtualModules/__tests__/staticRemotes';
@@ -314,15 +313,8 @@ describe('pluginRemoteNamedExports', () => {
     let dir: string;
 
     beforeEach(() => {
-      dir = mkdtempSync(path.join(tmpdir(), 'mf-named-exports-'));
+      dir = createTempProject();
     });
-    afterEach(() => {
-      rmSync(dir, { recursive: true, force: true });
-    });
-
-    function writeFiles(files: Record<string, string>) {
-      for (const [name, code] of Object.entries(files)) writeFileSync(path.join(dir, name), code);
-    }
 
     async function transformEntry(code: string, options = LOADED_FIRST) {
       const plugin = pluginRemoteNamedExports(options);
@@ -339,7 +331,7 @@ describe('pluginRemoteNamedExports', () => {
     }
 
     it('waits for remotes the target imports statically, transitively', async () => {
-      writeFiles({
+      writeFiles(dir, {
         'page.js': 'import "./widget.js";\nexport const render = () => {};',
         'widget.js': 'import { foo } from "remoteApp/utils";\nexport const widget = foo;',
       });
@@ -350,7 +342,7 @@ describe('pluginRemoteNamedExports', () => {
     });
 
     it('does not wait for a remote a TypeScript target only uses as a type', async () => {
-      writeFiles({
+      writeFiles(dir, {
         'page.ts':
           'import { Props } from "remoteApp/utils";\nexport const page = (props: Props) => props;',
       });
@@ -358,14 +350,14 @@ describe('pluginRemoteNamedExports', () => {
     });
 
     it('waits for a remote a TypeScript target uses as a value', async () => {
-      writeFiles({
+      writeFiles(dir, {
         'page.ts': 'import { foo, Props } from "remoteApp/utils";\nexport const page: Props = foo;',
       });
       expect(await transformEntry('import("./page.ts");')).toContain('import("remoteApp/utils")');
     });
 
     it('waits for a type-only remote import that verbatimModuleSyntax keeps', async () => {
-      writeFiles({
+      writeFiles(dir, {
         'tsconfig.json': '{ "compilerOptions": { "verbatimModuleSyntax": true } }',
         'page.ts':
           'import { Props } from "remoteApp/utils";\nexport const page = (props: Props) => props;',
@@ -374,7 +366,7 @@ describe('pluginRemoteNamedExports', () => {
     });
 
     it('does not wait for remotes behind a nested dynamic import', async () => {
-      writeFiles({
+      writeFiles(dir, {
         'page.js': 'export const load = () => import("./widget.js");',
         'widget.js': 'import { foo } from "remoteApp/utils";\nexport const widget = foo;',
       });
@@ -382,12 +374,14 @@ describe('pluginRemoteNamedExports', () => {
     });
 
     it('leaves targets without remote imports untouched', async () => {
-      writeFiles({ 'page.js': 'export const render = () => {};' });
+      writeFiles(dir, { 'page.js': 'export const render = () => {};' });
       expect(await transformEntry('import("./page.js");')).toBeUndefined();
     });
 
     it('does not rewrite under version-first, which preloads these remotes', async () => {
-      writeFiles({ 'page.js': 'import { foo } from "remoteApp/utils";\nexport const page = foo;' });
+      writeFiles(dir, {
+        'page.js': 'import { foo } from "remoteApp/utils";\nexport const page = foo;',
+      });
       expect(await transformEntry('import("./page.js");', OPTIONS)).toBeUndefined();
     });
   });
