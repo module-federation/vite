@@ -1,5 +1,7 @@
 import * as path from 'node:path';
+import type { Rollup } from 'vite';
 import packageJson from '../../package.json' with { type: 'json' };
+import { collectCssAssets } from '../utils/cssModuleHelpers';
 import {
   exposeEntryName,
   type HostProvidesAllSharedManifest,
@@ -9,6 +11,33 @@ import {
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import { getBuildVersion, resolveTypesMeta } from './pluginMFManifest';
 import type { VitePlugin } from '../utils/viteTypes';
+
+/** CSS of a chunk and its static imports, dependencies first as in Vite's own HTML links. */
+function collectChunkCss(
+  bundle: Rollup.OutputBundle,
+  fileName: string,
+  seen = new Set<string>()
+): string[] {
+  const chunk = bundle[fileName];
+  if (seen.has(fileName) || chunk?.type !== 'chunk') return [];
+  seen.add(fileName);
+  return [
+    ...chunk.imports.flatMap((imported) => collectChunkCss(bundle, imported, seen)),
+    ...(chunk.viteMetadata?.importedCss ?? []),
+  ];
+}
+
+/** Adds stylesheet links when an expose entry runs, skipping the ones another expose added. */
+function cssLinksCode(fileName: string, css: string[]): string {
+  const urls = css.map((file) => path.posix.relative(path.posix.dirname(fileName), file));
+  return `
+if (typeof document !== "undefined") ${JSON.stringify(urls)}.forEach((url) => {
+  const { href } = new URL(url, import.meta.url);
+  if ([...document.querySelectorAll('link[rel="stylesheet"]')].some((link) => link.href === href)) return;
+  document.head.appendChild(Object.assign(document.createElement("link"), { rel: "stylesheet", href }));
+});
+`;
+}
 
 /**
  * Remote side of `experiments.hostProvidesAllShared`. The remote ships only its own code:
@@ -28,6 +57,7 @@ export function pluginHostProvidesAllSharedRemote(
   const unsharedSubpaths = new Map<string, string>();
   let publicPath = '/';
   let root = process.cwd();
+  let cssCodeSplit = true;
 
   return {
     name: 'module-federation:host-provides-all-shared-remote',
@@ -59,6 +89,7 @@ export function pluginHostProvidesAllSharedRemote(
       // `auto` is a valid manifest value: the host infers it from the manifest URL.
       publicPath = options.publicPath ?? config.base;
       root = config.root;
+      cssCodeSplit = config.build.cssCodeSplit;
     },
     buildStart() {
       unsharedSubpaths.clear();
@@ -77,47 +108,66 @@ export function pluginHostProvidesAllSharedRemote(
         );
       }
     },
-    generateBundle(_outputOptions, bundle) {
-      const { name } = options;
-      const exposes: HostProvidesAllSharedManifest['exposes'] = [];
-      for (const key of Object.keys(options.exposes)) {
-        const entryName = exposeEntryName(key);
-        const chunk = Object.values(bundle).find(
-          (item) => item.type === 'chunk' && item.isEntry && item.name === entryName
-        );
-        if (!chunk) continue;
-        exposes.push({
-          id: `${name}:${entryName}`,
-          name: entryName,
-          path: key,
-          assets: {
-            js: { sync: [chunk.fileName], async: [] },
-            css: { sync: [], async: [] },
-          },
-        });
-      }
-      const manifest = {
-        id: name,
-        name,
-        metaData: {
+    // Post: Vite moves the CSS of CSS-only chunks to their importers in its own generateBundle.
+    generateBundle: {
+      order: 'post',
+      handler(_outputOptions, bundle) {
+        const { name } = options;
+        const exposes: HostProvidesAllSharedManifest['exposes'] = [];
+        for (const key of Object.keys(options.exposes)) {
+          const entryName = exposeEntryName(key);
+          const chunk = Object.values(bundle).find(
+            (item) => item.type === 'chunk' && item.isEntry && item.name === entryName
+          );
+          if (chunk?.type !== 'chunk') continue;
+          let css: string[] = [];
+          if (options.exposes[key].cssInjection !== 'manual') {
+            // Without code splitting, Vite links its single stylesheet to no chunk.
+            css = cssCodeSplit
+              ? [...new Set(collectChunkCss(bundle, chunk.fileName))]
+              : [...collectCssAssets(bundle)];
+          }
+          if (css.length) {
+            // At the end, so that the source map stays valid. Rolldown already added its comment.
+            chunk.code = chunk.code.replace(
+              /(\n\/\/# sourceMappingURL=.*\s*)?$/,
+              (comment) => cssLinksCode(chunk.fileName, css) + comment
+            );
+          }
+          exposes.push({
+            id: `${name}:${entryName}`,
+            name: entryName,
+            path: key,
+            assets: {
+              js: { sync: [chunk.fileName], async: [] },
+              css: { sync: css, async: [] },
+            },
+          });
+        }
+        const manifest = {
+          id: name,
           name,
-          type: 'app',
-          buildInfo: { buildVersion: getBuildVersion(root), buildName: name },
-          globalName: name,
-          pluginVersion: packageJson.version,
-          publicPath,
-          types: resolveTypesMeta(options.dts),
-        },
-        shared: [],
-        remotes: [],
-        exposes,
-      } satisfies HostProvidesAllSharedManifest;
-      this.emitFile({
-        type: 'asset',
-        fileName:
-          (typeof options.manifest === 'object' && options.manifest.fileName) || 'mf-manifest.json',
-        source: `${JSON.stringify(manifest, null, 2)}\n`,
-      });
+          metaData: {
+            name,
+            type: 'app',
+            buildInfo: { buildVersion: getBuildVersion(root), buildName: name },
+            globalName: name,
+            pluginVersion: packageJson.version,
+            publicPath,
+            types: resolveTypesMeta(options.dts),
+          },
+          shared: [],
+          remotes: [],
+          exposes,
+        } satisfies HostProvidesAllSharedManifest;
+        this.emitFile({
+          type: 'asset',
+          fileName:
+            (typeof options.manifest === 'object' && options.manifest.fileName) ||
+            'mf-manifest.json',
+          source: `${JSON.stringify(manifest, null, 2)}\n`,
+        });
+      },
     },
   };
 }
