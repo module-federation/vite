@@ -45,13 +45,14 @@ export function getRuntimeRemote(id: string, options: NormalizedModuleFederation
     .sort((a, b) => b.length - a.length);
   if (!alias) return { id, registration: undefined };
 
+  const registration = getRegistration(alias, options);
+  return { id: registration.name + id.slice(alias.length), registration };
+}
+
+function getRegistration(alias: string, options: NormalizedModuleFederationOptions) {
   const { entryGlobalName, entry, type, shareScope } = options.remotes[alias];
   const name = `${getFederationScopeKey(options)}__${alias}`;
-
-  return {
-    id: name + id.slice(alias.length),
-    registration: { alias, entryGlobalName, name, entry, type, shareScope },
-  };
+  return { alias, entryGlobalName, name, entry, type, shareScope };
 }
 
 type SsrRuntimeRemote = NonNullable<ReturnType<typeof getRuntimeRemote>['registration']>;
@@ -60,7 +61,12 @@ export function getSsrRuntimeRemotes(
   options: NormalizedModuleFederationOptions,
   aliases = Object.keys(options.remotes)
 ) {
-  return aliases.flatMap((alias) => getRuntimeRemote(alias, options).registration ?? []);
+  // Configured aliases are already exact matches. Only subpaths need prefix resolution.
+  return aliases.flatMap((alias) =>
+    alias && Object.prototype.propertyIsEnumerable.call(options.remotes, alias)
+      ? getRegistration(alias, options)
+      : (getRuntimeRemote(alias, options).registration ?? [])
+  );
 }
 
 export function getRuntimeInitGlobalKey(ownerImportId: string) {
