@@ -24,7 +24,12 @@ function stripQuery(url?: string): string | undefined {
 
 function resolveReactRefreshRuntime(root: string): string {
   const requireFromRoot = createRequire(pathToFileURL(path.join(root, 'package.json')));
-  const reactPluginEntry = requireFromRoot.resolve('@vitejs/plugin-react');
+  let reactPluginEntry: string;
+  try {
+    reactPluginEntry = requireFromRoot.resolve('@vitejs/plugin-react');
+  } catch {
+    reactPluginEntry = requireFromRoot.resolve('@vitejs/plugin-react-swc');
+  }
   const requireFromReactPlugin = createRequire(reactPluginEntry);
   const reactPluginRoot = path.dirname(reactPluginEntry);
   const runtimePath = path.join(reactPluginRoot, 'refresh-runtime.js');
@@ -40,7 +45,11 @@ function resolveReactRefreshRuntime(root: string): string {
   );
   return [
     'const exports = {}',
-    readFileSync(reactRefreshRuntimePath, 'utf-8'),
+    // Served without Vite's transforms, which would replace it.
+    readFileSync(reactRefreshRuntimePath, 'utf-8').replaceAll(
+      'process.env.NODE_ENV',
+      '"development"'
+    ),
     readFileSync(refreshUtilsPath, 'utf-8'),
     'export default exports',
   ].join('\n');
@@ -49,13 +58,21 @@ function resolveReactRefreshRuntime(root: string): string {
 /**
  * Proxy module served for `/@react-refresh` on MF remote dev servers.
  * Delegates to the host page's RefreshRuntime when consumed by a host, but
- * falls back to this remote's local runtime when the remote is opened directly.
+ * falls back to this remote's local runtime when the remote is opened directly
+ * or the host has no React Refresh. In the latter case the first remote's
+ * runtime becomes the page's.
  */
 const REACT_REFRESH_PROXY_MODULE = [
   `const __remoteUrl = new URL(import.meta.url);`,
   `const __isHost = window.location.origin !== __remoteUrl.origin;`,
-  `const __target = __isHost ? globalThis.${HOST_REACT_REFRESH_URL} || window.location.origin + '${REACT_REFRESH_PATH}' : new URL('.${LOCAL_REACT_REFRESH_PATH}', __remoteUrl).href;`,
-  `const __rt = (__isHost && globalThis.${HOST_REACT_REFRESH_RUNTIME}) || await import(__target);`,
+  `const __noHostRefresh = __isHost && !!window.$RefreshReg$?.__mfRemote && !globalThis.${HOST_REACT_REFRESH_URL};`,
+  `const __target = __isHost && !__noHostRefresh ? globalThis.${HOST_REACT_REFRESH_URL} || window.location.origin + '${REACT_REFRESH_PATH}' : new URL('.${LOCAL_REACT_REFRESH_PATH}', __remoteUrl).href;`,
+  `const __loaded = (__isHost && globalThis.${HOST_REACT_REFRESH_RUNTIME}) || await import(__target);`,
+  `if (__noHostRefresh && !globalThis.${HOST_REACT_REFRESH_RUNTIME}) {`,
+  `  globalThis.${HOST_REACT_REFRESH_RUNTIME} = __loaded;`,
+  `  __loaded.default.injectIntoGlobalHook(window);`,
+  `}`,
+  `const __rt = (__noHostRefresh && globalThis.${HOST_REACT_REFRESH_RUNTIME}) || __loaded;`,
   `export const injectIntoGlobalHook = __rt.injectIntoGlobalHook;`,
   `export const register = __rt.register;`,
   `export const getRefreshReg = __rt.getRefreshReg;`,
@@ -82,6 +99,33 @@ const BUNDLED_REACT_REFRESH_MODULE = [
   `export const __mfLocalRuntime = __local;`,
   `export default { injectIntoGlobalHook };`,
 ].join('\n');
+
+/**
+ * plugin-react puts its preamble in the html, which belongs to the host. Without
+ * these globals, exposed components throw in a host that has no React plugin.
+ * plugin-react up to 4.3 checks the installed flag, later versions `$RefreshReg$`.
+ * A host preamble that runs later overwrites these, and drops the `__mfRemote` mark.
+ */
+const REMOTE_PREAMBLE = `if (typeof window !== "undefined") {
+  window.$RefreshReg$ ??= Object.assign(() => {}, { __mfRemote: true });
+  window.$RefreshSig$ ??= () => (type) => type;
+  window.__vite_plugin_react_preamble_installed__ ??= true;
+}
+`;
+
+/** react-dom can load before the refresh runtime, which then finds it in `renderers`. */
+const DEVTOOLS_HOOK = `if (typeof window !== "undefined" && !window.__REACT_DEVTOOLS_GLOBAL_HOOK__) {
+  const renderers = new Map();
+  window.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+    renderers,
+    supportsFiber: true,
+    inject: (renderer) => renderers.set(renderers.size, renderer).size - 1,
+    onScheduleFiberRoot() {},
+    onCommitFiberRoot() {},
+    onCommitFiberUnmount() {},
+  };
+}
+`;
 
 export const reactAdapter = {
   name: 'react',
@@ -111,6 +155,7 @@ export const reactAdapter = {
     },
   },
   remote: {
+    exposesPreamble: (isHmrEnabled) => REMOTE_PREAMBLE + (isHmrEnabled ? DEVTOOLS_HOOK : ''),
     configureServer({ server }) {
       let reactRefreshRuntime: string | undefined;
 

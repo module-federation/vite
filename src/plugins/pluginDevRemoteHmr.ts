@@ -12,6 +12,7 @@ import {
   setupRemoteMetadataEndpoint,
 } from './hmr/fullReload';
 import type { DevServer, VitePlugin } from '../utils/viteTypes';
+import { getVirtualExposesId } from '../virtualModules/virtualExposes';
 
 /**
  * Clears the federation runtime's `moduleCache` on every Vite `vite:beforeUpdate`
@@ -70,6 +71,8 @@ export interface HmrAdapter {
   readonly name: string;
   readonly pluginNames: readonly string[];
   remote?: {
+    /** Code that must run before any exposed module, also when `remoteHmr` is off. */
+    exposesPreamble?(isHmrEnabled: boolean): string;
     configureServer?(ctx: AdapterContext): void;
     /**
      * Use this to rewrite framework-emitted identifiers (e.g. Vue's
@@ -228,7 +231,15 @@ export default function pluginDevRemoteHmr(options: NormalizedModuleFederationOp
     transform: {
       order: 'post',
       handler(code, id) {
-        if (!isRemote || !isRemoteHmrEnabled(options.dev)) return;
+        if (!isRemote) return;
+        const isHmrEnabled = isRemoteHmrEnabled(options.dev);
+        if (id === getVirtualExposesId(options)) {
+          const preamble = adapters
+            .map((adapter) => adapter.remote?.exposesPreamble?.(isHmrEnabled) ?? '')
+            .join('');
+          return preamble ? preamble + code : undefined;
+        }
+        if (!isHmrEnabled) return;
         if (!adapters.length) return;
         let result = code;
         const adapterCtx = { options };

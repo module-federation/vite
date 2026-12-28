@@ -161,7 +161,7 @@ describe('reactAdapter', () => {
 
     expect(res.end).toHaveBeenCalledWith(
       expect.stringContaining(
-        'const __rt = (__isHost && globalThis.__MF_REACT_REFRESH_RUNTIME__) || await import(__target);'
+        'const __loaded = (__isHost && globalThis.__MF_REACT_REFRESH_RUNTIME__) || await import(__target);'
       )
     );
   });
