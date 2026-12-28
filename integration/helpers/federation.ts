@@ -11,6 +11,8 @@
  * - `open()` opens an app in a new page and collects its errors. Its `prepare` callback runs before
  *   the page navigates, to register routes, listeners or init scripts. The returned `waitFor()`
  *   reports the collected errors and the HTML when its condition is never met.
+ * - `openAndRecord()` opens an app like `open()`, and also returns its `requests` (see requests.ts).
+ *   They are complete when `waitFor()` resolves.
  *
  * When the test finishes, the browser closes before the servers, because servers wait for open
  * connections.
@@ -33,6 +35,7 @@ import { onTestFinished } from 'vitest';
 import { federation } from '../../src';
 import { createBrowser, getOrigin, serveDirectory, type StaticServer } from './browser';
 import { getBuildOutput, type FederationOptions } from './build';
+import { recordRequests } from './requests';
 import { createWorkspace, writeFiles, type Files, type ProjectOptions } from './workspace';
 
 interface ViteConfigOptions {
@@ -86,6 +89,8 @@ export async function createFederationTest() {
   const { createProject } = await createWorkspace();
   const browser = await createBrowser();
   const servers = new Set<Pick<StaticServer, 'close'>>();
+  const appNames = new Map<string, string>();
+  let projects = 0;
 
   onTestFinished(async () => {
     await browser.close();
@@ -114,7 +119,7 @@ export async function createFederationTest() {
       { name, type: 'module', entry: `${origin}/remoteEntry.js` },
     ]);
     return {
-      root: await createProject(options.name, project),
+      root: await createProject(`${++projects}-${options.name}`, project),
       federation: {
         ...options,
         remotes: { ...options.remotes, ...Object.fromEntries(servedRemotes) },
@@ -129,7 +134,9 @@ export async function createFederationTest() {
     const { output } = getBuildOutput(await build(createViteConfig(config)));
 
     const outDir = path.join(config.root, 'dist');
-    return { ...(await serve(outDir)), outDir, output };
+    const server = await serve(outDir);
+    appNames.set(server.origin, options.federation.name);
+    return { ...server, outDir, output };
   }
 
   async function startDevServer(config: ViteConfigOptions): Promise<DevApp> {
@@ -183,5 +190,21 @@ export async function createFederationTest() {
     return { page, pageErrors, consoleErrors, waitFor };
   }
 
-  return { app, devApp, open, serveFiles };
+  async function openAndRecord(app: Pick<StaticServer, 'origin'>) {
+    let recorder!: Awaited<ReturnType<typeof recordRequests>>;
+    const { waitFor, ...opened } = await open(app, async (page) => {
+      recorder = await recordRequests(page, (origin) => appNames.get(origin) ?? origin);
+    });
+
+    return {
+      ...opened,
+      requests: recorder.requests,
+      async waitFor(condition: () => unknown) {
+        await waitFor(condition);
+        await recorder.settled();
+      },
+    };
+  }
+
+  return { app, devApp, open, openAndRecord, serveFiles };
 }
