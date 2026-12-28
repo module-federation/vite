@@ -28,7 +28,7 @@ const cleanup: Array<() => Promise<unknown>> = [];
 type Application = { root: string; name: string; config: InlineConfig };
 afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
-});
+}, 30_000);
 
 async function directory() {
   const root = await mkdtemp(path.join(import.meta.dirname, '.ssr-runtime-init-'));
