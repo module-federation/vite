@@ -213,8 +213,12 @@ function applyRewrites(
 
   const ms = new CodeRewriter(code);
   let changed = false;
-  // Per-file counter — deterministic regardless of file processing order.
-  let counter = 0;
+  // Per-file counter — deterministic regardless of file processing order. It continues after the
+  // names of another federation instance that already rewrote this file.
+  let counter = Math.max(
+    0,
+    ...Array.from(code.matchAll(/\b__mf_(?:ns|re)_(\d+)/g), (match) => Number(match[1]) + 1)
+  );
   const dependencyPendingIds: string[] = [];
 
   for (const imp of imports) {
@@ -337,10 +341,16 @@ function applyRewrites(
 
   if (!changed) return;
   if (dependencyPendingIds.length > 0) {
+    const pendingIds = dependencyPendingIds.join(', ');
+    // A module can export the name only once, so extend the list of an earlier instance.
+    const existing = /\bexport const __mf_remote_dependency_pending = Promise\.all\(\[/.exec(code);
+    const end = existing ? existing.index + existing[0].length : code.length;
     ms.overwrite(
-      code.length,
-      code.length,
-      `\nexport const __mf_remote_dependency_pending = Promise.all([${dependencyPendingIds.join(', ')}]);`
+      end,
+      end,
+      existing
+        ? `${pendingIds}, `
+        : `\nexport const __mf_remote_dependency_pending = Promise.all([${pendingIds}]);`
     );
   }
   return {
