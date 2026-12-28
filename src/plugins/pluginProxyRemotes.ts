@@ -15,7 +15,7 @@ import {
   loadReactIslandConsumerModule,
   resolveReactIslandConsumerId,
 } from '../utils/reactIsland';
-import { addUsedRemote, getRemoteVirtualModule, refreshHostAutoInit } from '../virtualModules';
+import { addUsedRemote, getRemoteVirtualModule } from '../virtualModules';
 import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
 import type { HookContext, VitePlugin } from '../utils/viteTypes';
 import type { MfCommand } from '../utils/ssrCapabilities';
@@ -67,7 +67,6 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
     const consumer = resolveRemoteConsumer(pluginContext, hasMultiEnvironment);
     const remoteModule = getRemoteVirtualModule(source, command, enableSsrInit, consumer, options);
     addUsedRemote(remoteName, source, options);
-    refreshHostAutoInit(options);
     // Return the same "\0" id the virtual-module resolver produces so a
     // Rolldown lazy-compilation wrapper (Vite bundled dev) re-resolving this
     // id registers the module under the id the importer already holds.
@@ -112,7 +111,6 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
               continue;
             }
             addUsedRemote(remoteAlias, islandRemoteId, options);
-            refreshHostAutoInit(options);
             return `\0${getReactIslandServerImportId(islandRemoteId)}`;
           }
         }

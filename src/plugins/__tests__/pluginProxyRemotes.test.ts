@@ -25,7 +25,6 @@ vi.mock('../../utils/packageUtils', () => ({
 vi.mock('../../virtualModules', () => ({
   addUsedRemote: addUsedRemoteMock,
   getRemoteVirtualModule: getRemoteVirtualModuleMock,
-  refreshHostAutoInit: vi.fn(),
 }));
 
 import pluginProxyRemotes from '../pluginProxyRemotes';
