@@ -987,6 +987,35 @@ function generateKeepProvidersOverStubsCode(runtimeVar: string) {
     }`;
 }
 
+/**
+ * Under version-first the Runtime loads every remote before it resolves a share. It skips a remote
+ * whose entry is unreachable, but rejects when the manifest is (RUNTIME-003), and every loadShare()
+ * rejects with it: one offline remote kept the host from rendering. Skip that remote too, so the
+ * others still negotiate their shares. Importing the offline remote itself still rejects.
+ */
+function generateSkipUnreachableManifestsCode(runtimeVar: string) {
+  return `{
+      const sharedHandler = ${runtimeVar}.sharedHandler;
+      if (sharedHandler?.initializeSharing && !sharedHandler.__mfSkipsUnreachableManifests) {
+        sharedHandler.__mfSkipsUnreachableManifests = true;
+        const initializeSharing = sharedHandler.initializeSharing;
+        const reported = new Set();
+        sharedHandler.initializeSharing = function (...args) {
+          return initializeSharing.apply(this, args).map((remote) =>
+            Promise.resolve(remote).catch((error) => {
+              const message = String(error?.message);
+              if (!message.includes('RUNTIME-003')) throw error;
+              // Every loadShare() tries the remote again.
+              if (reported.has(message)) return;
+              reported.add(message);
+              console.error('[Module Federation]', error);
+            })
+          );
+        };
+      }
+    }`;
+}
+
 function generateRuntimeSharedCacheSeedCode(
   shareStrategy: ShareStrategy,
   options: NormalizedModuleFederationOptions,
@@ -1949,6 +1978,7 @@ export function generateRemoteEntry(
       plugins: [__mfSharePinLifecyclePlugin(), __mfRealNameSnapshotPlugin(), ${hasTreeShakingShared ? '__mfTreeShakingSnapshotPlugin(),' : ''} ${hasRemotes(options) ? '__mfManifestRequestsPlugin(),' : ''} ${options.shareStrategy === 'loaded-first' ? '__mfApplicationRemotePlugin,' : ''} ...__browserPlugins, ...__ssrPlugins],
       ${options.shareStrategy ? `shareStrategy: '${options.shareStrategy}'` : ''}
     });
+    ${options.shareStrategy === 'loaded-first' ? '' : generateSkipUnreachableManifestsCode('initRes')}
     ${
       hasMultipleShareScopes
         ? `for (const shareScopeName of shareScopeNamesToInitialize) {
