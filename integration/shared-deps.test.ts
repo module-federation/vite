@@ -201,10 +201,9 @@ describe('shared dependencies', () => {
 
   it('reduces import:false named exports when the graph contains externals', async () => {
     // Rolldown reports external ids through `importedIds` with a ModuleInfo
-    // stub and no `isExternal` marker. Those ids must not stay pending, or the
-    // parse barrier waits until idle timeout and discards the reduced export
-    // analysis. Keep the default idle timeout: this case checks the reduced
-    // surface, and the discard fallback is covered by the next test.
+    // stub and no `isExternal` marker. Seeding those as pending modules keeps
+    // the parse barrier open until the idle timeout, which silently discards
+    // the export analysis and falls back to the full export surface.
     const output = await buildFixture({
       fixture: 'shared-remote',
       mfOptions: {

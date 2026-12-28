@@ -1,17 +1,10 @@
 import { execFile } from 'node:child_process';
 import { appendFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
-import { createServer as createHttpServer, type Server as HttpServer } from 'node:http';
+import { createServer as createHttpServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import {
-  build,
-  createBuilder,
-  createServer,
-  version,
-  type InlineConfig,
-  type ViteDevServer,
-} from 'vite';
+import { build, createBuilder, createServer, version, type InlineConfig } from 'vite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { federation } from '../src';
 import { createBrowser, serveDirectory, getOrigin } from './helpers/browser';
@@ -31,37 +24,11 @@ vi.mock('../src/utils/packageUtils', async () => {
   };
 });
 
-const cleanupBrowsers: Array<() => Promise<unknown>> = [];
-const cleanupServers: Array<() => Promise<unknown>> = [];
 const cleanup: Array<() => Promise<unknown>> = [];
 type Application = { root: string; name: string; config: InlineConfig };
 afterEach(async () => {
-  // Drop pages and browsers first so servers are not waiting on live sockets.
-  for (const close of cleanupBrowsers.splice(0).reverse()) await close();
-  await Promise.all(cleanupServers.splice(0).map((close) => close()));
   for (const close of cleanup.splice(0).reverse()) await close();
-});
-
-function closeHttpServer(server: HttpServer) {
-  return new Promise<void>((resolve, reject) => {
-    server.close((error) => (error ? reject(error) : resolve()));
-    // Keep-alive sockets from the browser otherwise stall close() until the hook timeout.
-    server.closeAllConnections();
-  });
-}
-
-async function closeViteServer(server: ViteDevServer) {
-  const httpServer = server.httpServer;
-  if (httpServer && 'closeAllConnections' in httpServer) httpServer.closeAllConnections();
-  await server.close();
-}
-
-async function closeBrowser(browser: Awaited<ReturnType<typeof createBrowser>>) {
-  await Promise.all(
-    browser.contexts().flatMap((context) => context.pages().map((page) => page.close()))
-  );
-  await browser.close();
-}
+}, 30_000);
 
 async function directory() {
   const root = await mkdtemp(path.join(import.meta.dirname, '.ssr-runtime-init-'));
@@ -114,7 +81,12 @@ async function remote(target: string) {
       }`);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  cleanupServers.push(() => closeHttpServer(server));
+  cleanup.push(
+    () =>
+      new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve()))
+      )
+  );
   const url = getOrigin(server);
   return { entry: `${url}/remoteEntry.js`, manifest: `${url}/mf-manifest.json`, requests };
 }
@@ -217,14 +189,14 @@ async function buildApplication(app: Application, format: 'es' | 'cjs' = 'es') {
 async function deploy(app: Application, mode: 'dev' | 'ssr' | 'client') {
   if (mode === 'dev') {
     const server = await createServer({ ...app.config, server: { port: 0, cors: true } });
-    cleanupServers.push(() => closeViteServer(server));
+    cleanup.push(() => server.close());
     await server.listen();
     return server.resolvedUrls!.local[0];
   }
   if (mode === 'ssr') await buildApplication(app);
   else await build(app.config);
   const server = await serveDirectory(path.join(app.root, 'dist'));
-  cleanupServers.push(server.close);
+  cleanup.push(server.close);
   return `${server.origin}/`;
 }
 
@@ -286,7 +258,7 @@ describe('plain runtime API during SSR startup', () => {
       const app = await application(target.entry);
       await writeFile(path.join(app.root, 'unrelated.js'), 'export const value = 42;');
       const server = await createServer(app.config);
-      cleanupServers.push(() => closeViteServer(server));
+      cleanup.push(() => server.close());
       const transformed = await server.transformRequest('/unrelated.js', { ssr: true });
       expect(transformed?.code).toBeDefined();
       expect(transformed!.code).not.toContain('__H_A_I__');
@@ -365,7 +337,7 @@ describe('plain runtime API during SSR startup', () => {
       `
       );
       const server = await createServer(app.config);
-      cleanupServers.push(() => closeViteServer(server));
+      cleanup.push(() => server.close());
       const probe = await server.ssrLoadModule('/probe.js');
       expect(await probe.probe()).toEqual({ target: 'override' });
       expect(configured.requests).toEqual([]);
@@ -510,7 +482,7 @@ describe('plain runtime API during SSR startup', () => {
         await writeFile(entry, code);
       }
       const server = await createServer(app.config);
-      cleanupServers.push(() => closeViteServer(server));
+      cleanup.push(() => server.close());
       const result = await server.ssrLoadModule(entry);
       expect(result.owner).toBe(app.name);
       expect(result.value).toBe(kind);
@@ -523,9 +495,9 @@ describe('plain runtime API during SSR startup', () => {
       const first = await application((await remote('first')).entry);
       const second = await application((await remote('second')).entry);
       const firstServer = await createServer(first.config);
-      cleanupServers.push(() => closeViteServer(firstServer));
+      cleanup.push(() => firstServer.close());
       const secondServer = await createServer(second.config);
-      cleanupServers.push(() => closeViteServer(secondServer));
+      cleanup.push(() => secondServer.close());
       const firstProbe = await firstServer.ssrLoadModule('/probe.js');
       const secondProbe = await secondServer.ssrLoadModule('/probe.js');
       expect((await firstProbe.probe()).owner).toBe(first.name);
@@ -538,7 +510,7 @@ describe('plain runtime API during SSR startup', () => {
     async () => {
       const { host, parent } = await topology('dev');
       const server = await createServer(host.config);
-      cleanupServers.push(() => closeViteServer(server));
+      cleanup.push(() => server.close());
       const probe = await server.ssrLoadModule('/probe.js');
       expectTopology(await probe.probe(), host, parent);
     },
@@ -595,7 +567,7 @@ describe('plain runtime API during SSR startup', () => {
       );
       const origin = await deploy(app, mode);
       const browser = await createBrowser();
-      cleanupBrowsers.push(() => closeBrowser(browser));
+      cleanup.push(() => browser.close());
       const page = await browser.newPage();
       await page.goto(origin);
       await page.waitForFunction('globalThis.runtimeProbe !== undefined');
@@ -644,7 +616,7 @@ describe('plain runtime API during SSR startup', () => {
       const { host, parent } = await topology(mode, strategy);
       const origin = await deploy(host, mode);
       const browser = await createBrowser();
-      cleanupBrowsers.push(() => closeBrowser(browser));
+      cleanup.push(() => browser.close());
       const page = await browser.newPage();
       const errors: string[] = [];
       page.on('pageerror', (error) => errors.push(error.message));
@@ -745,7 +717,7 @@ describe('plain runtime API during SSR startup', () => {
       const target = await remote('dev');
       const app = await application(target.entry, strategy);
       const server = await createServer({ ...app.config, server: { port: 0 } });
-      cleanupServers.push(() => closeViteServer(server));
+      cleanup.push(() => server.close());
       const probe = await server.ssrLoadModule('/probe.js');
       expect(probe.ownerAtEvaluation).toBe(app.name);
       expect(target.requests).toEqual([]);
