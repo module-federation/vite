@@ -83,3 +83,70 @@ it('starts a host with two federation instances that load remotes', async () => 
   expect(new Set(ids).size).toBe(1);
   expect(pageErrors).toEqual([]);
 }, 60_000);
+
+// Every instance has to register its own remotes before the app imports them.
+it.each([
+  { command: 'build', inject: 'entry', imports: 'separate files', base: '/' },
+  { command: 'build', inject: 'html', imports: 'one file', base: '/' },
+  { command: 'serve', inject: 'html', imports: 'separate files', base: '/' },
+  { command: 'serve', inject: 'html', imports: 'separate files', base: '/app/' },
+  { command: 'serve', inject: 'entry', imports: 'separate files', base: '/' },
+  { command: 'serve', inject: 'html', imports: 'one file', base: '/' },
+] as const)(
+  'starts three instances ($command, $inject injection, remotes imported in $imports, base $base)',
+  async ({ command, inject, imports, base }) => {
+    const { app, devApp, open } = await createFederationTest();
+    const createApp = command === 'build' ? app : devApp;
+    const names = ['one', 'two', 'three'];
+    const remotes = await Promise.all(
+      names.map((name) =>
+        createApp({
+          files: { 'index.html': '<!doctype html>', 'name.js': `export const name = '${name}';` },
+          federation: { name, exposes: { './name': './name.js' } },
+        })
+      )
+    );
+    const [first, ...others] = names.map((name, index) => ({
+      name: `${name}Host`,
+      filename: `${name}Entry.js`,
+      dts: false,
+      hostInitInjectLocation: inject,
+      remotes: {
+        [name]: { name, type: 'module', entry: `${remotes[index].origin}/remoteEntry.js` },
+      },
+    }));
+    const separate = imports === 'separate files';
+    const host = await createApp({
+      files: {
+        'index.html': '<script type="module" src="/app.js"></script>',
+        ...Object.fromEntries(
+          names.map((name) => [
+            `${name}.js`,
+            `import { name } from '${name}/name'; export const read = () => name;`,
+          ])
+        ),
+        'app.js': `
+          ${names
+            .map((name) =>
+              separate
+                ? `import { read as ${name} } from './${name}.js';`
+                : `import { name as ${name}Name } from '${name}/name'; const ${name} = () => ${name}Name;`
+            )
+            .join('\n')}
+          window.names = [${names.map((name) => `${name}()`).join(', ')}];
+        `,
+      },
+      federation: first,
+      viteConfig: { base, plugins: others.map((options) => federation(options)) },
+    });
+
+    const { page, pageErrors, waitFor } = await open({ origin: host.origin + base });
+    await waitFor(() => 'names' in window);
+
+    expect(await page.evaluate(() => (window as unknown as { names: string[] }).names)).toEqual(
+      names
+    );
+    expect(pageErrors).toEqual([]);
+  },
+  60_000
+);

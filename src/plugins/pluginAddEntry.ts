@@ -122,6 +122,12 @@ interface EntryBootstrapChain {
 /** The HTML entry bootstraps of a build by URL, shared by the federation instances of one config. */
 const entryBootstrapsByConfig = new WeakMap<ViteConfig, Map<string, EntryBootstrapChain>>();
 
+/** The federation instances that wrap an entry module, outermost first, by config and module. */
+const entryWrappersByConfig = new WeakMap<
+  ViteConfig,
+  Map<string, NormalizedModuleFederationOptions[]>
+>();
+
 const HOST_INIT_PRELOAD_CHUNKS = [
   (name) => name === 'hostInit',
   (name) => name === 'remoteEntry',
@@ -591,6 +597,22 @@ const __mfCurrentScript = document.currentScript;
     );
   }
 
+  const stripBase = (src: string) => {
+    const base = viteConfig.base.replace(/\/$/, '');
+    return base && src.startsWith(base + '/') ? src.slice(base.length) : src;
+  };
+  const getDevInitSrc = () => sanitizeDevEntryPath(stripBase(devEntryPath));
+
+  /** The init and entry URLs of a dev HTML proxy, which nests one proxy per federation instance. */
+  function parseDevHtmlProxy(src: string) {
+    const id = normalizeDevHtmlProxyId(src);
+    if (!id.startsWith(DEV_HTML_PROXY_PREFIX)) return;
+    const params = new URLSearchParams(id.slice(DEV_HTML_PROXY_PREFIX.length));
+    const init = params.get('init');
+    const entry = params.get('entry');
+    return init && entry ? { init, entry } : undefined;
+  }
+
   // Share usage is discovered while Vite transforms the entry graph. The dev
   // host init reads that usage when it serves the local shared import map, so a
   // cold browser must not reach it before the entry's source modules are
@@ -603,6 +625,8 @@ const __mfCurrentScript = document.currentScript;
     // Optimized deps must not be transformed here: on Vite 5 their load waits
     // for the optimizer, which waits for this very request to finish crawling.
     const cacheDir = normalizePathForImport(server.config?.cacheDir ?? '').replace(/\/$/, '') + '/';
+    let proxy: ReturnType<typeof parseDevHtmlProxy>;
+    while ((proxy = parseDevHtmlProxy(entryUrl))) entryUrl = proxy.entry;
     const visit = async (url: string): Promise<void> => {
       if (seen.has(url)) return;
       seen.add(url);
@@ -1051,22 +1075,17 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         devServer = server;
         server.middlewares.use((req, res, next) => {
           const rawUrl = req.url?.split('#')[0] ?? '';
-          const proxyId = normalizeDevHtmlProxyId(rawUrl.split('?')[0]);
-          if (proxyId === DEV_HTML_PROXY_PREFIX.slice(0, -1)) {
-            const query = rawUrl.slice(rawUrl.indexOf('?') + 1);
-            const params = new URLSearchParams(query);
-            const initSrc = params.get('init');
-            const entrySrc = params.get('entry');
-            if (initSrc && entrySrc) {
-              const withBase = (src: string) => viteConfig.base + src.replace(/^\//, '');
-              const source = getBootstrapSource(withBase(initSrc), withBase(entrySrc));
-              warmupDevEntryGraph(entrySrc).finally(() => {
-                res.statusCode = 200;
-                res.setHeader('Content-Type', 'application/javascript');
-                res.end(source);
-              });
-              return;
-            }
+          const proxy = parseDevHtmlProxy(stripBase(rawUrl));
+          // Only the instance that is initialized knows which remotes to preload.
+          if (proxy?.init === getDevInitSrc()) {
+            const withBase = (src: string) => viteConfig.base + src.replace(/^\//, '');
+            const source = getBootstrapSource(withBase(proxy.init), withBase(proxy.entry));
+            warmupDevEntryGraph(proxy.entry).finally(() => {
+              res.statusCode = 200;
+              res.setHeader('Content-Type', 'application/javascript');
+              res.end(source);
+            });
+            return;
           }
           if (!fileName) {
             next();
@@ -1126,10 +1145,12 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           // resolver also handles base — so query params must be base-free.
           // Note: originalSrc may or may not include the base depending on the
           // user's HTML (#590), so we normalize both directions uniformly.
-          const base = viteConfig.base.replace(/\/$/, '');
-          const stripBase = (p: string) =>
-            base && p.startsWith(base + '/') ? p.slice(base.length) : p;
-          const html = rewriteEntryScripts(c, (originalSrc) => {
+          const createProxySrc = (init: string, entry: string) =>
+            toViteEncodedId(`${DEV_HTML_PROXY_PREFIX}${new URLSearchParams({ init, entry })}`);
+          const wrapEntrySrc = (originalSrc: string): string => {
+            // Go inside the proxy of an earlier instance, which has to initialize first.
+            const outer = parseDevHtmlProxy(originalSrc);
+            if (outer) return createProxySrc(outer.init, wrapEntrySrc(outer.entry));
             const entrySrc = stripBase(originalSrc);
             addEntryRemoteImports(entrySrc);
             // `virtual:` is a Vite plugin identifier, not a browser-supported
@@ -1138,12 +1159,9 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
             const resolvedEntrySrc = entrySrc.startsWith('virtual:')
               ? toViteEncodedId(entrySrc)
               : entrySrc;
-            const query = new URLSearchParams({
-              init: sanitizeDevEntryPath(stripBase(devEntryPath)),
-              entry: sanitizeDevEntryPath(resolvedEntrySrc),
-            }).toString();
-            return toViteEncodedId(`${DEV_HTML_PROXY_PREFIX}${query}`);
-          });
+            return createProxySrc(getDevInitSrc(), sanitizeDevEntryPath(resolvedEntrySrc));
+          };
+          const html = rewriteEntryScripts(c, wrapEntrySrc);
           return injectHostInitPreloads(
             html === c ? injectEntryScript(c, stripBase(devEntryPath)) : html,
             {
@@ -1162,16 +1180,12 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         }
       },
       load(id) {
-        const normalizedId = normalizeDevHtmlProxyId(id);
-        if (!normalizedId.startsWith(DEV_HTML_PROXY_PREFIX)) return;
-        const params = new URLSearchParams(normalizedId.slice(DEV_HTML_PROXY_PREFIX.length));
-        const initSrc = params.get('init');
-        const entrySrc = params.get('entry');
-        if (!initSrc || !entrySrc) return;
-        const source = getBootstrapSource(initSrc, entrySrc, false, {
+        const proxy = parseDevHtmlProxy(id);
+        if (proxy?.init !== getDevInitSrc()) return;
+        const source = getBootstrapSource(proxy.init, proxy.entry, false, {
           isBundled: this.environment?.config?.isBundled === true,
         });
-        return warmupDevEntryGraph(entrySrc).then(() => source);
+        return warmupDevEntryGraph(proxy.entry).then(() => source);
       },
       transform(code, id) {
         if (id.includes('node_modules') || inject !== 'html' || htmlFilePath) {
@@ -1656,9 +1670,18 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         if (isSvelteKitServerModule(id)) return;
         // The re-imported entry is reached only through a dynamic import, so a
         // package `sideEffects: false` would tree-shake its body (#1414).
-        if (hasEntryBootstrapParam(id)) return { code, map: null, moduleSideEffects: true };
-        if (normalizeModuleId(id).endsWith('.html')) return;
+        const reimported = hasEntryBootstrapParam(id)
+          ? { code, map: null, moduleSideEffects: true as const }
+          : undefined;
         const projectId = resolveProjectId(id);
+        const wrappers = entryWrappersByConfig.get(viteConfig)?.get(projectId) ?? [];
+        // Only another federation instance can still have to wrap the re-imported entry.
+        if (
+          reimported &&
+          (!waitsForInit || wrappers.every((options) => options === federationOptions))
+        )
+          return reimported;
+        if (normalizeModuleId(id).endsWith('.html')) return;
         if (skipTransformIds.has(projectId)) return;
         // Only inject into client-side modules. In Vite 8 multi-environment mode
         // this transform also runs for ssr/server environments — injecting there
@@ -1787,9 +1810,21 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           // build and serve — so bridge-react remotes do not hit
           // "Module Federation runtime is not initialized" on first paint.
           if (!waitsForInit) {
+            // The code is already another instance's bootstrap.
+            if (wrappers.length > 0) return;
             const injection = `import ${JSON.stringify(getEntryPath())};\n`;
             return insertWithSourcemap(code, 0, injection, id);
           }
+          // Replacing another instance's bootstrap would drop it: wrap the entry it re-imports,
+          // so that the instances initialize in plugin order.
+          if (!wrappers.includes(federationOptions)) {
+            wrappers.push(federationOptions);
+            const entryWrappers = entryWrappersByConfig.get(viteConfig) ?? new Map();
+            entryWrappersByConfig.set(viteConfig, entryWrappers.set(projectId, wrappers));
+          }
+          // Every wrapping instance adds the param once.
+          const depth = decodeURIComponent(id).split(ENTRY_BOOTSTRAP_PARAM).length - 1;
+          if (wrappers.indexOf(federationOptions) !== depth) return reimported;
           let entrySrc = id.includes('?')
             ? `${id}&${ENTRY_BOOTSTRAP_QUERY.slice(1)}`
             : `${id}${ENTRY_BOOTSTRAP_QUERY}`;
@@ -1805,6 +1840,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           });
           return mapCodeToCodeWithSourcemap(bootstrap);
         }
+        return reimported;
       },
     },
   ];

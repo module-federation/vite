@@ -121,6 +121,22 @@ describe('pluginRemoteNamedExports', () => {
   // ── static named imports (AST path) ─────────────────────────
 
   describe('static named imports', () => {
+    it('awaits the remotes of every federation instance that rewrites the file', async () => {
+      const first = await transform(
+        'import { a } from "firstRemote/x";\nexport { b } from "firstRemote/y";\nimport { c } from "secondRemote/z";',
+        '/src/app.js',
+        false,
+        { remotes: { firstRemote: {} } } as any
+      );
+      const result = await transform(first!, '/src/app.js', false, {
+        remotes: { secondRemote: {} },
+      } as any);
+      expect(result).toContain('import { __moduleExports as __mf_ns_3, ');
+      expect(result?.match(/export const __mf_remote_dependency_pending = .*/g)).toEqual([
+        'export const __mf_remote_dependency_pending = Promise.all([__mf_ns_3_pending, __mf_ns_0_pending, __mf_ns_1_pending]);',
+      ]);
+    });
+
     it('rewrites named import', async () => {
       const result = await transform('import { foo } from "remoteApp/utils";');
       expect(result).toContain('import { __moduleExports as');
