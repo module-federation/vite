@@ -13,7 +13,7 @@
  *       let foo; if ("foo" in ns) foo = ns.foo; pending.then(() => { foo = ns.foo });
  *
  *   import("remote/xxx")
- *     → import("remote/xxx").then(…)  // spreads __moduleExports into namespace
+ *     → Promise.resolve(import("remote/xxx")).then(…)  // spreads __moduleExports into namespace
  *
  *   import("./page")  // loaded-first, when ./page's static graph imports remote/xxx
  *     → Promise.all([import("remote/xxx").then(…pending)]).then(() => import("./page"))
@@ -164,8 +164,10 @@ function parseNamedSpecifiers<T extends NamedSpecifierKind>(
 }
 
 function wrapDynamicImport(original: string): string {
+  // Vite 5.3 to 6 rewrites `const { x } = await import(…)` to load only `x`, even when `.then()`
+  // follows, and Vite 7 does when whitespace separates them. Keep `import(` away from `await`.
   return (
-    `${original}.then(function(__mf_m__) {\n` +
+    `Promise.resolve(${original}).then(function(__mf_m__) {\n` +
     `  var __mf_pending__ = __mf_m__ && __mf_m__.__mf_remote_pending;\n` +
     `  var __mf_ready__ = __mf_pending__ && typeof __mf_pending__.then === "function"\n` +
     `    ? __mf_pending__.then(function(__mf_resolved__) { return __mf_resolved__ || __mf_m__; })\n` +

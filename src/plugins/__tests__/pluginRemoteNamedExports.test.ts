@@ -282,6 +282,14 @@ describe('pluginRemoteNamedExports', () => {
       expect(result).toContain('__moduleExports');
     });
 
+    it.each(['remoteApp/utils', '/virtual/remoteApp__loadRemote__utils.js'])(
+      'does not leave the import of %s directly after await, where Vite narrows it',
+      async (source) => {
+        const result = await transform(`const { foo } = await import("${source}");`);
+        expect(result).toContain('const { foo } = await Promise.resolve(import(');
+      }
+    );
+
     it('wraps tagged remote imports after Vite rewrites the source id', async () => {
       const result = await transform(
         'const m = import("/virtual/remoteApp__loadRemote__utils.js");'

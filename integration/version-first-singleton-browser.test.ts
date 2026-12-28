@@ -362,11 +362,9 @@ describe('version-first singleton static import browser bootstrap', () => {
         'exposed-module.js': `import { useState } from 'react';
           import 'react-dom/client';
           export async function loadRemoteComponent() {
-            // Keep the namespace: Rollup would otherwise destructure the dynamic
-            // import before the remote-pending wrapper resolves.
-            const leaf = await import('remote_c/Module');
+            const { RemoteComponent: Leaf } = await import('remote_c/Module');
             return function RemoteComponent() {
-              return useState('nested')[0] + ':' + leaf.RemoteComponent();
+              return useState('nested')[0] + ':' + Leaf();
             };
           }`,
       },
