@@ -421,7 +421,7 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
         if (getPluginEnvironmentName(this) === 'ssr' || isDedicatedSsrEnvironment(this, mfOptions))
           return;
 
-        let filesMap: PreloadMap = {};
+        let filesMap: PreloadMap = Object.create(null);
 
         const foundRemoteEntryFile = findRemoteEntryFile(mfOptions.filename, bundle);
         const expectedSsrRemoteEntryFile = getSsrRemoteEntryFileName(mfOptions);

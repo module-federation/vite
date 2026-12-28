@@ -309,12 +309,14 @@ function resolveSharedVersion(
   let requiredVersion = config.requiredVersion;
   if (requiredVersion === undefined && !config.version) {
     const packageJson = readProjectPackageJson(cwd, packageJsonCache);
-    const packageName = getPackageName(source);
-    requiredVersion =
-      packageJson?.dependencies?.[packageName] ??
-      packageJson?.devDependencies?.[packageName] ??
-      packageJson?.peerDependencies?.[packageName] ??
-      packageJson?.optionalDependencies?.[packageName];
+    const declaredVersions = Object.assign(
+      Object.create(null) as Record<string, string>,
+      packageJson?.optionalDependencies,
+      packageJson?.peerDependencies,
+      packageJson?.devDependencies,
+      packageJson?.dependencies
+    );
+    requiredVersion = declaredVersions[getPackageName(source)];
   }
 
   if (
@@ -445,7 +447,7 @@ function normalizeShared(
   defaultShareScope = 'default'
 ): NormalizedShared {
   explicitSharedKeys = new Set();
-  const result: NormalizedShared = {};
+  const result: NormalizedShared = Object.create(null);
   const sourceEntries: Array<[string, string | SharedOption]> = [];
   const configuredEntries: typeof sourceEntries = Array.isArray(shared)
     ? shared.map((key) => [key, {}])
@@ -453,6 +455,8 @@ function normalizeShared(
 
   for (const [key, value] of configuredEntries) {
     if (isModuleFederationRuntimePackage(key)) continue;
+    // As a key, it would set the prototype of the objects that the runtime stores shares in.
+    if (key === '__proto__') throw createModuleFederationError('"__proto__" cannot be shared.');
 
     const normalizedKey = normalizeSharedKey(key);
     const option = typeof value === 'object' ? value : {};

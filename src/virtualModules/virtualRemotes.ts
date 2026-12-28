@@ -132,7 +132,7 @@ export function addUsedRemote(
 export function getUsedRemotesMap(options: NormalizedModuleFederationOptions) {
   let usedRemotes = usedRemotesByOptions.get(options);
   if (!usedRemotes) {
-    usedRemotes = {};
+    usedRemotes = Object.create(null) as Record<string, Set<string>>;
     usedRemotesByOptions.set(options, usedRemotes);
   }
   return usedRemotes;

@@ -1469,11 +1469,11 @@ function getSharedVirtualModuleState(options: NormalizedModuleFederationOptions)
   let state = sharedVirtualModuleStates.get(options);
   if (!state) {
     state = {
-      preBuildCacheMap: {},
-      preBuildShareItemMap: {},
-      treeShakingProviderCacheMap: {},
+      preBuildCacheMap: Object.create(null),
+      preBuildShareItemMap: Object.create(null),
+      treeShakingProviderCacheMap: Object.create(null),
       materializedTreeShakingProviders: new Set(),
-      loadShareCacheMap: {},
+      loadShareCacheMap: Object.create(null),
       warnedMissingImportFalse: new Set(),
       coalescableLoadShares: new Set(),
       ownerKey: getFederationScopeKey(options),
