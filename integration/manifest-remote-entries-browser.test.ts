@@ -76,9 +76,8 @@ it.each([
             };
 
             window.loadWidget = async () => {
-              // Keep the namespace so Vite 5/6 don't destructure before federation resolves the remote.
-              const widget = await import('middle/Widget');
-              document.querySelector('#result').textContent = widget.value;
+              const { value } = await import('middle/Widget');
+              document.querySelector('#result').textContent = value;
             };
           `,
       },
