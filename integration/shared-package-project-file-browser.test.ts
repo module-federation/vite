@@ -2,27 +2,40 @@ import { expect, it } from 'vitest';
 import { createFederationTest } from './helpers/federation';
 import { pkg } from './helpers/workspace';
 
-it.each(['kit.js', 'kit/index.js'])(
-  'shares the installed package in dev when the project has its own %s',
-  async (file) => {
+const installedKit = {
+  ESM: pkg(
+    'kit',
+    { version: '1.0.0', type: 'module', exports: './index.js' },
+    { 'index.js': `export default { source: 'installed package' };` }
+  ),
+  CommonJS: pkg(
+    'kit',
+    { version: '1.0.0', main: './index.js' },
+    { 'index.js': `module.exports = { source: 'installed package' };` }
+  ),
+};
+
+it.each([
+  ['ESM', 'kit.js'],
+  ['ESM', 'kit/index.js'],
+  ['CommonJS', 'kit.js'],
+] as const)(
+  'shares the installed %s package in dev when the project has its own %s',
+  async (format, file) => {
     const { devApp, open } = await createFederationTest();
     const remote = await devApp({
       files: {
-        ...pkg(
-          'kit',
-          { version: '1.0.0', type: 'module', exports: './index.js' },
-          { 'index.js': `export const source = 'installed package';` }
-        ),
+        ...installedKit[format],
         'index.html': '<!doctype html>',
-        [file]: `export * from 'kit';`,
+        [file]: `import kit from 'kit'; export const source = kit.source;`,
       },
       federation: { name: 'remote', exposes: { './kit': `./${file}` }, shared: { kit: {} } },
     });
     const host = await devApp({
       files: {
         'index.html': '<p id="result"></p><script type="module" src="/main.js"></script>',
-        'main.js': `import('remote/kit').then((kit) => {
-          document.querySelector('#result').textContent = kit.source;
+        'main.js': `import('remote/kit').then(({ source }) => {
+          document.querySelector('#result').textContent = source;
         });`,
       },
       remotes: { remote },
