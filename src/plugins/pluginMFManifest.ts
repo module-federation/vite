@@ -47,6 +47,7 @@ import type {
   VitePlugin,
 } from '../utils/viteTypes';
 import type { MfCommand } from '../utils/ssrCapabilities';
+import { createRecord } from '../utils/createRecord';
 
 /**
  * Resolves the build version for the module federation manifest.
@@ -421,7 +422,7 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
         if (getPluginEnvironmentName(this) === 'ssr' || isDedicatedSsrEnvironment(this, mfOptions))
           return;
 
-        let filesMap: PreloadMap = {};
+        let filesMap: PreloadMap = createRecord();
 
         const foundRemoteEntryFile = findRemoteEntryFile(mfOptions.filename, bundle);
         const expectedSsrRemoteEntryFile = getSsrRemoteEntryFileName(mfOptions);

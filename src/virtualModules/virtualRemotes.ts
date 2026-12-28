@@ -15,6 +15,7 @@ import {
 } from './virtualRuntimeInitStatus';
 import type { MfCommand } from '../utils/ssrCapabilities';
 import type { ShareStrategy } from '@module-federation/runtime/types';
+import { createRecord } from '../utils/createRecord';
 
 const cacheRemoteMap = new WeakMap<NormalizedModuleFederationOptions, Map<string, VirtualModule>>();
 const remoteModuleMetadata = new WeakMap<
@@ -132,7 +133,7 @@ export function addUsedRemote(
 export function getUsedRemotesMap(options: NormalizedModuleFederationOptions) {
   let usedRemotes = usedRemotesByOptions.get(options);
   if (!usedRemotes) {
-    usedRemotes = {};
+    usedRemotes = createRecord();
     usedRemotesByOptions.set(options, usedRemotes);
   }
   return usedRemotes;

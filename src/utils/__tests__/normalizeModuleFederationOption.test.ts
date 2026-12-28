@@ -923,6 +923,12 @@ describe('normalizeModuleFederationOption', () => {
       ).toThrow(/treeShaking\.mode must be either/);
     });
 
+    it('rejects a shared package named __proto__', () => {
+      expect(() =>
+        normalizeModuleFederationOptions({ name: 'app', shared: ['__proto__'] })
+      ).toThrow('"__proto__" cannot be shared');
+    });
+
     it('preserves top-level tree-shaking options', () => {
       const normalized = normalizeModuleFederationOptions({
         ...minimalOptions,

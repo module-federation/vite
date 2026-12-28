@@ -1,8 +1,9 @@
 import * as path from 'node:path';
 import { isHttpUrl, normalizePathForImport } from './buildPaths';
+import { createRecord } from './createRecord';
 import type { NormalizedModuleFederationOptions } from './normalizeModuleFederationOptions';
 
-const COMMON_SHARED_SUBPATHS: Record<string, string[]> = {
+const COMMON_SHARED_SUBPATHS = Object.assign(createRecord<string[]>(), {
   react: ['react/jsx-runtime', 'react/jsx-dev-runtime', 'react/compiler-runtime'],
   // Browser-safe only. Do not auto-map react-dom/server* — that would pull SSR
   // entries into the client share set. SSR imports them as normal modules, or
@@ -19,7 +20,7 @@ const COMMON_SHARED_SUBPATHS: Record<string, string[]> = {
   ],
   // First-party entry points only. zustand/context is not a v5 export.
   zustand: ['zustand/vanilla', 'zustand/react', 'zustand/middleware', 'zustand/shallow'],
-};
+});
 
 const VITE_DEFAULT_ASSET_TYPES = [
   'apng',

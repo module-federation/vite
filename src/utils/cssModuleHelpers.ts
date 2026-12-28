@@ -3,6 +3,7 @@ import { getPreBuildLibImportId } from '../virtualModules';
 import type { NormalizedModuleFederationOptions } from './normalizeModuleFederationOptions';
 import { normalizePathForImport } from './buildPaths';
 import type { OutputBundle, OutputChunk } from './viteTypes';
+import { createRecord } from './createRecord';
 
 export const ASSET_TYPES = ['js', 'css'] as const;
 export const LOAD_TIMINGS = ['sync', 'async'] as const;
@@ -246,7 +247,7 @@ export const addCssAssetsToAllExports = (filesMap: PreloadMap, cssAssets: Set<st
  * @returns New deduplicated preload map
  */
 export const deduplicateAssets = (filesMap: PreloadMap): PreloadMap => {
-  const result: PreloadMap = {};
+  const result: PreloadMap = createRecord();
   for (const [key, assetMaps] of Object.entries(filesMap)) {
     result[key] = createEmptyAssetMap();
     for (const type of ASSET_TYPES) {
