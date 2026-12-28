@@ -9,6 +9,8 @@
  * `nodeModules` links the packages of another `node_modules` directory, given relative to the
  * repository. Packages that the project already has are not replaced.
  *
+ * `links` symlinks packages of `node_modules` to directories of the project, as in a monorepo.
+ *
  * The directory is deleted when the test finishes, and the package detection cwd, which the plugin
  * changes on every build, is restored. Set KEEP_FIXTURES=1 to keep the directory for debugging.
  */
@@ -27,6 +29,7 @@ export interface ProjectOptions {
   remove?: string[];
   files?: Files;
   nodeModules?: string;
+  links?: Record<string, string>;
 }
 
 export function pkg(name: string, manifest: Record<string, unknown>, files: Files = {}): Files {
@@ -76,12 +79,27 @@ export async function createWorkspace() {
   return {
     async createProject(
       name: string,
-      { fixture = 'minimal-app', remove = [], files = {}, nodeModules }: ProjectOptions = {}
+      {
+        fixture = 'minimal-app',
+        remove = [],
+        files = {},
+        nodeModules,
+        links = {},
+      }: ProjectOptions = {}
     ) {
       const root = path.join(workspace, name);
       await cp(path.join(FIXTURES, fixture), root, { recursive: true });
       for (const file of remove) await rm(path.join(root, file), { recursive: true });
       await writeFiles(root, files);
+      for (const [packageName, directory] of Object.entries(links)) {
+        const link = path.join(root, 'node_modules', packageName);
+        await mkdir(path.dirname(link), { recursive: true });
+        await symlink(
+          path.join(root, directory),
+          link,
+          process.platform === 'win32' ? 'junction' : 'dir'
+        );
+      }
       if (nodeModules)
         await linkPackages(path.resolve(nodeModules), path.join(root, 'node_modules'));
       return root;
