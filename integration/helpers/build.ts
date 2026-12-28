@@ -1,5 +1,5 @@
 import { resolve } from 'path';
-import { build, mergeConfig, type InlineConfig, type Rollup } from 'vite';
+import { build, type InlineConfig, type Rollup } from 'vite';
 import { federation } from '../../src/index';
 
 export const FIXTURES = resolve(__dirname, '../fixtures');
@@ -35,17 +35,18 @@ export async function buildFixture(opts?: BuildFixtureOptions): Promise<Rollup.R
     federation({ ...defaultMfOptions, ...options })
   );
 
-  const defaultViteConfig: InlineConfig = {
-    root: resolve(FIXTURES, fixture),
-    logLevel: 'silent',
-    build: {
-      write: false,
-      minify: false,
-      target: 'chrome89',
-    },
-  };
-
   return getBuildOutput(
-    await build({ ...mergeConfig(defaultViteConfig, viteConfig ?? {}), plugins })
+    await build({
+      root: resolve(FIXTURES, fixture),
+      logLevel: 'silent',
+      ...viteConfig,
+      build: {
+        write: false,
+        minify: false,
+        target: 'chrome89',
+        ...viteConfig?.build,
+      },
+      plugins,
+    })
   );
 }
