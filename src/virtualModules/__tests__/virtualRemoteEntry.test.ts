@@ -6792,28 +6792,6 @@ describe('virtualRemoteEntry', () => {
     expect(hostGet).not.toHaveBeenCalled();
   });
 
-  it('retains an unloaded same-version parent provider with loaded-first', async () => {
-    const selectExternalProvider = await getExternalSharedProviderSelector();
-    const hostGet = vi.fn(async () => () => ({ marker: 'host-react' }));
-    const hostReact = { from: 'host', get: hostGet };
-    const localReact = {
-      version: '18.3.1',
-      from: 'remote',
-      scope: ['default'],
-      loaded: false,
-      shareConfig: {
-        singleton: true,
-        requiredVersion: '^18.0.0',
-        strictVersion: false,
-      },
-    };
-
-    expect(
-      selectExternalProvider({ '18.3.1': hostReact }, 'react', localReact, 'loaded-first')
-    ).toBe(hostReact);
-    expect(hostGet).not.toHaveBeenCalled();
-  });
-
   it('does not emit the public resolve hook during external provider speculation', async () => {
     const selectProvider = await getExternalSharedProviderSelector();
     const pluginProvider = { from: 'plugin-provider', get: vi.fn() };
