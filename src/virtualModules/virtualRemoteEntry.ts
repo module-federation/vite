@@ -1654,6 +1654,7 @@ export function generateRemoteEntry(
   const __mfMaterializedShareBatches = ${materializedShareBatches}
   let localSharedImportMapPromise
   let __mfLateBridgeShared
+  let __mfResolveRuntimeOnlyShares;
   const shouldRetrySharedInitError = ${command !== 'build'} && ((error) => {
     const message = String((error && error.message) || error || '');
     return message.includes('Importing a module script failed') ||
@@ -2676,14 +2677,14 @@ export function generateRemoteEntry(
     // capture an undefined or provisional singleton; unrelated shares still seed.
     const __mfReadyDeferredSeedKeys = [];
     const __mfBlockedSeedKeys = new Set();
-    for (const pkg of __mfDeferredSeedKeys) {
-      const share = usedShared[pkg];
-      const seedIndex = __mfSeedIndex.get(pkg);
-      if (__mfIsRuntimeOnlySharePending(pkg)) {
+    __mfResolveRuntimeOnlyShares = async () => {
+      for (const pkg of __mfDeferredSeedKeys) {
+        if (!__mfIsRuntimeOnlySharePending(pkg)) continue;
+        const share = usedShared[pkg];
         try {
           if (share.treeShaking) {
             await __mfResolveTreeShakingShared(pkg, share);
-          } else if (share.shareConfig?.import === false) {
+          } else {
             await __mfResolveImportFalseShared(pkg, share);
           }
         } catch (err) {
@@ -2695,9 +2696,10 @@ export function generateRemoteEntry(
           );
         }
       }
-      if (__mfIsRuntimeOnlySharePending(pkg)) {
-        __mfBlockedSeedKeys.add(seedIndex);
-      }
+    };
+    await __mfResolveRuntimeOnlyShares();
+    for (const pkg of __mfDeferredSeedKeys) {
+      if (__mfIsRuntimeOnlySharePending(pkg)) __mfBlockedSeedKeys.add(__mfSeedIndex.get(pkg));
     }
     __mfExpandBlockedSeedKeys(__mfBlockedSeedKeys);
     __mfReadyDeferredSeedKeys.push(...__mfDeferredSeedKeys.filter(
@@ -2750,6 +2752,8 @@ export function generateRemoteEntry(
     const exposesMap = await getExposesMap()
     if (!(moduleName in exposesMap)) throw new Error(\`[Module Federation] Module \${moduleName} does not exist in container.\`)
     if (__mfLateBridgeShared) await __mfLateBridgeShared()
+    // The remote that provides an import:false share may register it only after this init() looked for it.
+    await __mfResolveRuntimeOnlyShares?.()
     if (__mfModuleCache.pendingShareLoads) {
       await Promise.all(__mfModuleCache.pendingShareLoads)
     }
