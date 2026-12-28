@@ -562,7 +562,10 @@ describe('pluginAddEntry', () => {
       const code = await transform(
         'build',
         withPlugins(
-          { files: { ...reactDom, 'src/entry-client.ts': HYDRATE }, federation },
+          {
+            files: { ...reactDom, 'src/entry-client.ts': HYDRATE },
+            federation: { ...federation, shared: ['react-dom/client'] },
+          },
           frameworkInput('/src/entry-client.ts')
         ),
         '/src/entry-client.ts'
@@ -1541,6 +1544,8 @@ describe('pluginAddEntry', () => {
       const boot = output.find((file) => file.type === 'chunk' && file.isEntry);
       if (boot?.type !== 'chunk') throw new Error('The output has no entry chunk');
       const paths = /__mfWarmupPath of (\[[^\]]*\])/.exec(boot.code)?.[1];
+      expect(output.some((file) => file.fileName.includes('pendingShares'))).toBe(false);
+      expect(boot.code).not.toContain('preloadPendingShares');
       // With an HTML entry, injectHostInitPreloads already carries these hints.
       expect(!paths).toBe(html);
       if (html) return;
@@ -1555,7 +1560,6 @@ describe('pluginAddEntry', () => {
         expect.arrayContaining([
           app!.fileName,
           getChunk(output, 'hostInit').fileName,
-          getChunk(output, 'pendingShares').fileName,
           getChunk(output, 'remoteEntry').fileName,
         ])
       );

@@ -440,6 +440,8 @@ const addEntry = ({
   const ENTRY_BOOTSTRAP_PARAM = 'mf-entry-bootstrap';
   const ENTRY_BOOTSTRAP_QUERY = `?${ENTRY_BOOTSTRAP_PARAM}`;
   const waitsForInit = entryName === 'hostInit';
+  // With no shared packages there are no deferred wrappers for this chunk to seed.
+  const needsPendingShares = waitsForInit && hasShared(federationOptions);
   const getEntryPath = () => (typeof entryPath === 'function' ? entryPath() : entryPath);
   let devEntryPath = '';
   let entryFiles: string[] = [];
@@ -901,7 +903,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
     // Still-unseeded share wrappers are evaluated after the remote preloads and before the pendingShareLoads
     // barrier, from a virtual module of their own so hostInit stays free of wrapper references.
     const pendingSharesBlock =
-      waitsForInit && isBuildCommand()
+      needsPendingShares && isBuildCommand()
         ? `
   const __mfPendingShares = await ${importExpression(options?.pendingSharesSrc ?? getPendingSharesPath(federationOptions))}.catch(() => undefined);
   if (__mfPendingShares && typeof __mfPendingShares.preloadPendingShares === "function") await __mfPendingShares.preloadPendingShares();`
@@ -1335,7 +1337,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           emitFileOptions.fileName = fileName;
         }
         emitFileId = this.emitFile(emitFileOptions);
-        if (waitsForInit) {
+        if (needsPendingShares) {
           // The still-unseeded share wrappers list lives in its own chunk so hostInit stays free of wrapper references.
           pendingSharesEmitId = this.emitFile({
             name: 'pendingShares',
