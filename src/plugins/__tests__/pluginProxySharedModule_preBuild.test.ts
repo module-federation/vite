@@ -1651,7 +1651,7 @@ describe('pluginProxySharedModule_preBuild', () => {
         p === '/repo/packages/bridge/package.json'
     );
     readFileSyncMock.mockImplementation((p: string) => {
-      if (p.endsWith('/react/package.json')) return '{}';
+      if (p.endsWith('/react/package.json')) return '{"dependencies":{"bridge":"*"}}';
       if (p.endsWith('/react/jsx-runtime.node.js'))
         return "import { title } from 'bridge';\nexport const jsx = title;";
       if (p.endsWith('/react/jsx-runtime.browser.js')) return 'export const jsx = true;';
@@ -1931,6 +1931,7 @@ describe('pluginProxySharedModule_preBuild', () => {
     );
     readFileSyncMock.mockImplementation((p: string) => {
       if (p === '/repo/apps/remote/node_modules/vue/index.js') return "import 'bridge';";
+      if (p.endsWith('/vue/package.json')) return '{"dependencies":{"bridge":"*"}}';
       if (p === '/repo/packages/bridge/package.json') return '{"name":"bridge"}';
       return '{}';
     });
