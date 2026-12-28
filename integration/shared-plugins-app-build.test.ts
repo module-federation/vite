@@ -1,12 +1,10 @@
 import { resolve } from 'node:path';
-import type { EnvironmentOptions, Rollup } from 'vite';
+import type { EnvironmentOptions } from 'vite';
 import { version as viteVersion } from 'vite';
 import { describe, expect, it } from 'vitest';
 import { federation } from '../src';
-import { FIXTURES } from './helpers/build';
+import { FIXTURES, getBuildOutput, type FederationOptions } from './helpers/build';
 import { findAsset, findChunk, getAllChunkCode } from './helpers/matchers';
-
-type FederationOptions = Parameters<typeof federation>[0];
 
 // One plugin instance serves both environments, and the ssr environment's
 // config is the last one it sees in configResolved.
@@ -31,7 +29,7 @@ async function buildClientOfSharedPluginsApp(
       ssr: { build: { ssr: true, rolldownOptions: { input: resolve(root, 'entry.js') } } },
     },
   });
-  return (await builder.build(builder.environments.client)) as Rollup.RollupOutput;
+  return getBuildOutput(await builder.build(builder.environments.client));
 }
 
 describe.runIf(Number(viteVersion.split('.')[0]) >= 8)(
@@ -106,7 +104,7 @@ describe.runIf(Number(viteVersion.split('.')[0]) >= 8)(
       });
 
       await builder.build(builder.environments.edge);
-      const client = (await builder.build(builder.environments.client)) as Rollup.RollupOutput;
+      const client = getBuildOutput(await builder.build(builder.environments.client));
 
       expect(getAllChunkCode(client)).toMatch(
         /createExpose\([^;]*remoteA_mf_1_shared_mf_1_helpers.*__mf_remote_pending/

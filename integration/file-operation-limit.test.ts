@@ -24,7 +24,7 @@ describe('builds with few parallel file operations', () => {
 
       await buildFixture({
         mfOptions: { moduleParseIdleTimeout: 1, ...mfOptions },
-        viteConfig: { build: { rollupOptions: { maxParallelFileOps: 3 } } },
+        viteConfig: { build: { rollupOptions: { maxParallelFileOps: 3 } as object } },
       });
 
       expect(warn.mock.calls.flat().join('\n')).not.toContain('forcing resolve');

@@ -1,42 +1,23 @@
 import { resolve } from 'path';
-import { build, Rollup, UserConfig as ViteUserConfig } from 'vite';
-import { expect } from 'vitest';
+import { build, type InlineConfig, type Rollup } from 'vite';
 import { federation } from '../../src/index';
-import type { ModuleFederationOptions } from '../../src/utils/normalizeModuleFederationOptions';
 
 export const FIXTURES = resolve(__dirname, '../fixtures');
+
+export type FederationOptions = Parameters<typeof federation>[0];
 
 export interface BuildFixtureOptions {
   /**
    * @default 'basic-remote'
    */
   fixture?: string;
-  mfOptions?: Partial<ModuleFederationOptions> | Partial<ModuleFederationOptions>[];
-  viteConfig?: Partial<ViteUserConfig>;
+  mfOptions?: Partial<FederationOptions> | Partial<FederationOptions>[];
+  viteConfig?: InlineConfig;
 }
 
-type PlainObject = Record<string, unknown>;
-
-function isPlainObject(value: unknown): value is PlainObject {
-  return Object.prototype.toString.call(value) === '[object Object]';
-}
-
-function mergeDefaults<T extends object>(overrides: Partial<T> | undefined, defaults: T): T {
-  const merged: PlainObject = { ...(defaults as PlainObject) };
-
-  for (const [key, value] of Object.entries((overrides ?? {}) as PlainObject)) {
-    if (value === undefined || value === null) {
-      continue;
-    }
-
-    const defaultValue = merged[key];
-    merged[key] =
-      isPlainObject(value) && isPlainObject(defaultValue)
-        ? mergeDefaults(value, defaultValue)
-        : value;
-  }
-
-  return merged as T;
+export function getBuildOutput(result: Awaited<ReturnType<typeof build>>): Rollup.RollupOutput {
+  if (Array.isArray(result) || !('output' in result)) throw new Error('Expected a single output');
+  return result;
 }
 
 export async function buildFixture(opts?: BuildFixtureOptions): Promise<Rollup.RollupOutput> {
@@ -48,31 +29,24 @@ export async function buildFixture(opts?: BuildFixtureOptions): Promise<Rollup.R
     exposes: {},
     shared: {},
     dts: false,
-  } satisfies Parameters<typeof federation>[0];
+  } satisfies FederationOptions;
 
-  const mergedMfOptions = (Array.isArray(mfOptions) ? mfOptions : [mfOptions]).map((options) =>
-    mergeDefaults(options, defaultMfOptions)
+  const plugins = (Array.isArray(mfOptions) ? mfOptions : [mfOptions]).map((options) =>
+    federation({ ...defaultMfOptions, ...options })
   );
 
-  const defaultViteConfig: ViteUserConfig = {
-    root: resolve(FIXTURES, fixture),
-    logLevel: 'silent',
-    build: {
-      write: false,
-      minify: false,
-      target: 'chrome89',
-    },
-  };
-
-  const mergedViteConfig = mergeDefaults(viteConfig, defaultViteConfig);
-
-  const result = await build({
-    ...mergedViteConfig,
-    plugins: mergedMfOptions.map((options) => federation(options)),
-  });
-
-  // Vite returns RollupOutput[] only with multiple rollupOptions.output entries.
-  // Our test configs should never produce that — fail fast if they do.
-  expect(Array.isArray(result), 'Expected a single RollupOutput, not an array').toBe(false);
-  return result as Rollup.RollupOutput;
+  return getBuildOutput(
+    await build({
+      root: resolve(FIXTURES, fixture),
+      logLevel: 'silent',
+      ...viteConfig,
+      build: {
+        write: false,
+        minify: false,
+        target: 'chrome89',
+        ...viteConfig?.build,
+      },
+      plugins,
+    })
+  );
 }

@@ -102,7 +102,7 @@ describe('local share providers of a remote', () => {
 
     await tab.goto(url);
     await tab.waitForFunction(() => '__result' in window, null, { timeout: 15_000 });
-    const result = await tab.evaluate(() => (window as any).__result);
+    const result = await tab.evaluate('window.__result');
     await tab.close();
 
     return { requested, result };
@@ -238,7 +238,7 @@ describe('CSS shared by several local share providers', () => {
       await page.waitForFunction(() => '__result' in window, null, { timeout: 15_000 });
       await page.waitForLoadState('networkidle');
 
-      expect(await page.evaluate(() => (window as any).__result)).toBe('base card base dialog');
+      expect(await page.evaluate('window.__result')).toBe('base card base dialog');
       expect(missing).toEqual([]);
     } finally {
       await browser?.close();

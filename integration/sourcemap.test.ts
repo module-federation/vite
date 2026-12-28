@@ -1,24 +1,32 @@
 import { mkdtempSync, readFileSync, rmSync } from 'fs';
-import { SourceMap, type SourceMapPayload } from 'node:module';
+import { SourceMap } from 'node:module';
 import { tmpdir } from 'os';
 import { join, resolve } from 'path';
+import type { Rollup } from 'vite';
 import { describe, expect, it, onTestFinished } from 'vitest';
 import { buildFixture, FIXTURES } from './helpers/build';
 import { findChunk } from './helpers/matchers';
 
 // Checks only names the bundler keeps unrenamed, so the original text must match exactly.
-function expectNamesToMapBack(code: string, map: SourceMapPayload, names: RegExp) {
-  const sourceMap = new SourceMap({ ...map, sourceRoot: '' });
+function expectNamesToMapBack(
+  code: string,
+  map: NonNullable<Rollup.OutputChunk['map']>,
+  names: RegExp
+) {
+  const sourceMap = new SourceMap({
+    ...map,
+    sources: map.sources.map((source) => source ?? ''),
+    sourceRoot: '',
+  });
   let checked = 0;
 
   code.split('\n').forEach((line, lineIndex) => {
     for (const { 0: name, index } of line.matchAll(names)) {
-      const { originalSource, originalLine, originalColumn } = sourceMap.findEntry(
-        lineIndex,
-        index
-      ) as { originalSource?: string; originalLine: number; originalColumn: number };
-      expect(originalSource, `${name} at ${lineIndex}:${index} has no mapping`).toBeDefined();
-      const source = map.sourcesContent![map.sources.indexOf(originalSource!)]!;
+      const entry = sourceMap.findEntry(lineIndex, index);
+      if (!('originalSource' in entry))
+        throw new Error(`${name} at ${lineIndex}:${index} has no mapping`);
+      const { originalSource, originalLine, originalColumn } = entry;
+      const source = map.sourcesContent![map.sources.indexOf(originalSource)]!;
 
       expect(
         source.split('\n')[originalLine].slice(originalColumn, originalColumn + name.length),
@@ -43,7 +51,7 @@ describe('source maps', () => {
 
     expectNamesToMapBack(
       remoteEntry.code,
-      remoteEntry.map as SourceMapPayload,
+      remoteEntry.map!,
       /\b(?:exposeLoadPromises|loadExposedModule)\b/g
     );
   });

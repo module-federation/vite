@@ -1,10 +1,6 @@
 import { expect, it } from 'vitest';
 import { createFederationTest } from './helpers/federation';
 
-interface TestWindow extends Window {
-  loadWidget(): Promise<{ urls: string[]; headLinks: number; color: string; lazyColor: string }>;
-}
-
 // README "CSS inside Shadow DOM": `?url` CSS of a remote built with `base: './'`.
 it('lets an exposed module attach its ?url CSS to a ShadowRoot instead of document.head', async () => {
   const { app, open } = await createFederationTest();
@@ -68,13 +64,15 @@ it('lets an exposed module attach its ?url CSS to a ShadowRoot instead of docume
 
   const { page, waitFor } = await open(host);
   await waitFor(() => 'loadWidget' in window);
-  const result = await page.evaluate(() => (window as TestWindow).loadWidget());
+  const result = await page.evaluate('window.loadWidget()');
 
-  expect(result.headLinks).toBe(0);
-  expect(result.urls).toEqual([
-    expect.stringMatching(new RegExp(`^${remote.origin}/assets/widget-[\\w-]{8}\\.css$`)),
-    expect.stringMatching(new RegExp(`^${remote.origin}/assets/lazy-[\\w-]{8}\\.css$`)),
-  ]);
-  expect(result.color).toBe('rgb(255, 0, 0)');
-  expect(result.lazyColor).toBe('rgb(0, 0, 255)');
+  expect(result).toEqual({
+    headLinks: 0,
+    urls: [
+      expect.stringMatching(new RegExp(`^${remote.origin}/assets/widget-[\\w-]{8}\\.css$`)),
+      expect.stringMatching(new RegExp(`^${remote.origin}/assets/lazy-[\\w-]{8}\\.css$`)),
+    ],
+    color: 'rgb(255, 0, 0)',
+    lazyColor: 'rgb(0, 0, 255)',
+  });
 }, 45_000);

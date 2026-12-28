@@ -39,7 +39,7 @@ async function versionsSeen(
   });
   const { page, waitFor } = await test.open(host);
   await waitFor(() => '__versions' in window);
-  return page.evaluate(() => (window as any).__versions);
+  return page.evaluate('window.__versions');
 }
 
 describe.each(['app', 'devApp'] as const)(

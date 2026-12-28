@@ -7,16 +7,17 @@ import {
   createServer,
   version as viteVersion,
   type InlineConfig,
-  type Rollup,
 } from 'vite';
 import { afterEach, describe, expect, it } from 'vitest';
 import { federation } from '../src';
+import { getBuildOutput } from './helpers/build';
 import { getAllChunkCode } from './helpers/matchers';
 
 const viteMajor = Number(viteVersion.split('.')[0]);
 const bundlerOptionsKey = viteMajor >= 8 ? 'rolldownOptions' : 'rollupOptions';
 const roots: string[] = [];
 
+type BuildResult = Parameters<typeof getBuildOutput>[0];
 type Layout = 'direct' | 'transitive';
 
 async function createWorkspace(layout: Layout, request = 'conditional-lib') {
@@ -96,9 +97,9 @@ const serverBuild = (root: string) => ({
   [bundlerOptionsKey]: { input: join(root, 'server.js') },
 });
 
-function expectEnvironmentEntries(client: unknown, server: unknown) {
-  const clientCode = getAllChunkCode(client as Rollup.RollupOutput);
-  const serverCode = getAllChunkCode(server as Rollup.RollupOutput);
+function expectEnvironmentEntries(client: BuildResult, server: BuildResult) {
+  const clientCode = getAllChunkCode(getBuildOutput(client));
+  const serverCode = getAllChunkCode(getBuildOutput(server));
   expect(clientCode).toContain('browser-entry');
   expect(clientCode).not.toContain('server-entry');
   expect(serverCode).toContain('server-entry');

@@ -1,12 +1,13 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { build, type Rollup } from 'vite';
+import { build } from 'vite';
 import { afterEach, describe, expect, it } from 'vitest';
 import { federation } from '../src';
 import { getPackageDetectionCwd, setPackageDetectionCwd } from '../src/utils/packageUtils';
 import { isRollupChunk } from './helpers/assertions';
 import { getAllChunkCode } from './helpers/matchers';
+import { getBuildOutput } from './helpers/build';
 
 const outputDirs: string[] = [];
 
@@ -119,8 +120,7 @@ describe('SSR deferred entry-injected singleton fallback', () => {
           },
         },
       });
-      expect(Array.isArray(result), 'Expected a single RollupOutput, not an array').toBe(false);
-      const output = result as Rollup.RollupOutput;
+      const output = getBuildOutput(result);
       const bundleCode = getAllChunkCode(output);
       expect(bundleCode).toMatch(/\b(?:let|var) __mf_0\b/);
       expect(bundleCode).toContain('__mfNormalizeShareModule');
@@ -168,8 +168,7 @@ describe('SSR deferred entry-injected singleton fallback', () => {
           target: 'esnext',
         },
       });
-      expect(Array.isArray(result), 'Expected a single RollupOutput, not an array').toBe(false);
-      const output = result as Rollup.RollupOutput;
+      const output = getBuildOutput(result);
       const bundleCode = getAllChunkCode(output);
       expect(bundleCode).toContain('Promise.race');
       expect(bundleCode).not.toMatch(/import\s+\*\s+as\s+__mfLocalShare\s+from/);

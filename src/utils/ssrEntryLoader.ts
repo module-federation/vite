@@ -26,7 +26,10 @@
  */
 
 import { type BasicStatsMetaData, simpleJoinRemoteEntry } from '@module-federation/sdk';
-import type { RemoteInfo as RuntimeRemoteInfo } from '@module-federation/runtime/types';
+import type {
+  RemoteEntryExports,
+  RemoteInfo as RuntimeRemoteInfo,
+} from '@module-federation/runtime/types';
 import {
   DEFAULT_SSR_FETCH_MAX_BYTES,
   DEFAULT_SSR_FETCH_TIMEOUT_MS,
@@ -390,10 +393,7 @@ type RemoteInfo = Pick<RuntimeRemoteInfo, 'name' | 'entry'> &
 
 type ManifestEntry = BasicStatsMetaData['remoteEntry'];
 
-interface RemoteContainer {
-  init: unknown;
-  get: unknown;
-}
+type RemoteContainer = Pick<RemoteEntryExports, 'init' | 'get'>;
 
 interface ManifestMetaData extends Partial<
   Pick<BasicStatsMetaData, 'ssrRemoteEntry' | 'remoteEntry' | 'globalName'>

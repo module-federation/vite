@@ -1,13 +1,12 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import { getInstance, init, loadRemote } from '@module-federation/runtime';
 import { build, createServer, version, type InlineConfig } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { federation } from '../src';
 import ssrEntryLoader, { revalidate } from '../src/utils/ssrEntryLoader';
-import { serveDirectory } from './helpers/browser';
+import { getOrigin, serveDirectory } from './helpers/browser';
 
 const require = createRequire(import.meta.url);
 const cleanup: Array<() => Promise<unknown>> = [];
@@ -34,10 +33,7 @@ function remoteConfig(root: string, name: string, ssr?: string): InlineConfig {
 }
 
 function instanceNames(): string[] {
-  const federationGlobal = (
-    globalThis as { __FEDERATION__?: { __INSTANCES__?: Array<{ name: string }> } }
-  ).__FEDERATION__;
-  return (federationGlobal?.__INSTANCES__ ?? []).map((instance) => instance.name);
+  return (globalThis.__FEDERATION__?.__INSTANCES__ ?? []).map((instance) => instance.name);
 }
 
 // A server that calls the runtime's init() itself and loads remotes through
@@ -60,13 +56,12 @@ describe.runIf(Number(version.split('.')[0]) >= 8)('plain-Node host with ssrEntr
     });
     cleanup.push(() => server.close());
     await server.listen();
-    const { port } = server.httpServer!.address() as AddressInfo;
 
     init({
       name: 'plain-host',
       remotes: [
         { name: built.name, type: 'module', entry: `${assets.origin}/remoteEntry.js` },
-        { name: dev.name, type: 'module', entry: `http://127.0.0.1:${port}/remoteEntry.js` },
+        { name: dev.name, type: 'module', entry: `${getOrigin(server.httpServer)}/remoteEntry.js` },
       ],
       plugins: [
         ssrEntryLoader({

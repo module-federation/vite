@@ -1,17 +1,6 @@
 import { expect, it } from 'vitest';
 import { createFederationTest } from './helpers/federation';
 
-interface PreloadResult {
-  url: string;
-  resourceType: string;
-  status: string;
-}
-
-interface TestWindow extends Window {
-  preloadNested(): Promise<{ matchedVersion: string; results: PreloadResult[] }>;
-  loadWidget(): Promise<void>;
-}
-
 it.each([
   ['build', 'app'],
   ['serve', 'devApp'],
@@ -91,20 +80,19 @@ it.each([
 
     const { page, waitFor } = await open(host);
     await waitFor(() => 'preloadNested' in window);
-    const { matchedVersion, results } = await page.evaluate(() =>
-      (window as TestWindow).preloadNested()
-    );
-    await page.evaluate(() => (window as TestWindow).loadWidget());
+    const preloaded = await page.evaluate('window.preloadNested()');
+    await page.evaluate('window.loadWidget()');
     expect(await page.locator('#result').textContent()).toBe('nested value');
-    expect(matchedVersion).toBe(nestedEntry);
-    expect(results.filter(({ url }) => new URL(url).origin === nested.origin)).toEqual(
-      expect.arrayContaining([
+    expect(preloaded).toMatchObject({
+      matchedVersion: nestedEntry,
+      results: expect.arrayContaining([
         expect.objectContaining({
+          url: expect.stringContaining(`${nested.origin}/`),
           resourceType: 'js',
           status: 'success',
         }),
-      ])
-    );
+      ]),
+    });
   },
   45_000
 );

@@ -4,10 +4,11 @@ import { createServer as createHttpServer } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
-import { build, createBuilder, createServer, version, type Rollup, type InlineConfig } from 'vite';
+import { build, createBuilder, createServer, version, type InlineConfig } from 'vite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { federation } from '../src';
-import { createBrowser, serveDirectory } from './helpers/browser';
+import { createBrowser, serveDirectory, getOrigin } from './helpers/browser';
+import { getBuildOutput } from './helpers/build';
 
 vi.mock('../src/utils/packageUtils', async () => {
   const actual = await vi.importActual<typeof import('../src/utils/packageUtils')>(
@@ -86,8 +87,7 @@ async function remote(target: string) {
         server.close((error) => (error ? reject(error) : resolve()))
       )
   );
-  const address = server.address() as { port: number };
-  const url = `http://127.0.0.1:${address.port}`;
+  const url = getOrigin(server);
   return { entry: `${url}/remoteEntry.js`, manifest: `${url}/mf-manifest.json`, requests };
 }
 
@@ -160,24 +160,26 @@ async function application(
 }
 
 async function buildApplication(app: Application, format: 'es' | 'cjs' = 'es') {
-  const output = (await build({
-    ...app.config,
-    build: {
-      ssr: path.join(app.root, 'probe.js'),
-      minify: false,
-      target: 'node20',
-      rollupOptions:
-        format === 'cjs'
-          ? {
-              output: {
-                format,
-                entryFileNames: '[name].cjs',
-                chunkFileNames: 'assets/[name]-[hash].cjs',
-              },
-            }
-          : undefined,
-    },
-  })) as Rollup.RollupOutput;
+  const output = getBuildOutput(
+    await build({
+      ...app.config,
+      build: {
+        ssr: path.join(app.root, 'probe.js'),
+        minify: false,
+        target: 'node20',
+        rollupOptions:
+          format === 'cjs'
+            ? {
+                output: {
+                  format,
+                  entryFileNames: '[name].cjs',
+                  chunkFileNames: 'assets/[name]-[hash].cjs',
+                },
+              }
+            : undefined,
+      },
+    })
+  );
   const entry = output.output.find(
     (chunk) => chunk.type === 'chunk' && chunk.exports.includes('probe')
   )!;
@@ -234,7 +236,7 @@ async function topology(
   return { host, parent };
 }
 
-function expectTopology(result: any, host: Application, parent: Application) {
+function expectTopology(result: unknown, host: Application, parent: Application) {
   expect(result).toEqual({
     owner: host.name,
     ownerAtEvaluation: host.name,
@@ -636,7 +638,7 @@ describe('plain runtime API during SSR startup', () => {
       const app = await application('http://unused', 'version-first', true);
       // Vite evaluates a config file once more for every environment unless sharedConfigBuild is
       // set, so each environment builds with its own federation() instance.
-      (globalThis as any).__mfTestPlugins = () =>
+      Reflect.set(globalThis, '__mfTestPlugins', () =>
         federation({
           name: app.name,
           filename: 'remoteEntry.js',
@@ -644,8 +646,9 @@ describe('plain runtime API during SSR startup', () => {
           dts: false,
           runtimePlugins: [path.join(app.root, 'counter.js')],
           exposes: { './probe': path.join(app.root, 'probe.js') },
-        });
-      cleanup.push(async () => delete (globalThis as any).__mfTestPlugins);
+        })
+      );
+      cleanup.push(async () => Reflect.deleteProperty(globalThis, '__mfTestPlugins'));
       await writeFile(
         path.join(app.root, 'vite.config.mjs'),
         `export default {
@@ -691,13 +694,15 @@ describe('plain runtime API during SSR startup', () => {
     async (hostInitInjectLocation) => {
       const root = await directory();
       await writeFile(path.join(root, 'probe.js'), 'export const value = 42;');
-      const output = (await build({
-        root,
-        configFile: false,
-        logLevel: 'silent',
-        plugins: [federation({ name: path.basename(root), dts: false, hostInitInjectLocation })],
-        build: { ssr: path.join(root, 'probe.js'), write: false },
-      })) as Rollup.RollupOutput;
+      const output = getBuildOutput(
+        await build({
+          root,
+          configFile: false,
+          logLevel: 'silent',
+          plugins: [federation({ name: path.basename(root), dts: false, hostInitInjectLocation })],
+          build: { ssr: path.join(root, 'probe.js'), write: false },
+        })
+      );
       expect(
         output.output
           .filter((chunk) => chunk.type === 'chunk')

@@ -222,13 +222,13 @@ describe.skipIf(!hasEnvironmentModuleGraphs)('dev SSR shared import map invalida
         ],
       });
       servers.push(server);
-      delete (globalThis as { __mfReleaseEager?: unknown }).__mfReleaseEager;
-      delete (globalThis as { __mfSeenSharedLog?: unknown }).__mfSeenSharedLog;
+      Reflect.deleteProperty(globalThis, '__mfReleaseEager');
+      Reflect.deleteProperty(globalThis, '__mfSeenSharedLog');
 
       const loading = server.ssrLoadModule('/src/entry.js');
       loading.catch(() => { });
       const started = Date.now();
-      while (!(globalThis as { __mfReleaseEager?: (value: boolean) => void }).__mfReleaseEager) {
+      while (!Reflect.get(globalThis, '__mfReleaseEager')) {
         if (Date.now() - started > 5000) throw new Error('eager share gate was not reached');
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
@@ -239,12 +239,11 @@ describe.skipIf(!hasEnvironmentModuleGraphs)('dev SSR shared import map invalida
       const mapId = sharedMapId();
       const second = server.ssrLoadModule(mapId);
       second.catch(() => { });
-      (globalThis as { __mfReleaseEager?: (value: boolean) => void }).__mfReleaseEager?.(true);
+      Reflect.get(globalThis, '__mfReleaseEager')(true);
       const loaded = await loading;
       await second;
       expect(loaded.render()).toBe('widget:function');
-      const seen = ((globalThis as { __mfSeenSharedLog?: unknown[] }).__mfSeenSharedLog ??
-        []) as unknown[];
+      const seen = Reflect.get(globalThis, '__mfSeenSharedLog') ?? [];
       expect(seen).not.toContain(null);
       expect(seen).not.toContain(undefined);
     }

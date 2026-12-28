@@ -48,10 +48,8 @@ async function loadFromHost(awaitInit: boolean, providesShare = true) {
     })
   );
   await waitFor(() => '__result' in window || '__error' in window);
-  const { error, result } = await page.evaluate(() => ({
-    error: (window as any).__error,
-    result: (window as any).__result,
-  }));
+  const error = await page.evaluate('window.__error');
+  const result = await page.evaluate('window.__result');
   return { error, result, pageErrors, warnings };
 }
 

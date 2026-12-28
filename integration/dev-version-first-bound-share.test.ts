@@ -65,13 +65,6 @@ const federationOptions = {
   manifest: false,
 } as const;
 
-type ShareProvider = {
-  lib?: () => { ProbeButton?: unknown; default?: { ProbeButton?: unknown } };
-  loaded?: boolean;
-  from?: string;
-  shareConfig?: { import?: boolean };
-};
-
 const sharedProbe = {
   '@probe/ui': { singleton: true, requiredVersion: '^1.0.0' },
   '@probe/adapter': { singleton: true, requiredVersion: '^1.0.0' },
@@ -163,34 +156,13 @@ document.querySelector('#app').textContent = 'host';
     });
 
     const { page, pageErrors, waitFor } = await open(host);
-    await waitFor(() => (window as { __probeReady?: unknown }).__probeReady);
+    await waitFor('window.__probeReady');
 
     const report = await page.evaluate(() => {
-      const registered = customElements.get('probe-button') as { copyId?: string } | undefined;
+      const registered = customElements.get('probe-button');
       const seen = new Set<object>();
-      const scopes: Array<{
-        instance: string | undefined;
-        scope: string;
-        providers: Array<{
-          version: string;
-          from: string | undefined;
-          loaded: boolean;
-          hasLib: boolean;
-          importFalse: boolean;
-          factoryMatchesRegistered: boolean;
-        }>;
-      }> = [];
-      const federation = (
-        globalThis as {
-          __FEDERATION__?: {
-            __INSTANCES__?: Array<{
-              options?: { name?: string };
-              shareScopeMap?: Record<string, Record<string, Record<string, ShareProvider>>>;
-            }>;
-          };
-        }
-      ).__FEDERATION__;
-      const instances = federation?.__INSTANCES__ || [];
+      const scopes = [];
+      const instances = globalThis.__FEDERATION__?.__INSTANCES__ || [];
       for (const instance of instances) {
         for (const [scopeName, scope] of Object.entries(instance.shareScopeMap || {})) {
           const versions = scope?.['@probe/ui'];
@@ -202,10 +174,7 @@ document.querySelector('#app').textContent = 'host';
             providers: Object.entries(versions).map(([version, provider]) => {
               let factoryMatchesRegistered = false;
               if (typeof provider?.lib === 'function') {
-                const loadedModule = provider.lib() as {
-                  ProbeButton?: unknown;
-                  default?: { ProbeButton?: unknown };
-                };
+                const loadedModule = provider.lib();
                 const ctor = loadedModule?.ProbeButton || loadedModule?.default?.ProbeButton;
                 factoryMatchesRegistered = ctor === registered;
               }
@@ -214,7 +183,8 @@ document.querySelector('#app').textContent = 'host';
                 from: provider?.from,
                 loaded: provider?.loaded === true,
                 hasLib: typeof provider?.lib === 'function',
-                importFalse: provider?.shareConfig?.import === false,
+                importFalse:
+                  'import' in provider.shareConfig && provider.shareConfig.import === false,
                 factoryMatchesRegistered,
               };
             }),
@@ -222,9 +192,9 @@ document.querySelector('#app').textContent = 'host';
         }
       }
       return {
-        registeredCopy: registered?.copyId,
-        evaluated: (globalThis as { __probeEvaluated?: string[] }).__probeEvaluated || [],
-        ready: (window as { __probeReady?: unknown }).__probeReady,
+        registeredCopy: registered && 'copyId' in registered ? registered.copyId : undefined,
+        evaluated: Reflect.get(globalThis, '__probeEvaluated') || [],
+        ready: Reflect.get(window, '__probeReady'),
         scopes,
       };
     });

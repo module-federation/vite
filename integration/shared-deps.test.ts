@@ -324,14 +324,7 @@ describe('shared dependencies', () => {
         shared: { '@module-federation/sdk': {} },
       },
     });
-    const manifest = parseManifest(output) as {
-      exposes: Array<{ assets: { js: { async: string[]; sync: string[] } } }>;
-      shared: Array<{
-        assets: { js: { async: string[]; sync: string[] } };
-        name: string;
-        version: string;
-      }>;
-    };
+    const manifest = parseManifest(output);
     expect(manifest).toBeDefined();
     expect(manifest).toHaveProperty('shared');
 
@@ -359,11 +352,10 @@ describe('shared dependencies', () => {
         shared: { 'mock-shared-dep': { singleton: true } },
       },
     });
-    const manifest = parseManifest(output) as Record<string, unknown>;
+    const manifest = parseManifest(output);
     expect(manifest).toBeDefined();
 
-    const shared = manifest.shared as Array<{ name: string; singleton?: boolean }>;
-    const sharedEntry = shared.find((s) => s.name === 'mock-shared-dep');
+    const sharedEntry = manifest.shared.find((s) => s.name === 'mock-shared-dep');
     expect(sharedEntry).toBeDefined();
     expect(sharedEntry?.singleton).toBe(true);
   });

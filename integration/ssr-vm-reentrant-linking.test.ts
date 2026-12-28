@@ -14,9 +14,9 @@ const require = createRequire(
 );
 const React = require('react');
 const { renderToString } = require('react-dom/server');
-const { SourceTextModule } = (await import('node:vm')) as { SourceTextModule?: unknown };
+const hasVmModules = 'SourceTextModule' in (await import('node:vm'));
 
-describe.skipIf(!SourceTextModule)('VM linking with generated React remotes', () => {
+describe.runIf(hasVmModules)('VM linking with generated React remotes', () => {
   let root: string;
   let assets: StaticServer;
   let names: string[];

@@ -21,7 +21,7 @@ describe('shares init() leaves unseeded', () => {
 
       const { page, waitFor } = await open(host);
       await waitFor(() => '__label' in window);
-      expect(await page.evaluate(() => (window as any).__label)).toBe('kit');
+      expect(await page.evaluate('window.__label')).toBe('kit');
     },
     60_000
   );

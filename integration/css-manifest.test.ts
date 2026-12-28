@@ -14,27 +14,17 @@ const CSS_BASE_MF_OPTIONS = {
   dts: false,
 } satisfies Partial<ModuleFederationOptions>;
 
-interface ManifestExpose {
-  id: string;
-  name: string;
-  path: string;
-  assets: {
-    js: { sync: string[]; async: string[] };
-    css: { sync: string[]; async: string[] };
-  };
-}
-
 describe('css manifest', () => {
   it('tracks CSS and JS assets under the correct expose', async () => {
     const output = await buildFixture({
       fixture: 'css-remote',
       mfOptions: CSS_BASE_MF_OPTIONS,
     });
-    const manifest = parseManifest(output) as Record<string, unknown>;
+    const manifest = parseManifest(output);
     expect(manifest).toBeDefined();
     expect(manifest).toHaveProperty('exposes');
 
-    const exposes = manifest.exposes as ManifestExpose[];
+    const { exposes } = manifest;
     const widget = exposes.find((e) => e.name === 'widget');
     expect(widget).toBeDefined();
 
@@ -56,10 +46,10 @@ describe('css manifest', () => {
       fixture: 'css-remote',
       mfOptions: { ...CSS_BASE_MF_OPTIONS, bundleAllCSS: true },
     });
-    const manifest = parseManifest(output) as Record<string, unknown>;
+    const manifest = parseManifest(output);
     expect(manifest).toBeDefined();
 
-    const exposes = manifest.exposes as ManifestExpose[];
+    const { exposes } = manifest;
     expect(exposes.length).toBeGreaterThanOrEqual(1);
 
     for (const expose of exposes) {

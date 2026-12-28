@@ -1,3 +1,4 @@
+import type { Manifest } from '@module-federation/sdk';
 import type { Rollup } from 'vite';
 import { isRollupAsset, isRollupChunk } from './assertions';
 
@@ -34,8 +35,11 @@ export function getHtmlAsset(output: Rollup.RollupOutput): Rollup.OutputAsset | 
   return output.output.filter(isRollupAsset).find((o) => o.fileName.endsWith('.html'));
 }
 
-export function parseManifest(output: Rollup.RollupOutput): object | undefined {
-  const asset = findAsset(output, 'mf-manifest.json');
-  if (!asset) return undefined;
-  return JSON.parse(asset.source as string);
+export function getSource(asset: Rollup.OutputAsset | undefined): string {
+  if (typeof asset?.source !== 'string') throw new Error('Expected a text asset');
+  return asset.source;
+}
+
+export function parseManifest(output: Rollup.RollupOutput): Manifest {
+  return JSON.parse(getSource(findAsset(output, 'mf-manifest.json')));
 }

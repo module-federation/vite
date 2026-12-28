@@ -161,7 +161,7 @@ it.each(['app', 'devApp'] as const)(
     const { page, waitFor } = await test.open(host);
     await waitFor(() => 'ids' in window);
 
-    const [id, ...remoteIds] = (await page.evaluate('ids')) as string[];
+    const [id, ...remoteIds] = await page.evaluate<string[]>('ids');
     expect(remoteIds).toEqual([id, id]);
   },
   30_000

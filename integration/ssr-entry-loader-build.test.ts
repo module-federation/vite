@@ -4,7 +4,7 @@ import type { Rollup } from 'vite';
 import { version as viteVersion } from 'vite';
 import { describe, expect, it, vi } from 'vitest';
 import { federation } from '../src';
-import { buildFixture, FIXTURES } from './helpers/build';
+import { buildFixture, FIXTURES, getBuildOutput } from './helpers/build';
 import { getAllChunkCode, getChunkNames } from './helpers/matchers';
 
 // Integration tests run against src/ without building this package's lib/ export.
@@ -87,11 +87,11 @@ describe('SSR entry loader build output', () => {
         let client: Rollup.RollupOutput;
         let server: Rollup.RollupOutput;
         if (sharedConfigBuild) {
-          server = (await builder.build(builder.environments.ssr)) as Rollup.RollupOutput;
-          client = (await builder.build(builder.environments.client)) as Rollup.RollupOutput;
+          server = getBuildOutput(await builder.build(builder.environments.ssr));
+          client = getBuildOutput(await builder.build(builder.environments.client));
         } else {
-          client = (await builder.build(builder.environments.client)) as Rollup.RollupOutput;
-          server = (await builder.build(builder.environments.ssr)) as Rollup.RollupOutput;
+          client = getBuildOutput(await builder.build(builder.environments.client));
+          server = getBuildOutput(await builder.build(builder.environments.ssr));
         }
         expect(getChunkNames(client).join('\n')).not.toMatch(/ssrEntryLoader|ssrVmStrategy/);
         expect(/ssrEntryLoader|ssrVmStrategy/.test(getAllChunkCode(client))).toBe(false);
