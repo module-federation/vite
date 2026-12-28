@@ -40,9 +40,11 @@ const byName = (a: RecordedRequest, b: RecordedRequest) => getName(a).localeComp
 
 async function getPreloadsWhenIdle() {
   await new Promise((resolve) => requestIdleCallback(resolve, { timeout: 1000 }));
+
   const links = document.querySelectorAll<HTMLLinkElement>(
     '[rel="preload"], [rel="modulepreload"]'
   );
+
   return [...links].map(({ href }) => href);
 }
 
@@ -56,19 +58,24 @@ export async function recordRequests(page: Page, getApp: (origin: string) => str
   async function waitUntilIdle() {
     let preloads;
     let previous;
+
     do {
       previous = requests.length;
       await delay(20);
       preloads = await page.evaluate(getPreloadsWhenIdle);
     } while (pending > 0 || requests.length > previous);
+
     return preloads;
   }
 
   async function deliverRounds() {
     let preloads = await waitUntilIdle();
+
     while (held.size > 0) {
       const round = [...held.keys()].sort(byName);
+
       for (const request of round) request.preloaded = preloads.includes(request.url);
+
       for (const request of round) {
         delivered = request;
         await held.get(request)!();
@@ -76,15 +83,18 @@ export async function recordRequests(page: Page, getApp: (origin: string) => str
         preloads = await waitUntilIdle();
       }
     }
+
     delivering = undefined;
   }
 
   async function hold(route: Route) {
     pending++;
+
     const url = route.request().url();
     const { origin, pathname } = new URL(url);
     const after = delivered;
     const response = await route.fetch();
+
     const request: RecordedRequest = {
       app: getApp(origin),
       url,
@@ -98,6 +108,7 @@ export async function recordRequests(page: Page, getApp: (origin: string) => str
     };
     requests.push(request);
     pending--;
+
     if (request.type === 'document') {
       delivered = request;
       await route.fulfill({ response });
@@ -130,7 +141,9 @@ export function formatRequests(requests: RecordedRequest[]) {
         const preloaded = request.preloaded ? ' (preloaded)' : '';
         const status = request.status === 200 ? '' : ` (status ${request.status})`;
         const indent = '  '.repeat(request.round - 1);
+
         return [indent + getName(request) + preloaded + status, ...formatAfter(request)];
       });
+
   return [countRequests(requests), ...formatAfter()].join('\n');
 }

@@ -7,13 +7,14 @@
  * to equal `result`. Pass a `test` to load several scenarios in one test.
  *
  * `widget` is a remote without shares. `sharingRemote` and `sharingHost()` share packages that import
- * each other: `gamma` imports `beta`, and `beta` imports `alpha`. Both remotes expose `./Widget`,
+ * each other: `gamma` imports `beta`, and `beta` imports `alpha`. `chainedShares()` configures all three. Both remotes expose `./Widget`,
  * which `showWidget` and `showStaticWidget` load.
  */
 import { expect } from 'vitest';
 import { createFederationTest } from './federation';
 
 type AppOptions = Parameters<Awaited<ReturnType<typeof createFederationTest>>['app']>[0];
+
 export type App = Omit<AppOptions, 'federation'> & {
   federation?: Partial<AppOptions['federation']>;
   uses?: string[];
@@ -32,6 +33,7 @@ export async function load(
 ) {
   const { app, openAndRecord } = await test;
   const registered: Record<string, { name: string; type: string; entry: string }> = {};
+
   for (const [name, { uses = [], ...remote }] of Object.entries(remotes)) {
     const { origin } = await app({
       ...remote,
@@ -42,15 +44,19 @@ export async function load(
         ...remote.federation,
       },
     });
+
     registered[name] = { name, type: 'module', entry: `${origin}/${entry}` };
   }
+
   const served = await app({
     ...host,
     federation: { name: 'host', remotes: registered, ...host.federation },
   });
   const { page, requests, waitFor } = await openAndRecord(served);
+
   await waitFor(() => '__result' in window);
   expect(await page.evaluate(() => (window as any).__result)).toBe(result);
+
   return requests;
 }
 
@@ -67,19 +73,22 @@ export const widget: App = {
 export const showWidget = `import('remote/Widget').then(({ value }) => show(value));`;
 export const showStaticWidget = `import { value } from 'remote/Widget'; show(value);`;
 
-const chainedShares = (version: string) =>
-  Object.fromEntries(
-    ['alpha', 'beta', 'gamma'].map((name) => [
-      name,
-      { version, singleton: true, requiredVersion: '*' },
-    ])
-  );
+export const chainedShares = (options: object) => ({
+  alpha: options,
+  beta: options,
+  gamma: options,
+});
+
+const singletonShares = (version: string) =>
+  chainedShares({ version, singleton: true, requiredVersion: '*' });
+
 export const sharingRemote: App = {
   fixture: 'chained-shares-remote',
-  federation: { exposes: { './Widget': './exposed-module.js' }, shared: chainedShares('1.0.0') },
+  federation: { exposes: { './Widget': './exposed-module.js' }, shared: singletonShares('1.0.0') },
 };
+
 export const sharingHost = (version: string, code: string): App => ({
   fixture: 'chained-shares-remote',
   files: main(code),
-  federation: { shared: chainedShares(version) },
+  federation: { shared: singletonShares(version) },
 });
