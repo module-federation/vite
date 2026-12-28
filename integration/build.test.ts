@@ -1,7 +1,7 @@
 import { resolve } from 'path';
 import { describe, expect, it } from 'vitest';
 import { buildFixture, FIXTURES } from './helpers/build';
-import { findAsset, findChunk, getAllChunkCode } from './helpers/matchers';
+import { findAsset, findChunk, getAllChunkCode, getSource } from './helpers/matchers';
 
 const BASIC_REMOTE_MF_OPTIONS = {
   exposes: {
@@ -52,7 +52,7 @@ describe('build', () => {
       const manifest = findAsset(manifestOutput, 'mf-manifest.json');
       expect(manifest).toBeDefined();
 
-      const parsed = JSON.parse(manifest!.source as string);
+      const parsed = JSON.parse(getSource(manifest));
       expect(parsed).toHaveProperty('exposes');
 
       const syncAssets = parsed.exposes[0].assets.js.sync;
@@ -78,7 +78,7 @@ describe('build', () => {
       const stats = findAsset(manifestOutput, 'mf-stats.json');
       expect(stats).toBeDefined();
 
-      const parsed = JSON.parse(stats!.source as string);
+      const parsed = JSON.parse(getSource(stats));
       expect(parsed).toHaveProperty('buildOutput');
       expect(parsed).toHaveProperty('metaData');
     });
@@ -116,7 +116,7 @@ describe('build', () => {
       const manifest = findAsset(manifestOutput, 'disabled-manifest.json');
       expect(manifest).toBeDefined();
 
-      const parsed = JSON.parse(manifest!.source as string);
+      const parsed = JSON.parse(getSource(manifest));
       expect(parsed).not.toHaveProperty('exposes');
       expect(parsed).not.toHaveProperty('shared');
     });

@@ -1,7 +1,8 @@
-import { build, type Rollup } from 'vite';
+import { build } from 'vite';
 import { describe, expect, it, vi } from 'vitest';
 import { federation } from '../src/index';
 import { createWorkspace, pkg } from './helpers/workspace';
+import { getBuildOutput } from './helpers/build';
 
 const kit = pkg(
   'kit',
@@ -16,23 +17,25 @@ async function buildStartApp(files: Record<string, string>) {
   });
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   try {
-    const { output } = (await build({
-      root,
-      configFile: false,
-      logLevel: 'silent',
-      build: { write: false, minify: false, target: 'esnext' },
-      plugins: [
-        { name: 'tanstack-start-core:config' },
-        federation({
-          name: 'app',
-          filename: 'remoteEntry.js',
-          exposes: { './widget': './widget.js' },
-          shared: { kit: {} },
-          dts: false,
-          moduleParseIdleTimeout: 2,
-        }),
-      ],
-    })) as Rollup.RollupOutput;
+    const { output } = getBuildOutput(
+      await build({
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        build: { write: false, minify: false, target: 'esnext' },
+        plugins: [
+          { name: 'tanstack-start-core:config' },
+          federation({
+            name: 'app',
+            filename: 'remoteEntry.js',
+            exposes: { './widget': './widget.js' },
+            shared: { kit: {} },
+            dts: false,
+            moduleParseIdleTimeout: 2,
+          }),
+        ],
+      })
+    );
     return {
       code: output.map((file) => (file.type === 'chunk' ? file.code : '')).join('\n'),
       warnings: warn.mock.calls.flat().join('\n'),

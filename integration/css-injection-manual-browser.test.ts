@@ -1,11 +1,6 @@
 import { expect, it } from 'vitest';
 import { createFederationTest } from './helpers/federation';
 
-type TestWindow = typeof window & {
-  loadWidget(): Promise<{ urls: string[]; headLinks: number; color: string; lazyColor: string }>;
-  loadPlain(): Promise<{ headLinks: string[]; urls: unknown }>;
-};
-
 // mf-manifest.json: the MF runtime appends a manifest expose's CSS to document.head itself.
 it.each(['remoteEntry.js', 'mf-manifest.json'])(
   'leaves manual expose CSS out of document.head and publishes its URLs; head exposes keep it (%s)',
@@ -84,18 +79,23 @@ it.each(['remoteEntry.js', 'mf-manifest.json'])(
 
     const { page, waitFor } = await open(host);
     await waitFor(() => 'loadWidget' in window);
-    const result = await page.evaluate(() => (window as TestWindow).loadWidget());
+    const result = await page.evaluate('window.loadWidget()');
 
-    expect(result.headLinks).toBe(0);
-    expect(result.urls).toHaveLength(2);
-    for (const url of result.urls)
-      expect(url).toMatch(new RegExp(`^${remote.origin}/assets/.+-[\\w-]{8}\\.css$`));
-    expect(result.color).toBe('rgb(255, 0, 0)');
-    expect(result.lazyColor).toBe('rgb(0, 0, 255)');
+    const cssUrl = expect.stringMatching(
+      new RegExp(`^${remote.origin}/assets/.+-[\\w-]{8}\\.css$`)
+    );
+    expect(result).toEqual({
+      headLinks: 0,
+      urls: [cssUrl, cssUrl],
+      color: 'rgb(255, 0, 0)',
+      lazyColor: 'rgb(0, 0, 255)',
+    });
 
-    const plain = await page.evaluate(() => (window as TestWindow).loadPlain());
-    expect(plain.urls).toBeUndefined();
-    expect(plain.headLinks).toEqual([expect.stringMatching(/\/assets\/plain-[\w-]{8}\.css$/)]);
+    const plain = await page.evaluate('window.loadPlain()');
+    expect(plain).toEqual({
+      headLinks: [expect.stringMatching(/\/assets\/plain-[\w-]{8}\.css$/)],
+      urls: undefined,
+    });
   },
   45_000
 );

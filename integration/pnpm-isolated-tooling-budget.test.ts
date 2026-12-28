@@ -157,10 +157,7 @@ describe('pnpm isolated install with a shared tooling package', () => {
   });
 
   it('keeps the plugin filesystem work bounded and warns about nothing unshared', async () => {
-    const counts = Object.fromEntries(COUNTED_FS_CALLS.map((name) => [name, 0])) as Record<
-      keyof typeof FS_CALL_BUDGET,
-      number
-    >;
+    const counts = new Map(COUNTED_FS_CALLS.map((name) => [name, 0]));
     const realRoot = realpathSync(root);
     const spies = COUNTED_FS_CALLS.map((name) => {
       const original = fs[name] as (...args: unknown[]) => unknown;
@@ -172,7 +169,7 @@ describe('pnpm isolated install with a shared tooling package', () => {
           (file.startsWith(root) || file.startsWith(realRoot)) &&
           new Error().stack?.includes(PLUGIN_SOURCE)
         ) {
-          counts[name]++;
+          counts.set(name, counts.get(name)! + 1);
         }
         return original(...args);
       }) as never);
@@ -201,7 +198,7 @@ describe('pnpm isolated install with a shared tooling package', () => {
     }
     expect(warnings.filter((message) => message.includes('is not a dependency'))).toEqual([]);
     for (const name of COUNTED_FS_CALLS) {
-      expect(counts[name], `${name} calls on the fixture`).toBeLessThanOrEqual(
+      expect(counts.get(name), `${name} calls on the fixture`).toBeLessThanOrEqual(
         FS_CALL_BUDGET[name]
       );
     }

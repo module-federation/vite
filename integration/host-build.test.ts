@@ -11,6 +11,7 @@ import {
   getAllChunkCode,
   getChunkNames,
   getHtmlAsset,
+  getSource,
 } from './helpers/matchers';
 
 const HOST_BASE_MF_OPTIONS = {
@@ -191,7 +192,7 @@ describe('host build', () => {
 
     const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
     expect(bootstrapAsset).toBeDefined();
-    const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
+    const bootstrapCode = getSource(bootstrapAsset);
     const preloadIndex = bootstrapCode.indexOf('__mfPreloadRemote("');
     const entryImportIndex = bootstrapCode.indexOf('})().then(() =>');
 
@@ -212,7 +213,7 @@ describe('host build', () => {
     const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
 
     expect(bootstrapAsset).toBeDefined();
-    const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
+    const bootstrapCode = getSource(bootstrapAsset);
     expect(bootstrapCode).not.toContain('__mfPreloadRemote');
     expect(bootstrapCode).not.toContain('Promise.all(__mfRemotePreloads)');
     expect(bootstrapCode).toContain('await initHost();');
@@ -234,7 +235,7 @@ describe('host build', () => {
       },
     });
     const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
-    const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
+    const bootstrapCode = getSource(bootstrapAsset);
 
     expect(bootstrapCode).toContain('"remote1/Module"');
     expect(bootstrapCode).not.toContain('remote2/Module');
@@ -264,7 +265,7 @@ describe('host build', () => {
       },
     });
     const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
-    const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
+    const bootstrapCode = getSource(bootstrapAsset);
 
     expect(bootstrapCode).toContain('"remote1/Module"');
     expect(bootstrapCode).toContain('"remote2/Module"');
@@ -295,7 +296,7 @@ describe('host build', () => {
       },
     });
     const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
-    const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
+    const bootstrapCode = getSource(bootstrapAsset);
 
     expect(bootstrapCode).toContain('"remote1/Module"');
     expect(bootstrapCode).toContain('"remote2/Module"');
@@ -309,7 +310,7 @@ describe('host build', () => {
     const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
 
     expect(bootstrapAsset).toBeDefined();
-    const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
+    const bootstrapCode = getSource(bootstrapAsset);
     const prefetchIndex = bootstrapCode.indexOf('"http://localhost:3001/remoteEntry.js"');
 
     // The remote entry download must start before initHost() so it overlaps
@@ -335,7 +336,7 @@ describe('host build', () => {
       mfOptions: { ...HOST_BASE_MF_OPTIONS, hostInitInjectLocation: 'html' },
     });
     const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
-    const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
+    const bootstrapCode = getSource(bootstrapAsset);
     const localSharedImportMap = findChunk(output, 'localSharedImportMap');
 
     expect(bootstrapCode).toContain(
@@ -359,7 +360,7 @@ describe('host build', () => {
       mfOptions: { ...HOST_BASE_MF_OPTIONS, hostInitInjectLocation: 'html' },
     });
     const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
-    const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
+    const bootstrapCode = getSource(bootstrapAsset);
 
     expect(bootstrapCode).toMatch(
       /__mfPreloadRemote\("__mfe_internal__hostApp__mf_owner__\d+__remote1", "remote1"\)/
@@ -395,7 +396,7 @@ describe('host build', () => {
     });
     const htmlAsset = getHtmlAsset(output);
     expect(htmlAsset).toBeDefined();
-    expect(htmlAsset!.source as string).toMatch(bootstrapScriptRegex);
+    expect(getSource(htmlAsset)).toMatch(bootstrapScriptRegex);
     const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
     expect(bootstrapAsset?.source).toContain('const __mfHostInit = await __mfImport(');
     expect(bootstrapAsset?.source).toContain('await __mfHostInit.__tla;');
@@ -415,7 +416,7 @@ describe('host build', () => {
       fixture: 'vite-ignore-host',
       mfOptions: { ...HOST_BASE_MF_OPTIONS, hostInitInjectLocation: 'html' },
     });
-    const html = getHtmlAsset(output)?.source as string;
+    const html = getSource(getHtmlAsset(output));
     const bootstrapAssets = output.output
       .filter(isRollupAsset)
       .filter((item) => item.fileName.includes('mf-entry-bootstrap'));
@@ -455,8 +456,8 @@ describe('host build', () => {
     expect(htmlAsset).toBeDefined();
     // In entry mode, pluginAddEntry.transform prepends the federation bootstrap
     // import to entry modules instead of adding a script tag to the HTML
-    expect(htmlAsset!.source as string).not.toMatch(hostInitChunkRegex);
-    expect(htmlAsset!.source as string).not.toMatch(bootstrapScriptRegex);
+    expect(getSource(htmlAsset)).not.toMatch(hostInitChunkRegex);
+    expect(getSource(htmlAsset)).not.toMatch(bootstrapScriptRegex);
     // The hostInit chunk is still emitted (federation init must still run),
     // but it's loaded through the module graph rather than an HTML script tag
     expect(getChunkNames(output).some((name) => name.includes('hostInit'))).toBe(true);

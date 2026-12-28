@@ -14,6 +14,7 @@ import {
 } from '../src/virtualModules/virtualShared_preBuild';
 import { isRollupChunk } from './helpers/assertions';
 import { buildFixture, FIXTURES } from './helpers/build';
+import { findAsset, getSource } from './helpers/matchers';
 
 /**
  * Integration tests for the pendingShareLoads / deferred export mechanism.
@@ -70,7 +71,7 @@ async function importTestRemote(exposesSource: string): Promise<GeneratedRemoteM
   )?.[1];
   if (!exposesImport) throw new Error('generated remote entry did not import its exposes module');
 
-  return (await import(
+  return import(
     dataUrl(
       remoteGenerated
         .replace(/import \{usedShared as .*/, '')
@@ -80,7 +81,7 @@ async function importTestRemote(exposesSource: string): Promise<GeneratedRemoteM
           `import __mfExposesMap from ${JSON.stringify(dataUrl(exposesSource))}`
         )
     )
-  )) as GeneratedRemoteModule;
+  );
 }
 
 const REMOTE_MF_OPTIONS = {
@@ -124,18 +125,17 @@ function getTopLevelAwaitOffsets(code: string): number[] {
   function visit(node: unknown, functionDepth: number) {
     if (!node || typeof node !== 'object') return;
 
-    const astNode = node as { type?: string; start?: number; [key: string]: unknown };
+    const type = 'type' in node ? String(node.type) : '';
     if (
-      (astNode.type === 'AwaitExpression' ||
-        (astNode.type === 'ForOfStatement' && astNode.await === true)) &&
+      (type === 'AwaitExpression' ||
+        (type === 'ForOfStatement' && 'await' in node && node.await === true)) &&
       functionDepth === 0
     ) {
-      offsets.push(astNode.start ?? -1);
+      offsets.push('start' in node ? Number(node.start) : -1);
     }
 
-    const nextFunctionDepth =
-      functionDepth + (astNode.type && FUNCTION_NODE_TYPES.has(astNode.type) ? 1 : 0);
-    for (const [key, value] of Object.entries(astNode)) {
+    const nextFunctionDepth = functionDepth + (FUNCTION_NODE_TYPES.has(type) ? 1 : 0);
+    for (const [key, value] of Object.entries(node)) {
       if (key === 'start' || key === 'end' || key === 'type') continue;
       if (Array.isArray(value)) {
         value.forEach((child) => visit(child, nextFunctionDepth));
@@ -158,11 +158,9 @@ describe('host bootstrap pendingShareLoads', () => {
       mfOptions: HOST_MF_OPTIONS,
     });
 
-    const bootstrapAsset = output.output.find(
-      (item) => item.type === 'asset' && item.fileName.includes('mf-entry-bootstrap')
-    );
+    const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
     expect(bootstrapAsset).toBeDefined();
-    const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
+    const bootstrapCode = getSource(bootstrapAsset);
 
     // Bootstrap must call initHost first
     expect(bootstrapCode).toContain('initHost');
@@ -179,11 +177,9 @@ describe('host bootstrap pendingShareLoads', () => {
       mfOptions: HOST_MF_OPTIONS,
     });
 
-    const bootstrapAsset = output.output.find(
-      (item) => item.type === 'asset' && item.fileName.includes('mf-entry-bootstrap')
-    );
+    const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
     expect(bootstrapAsset).toBeDefined();
-    const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
+    const bootstrapCode = getSource(bootstrapAsset);
 
     // Must use `if (__mfModuleCache.pendingShareLoads)` guard — not unconditional
     // This ensures remotes (which never set pendingShareLoads) don't break.
@@ -211,10 +207,10 @@ describe('remote loadShare (import: false — host-provided)', () => {
     // own — find it by the code it generates rather than by a chunk name.
     const loadShareChunk = output.output
       .filter((c) => c.type === 'chunk')
-      .find((c) => (c as { code: string }).code.includes('__mfApplyHostProvidedExports'));
+      .find((c) => c.code.includes('__mfApplyHostProvidedExports'));
 
     expect(loadShareChunk).toBeDefined();
-    const code = (loadShareChunk as { code: string }).code;
+    const code = loadShareChunk!.code;
 
     // The else branch (cache hit) must apply synchronously
     // Structure: if (exportModule === void 0) initPromise.then(...) else { __mfApplyHostProvidedExports(exportModule) }
@@ -237,11 +233,9 @@ describe('remote loadShare (import: false — host-provided)', () => {
     // Remote may have a bootstrap, but it must NOT unconditionally await
     // pendingShareLoads. The host uses `if (__mfModuleCache.pendingShareLoads)`
     // guard so remotes (which never set pendingShareLoads) don't crash.
-    const bootstrapAsset = output.output.find(
-      (item) => item.type === 'asset' && item.fileName.includes('mf-entry-bootstrap')
-    );
+    const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
     if (bootstrapAsset) {
-      const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
+      const bootstrapCode = getSource(bootstrapAsset);
       // Must be guarded with if-check, not bare await
       if (bootstrapCode.includes('pendingShareLoads')) {
         expect(bootstrapCode).toMatch(/if\s*\(\s*__mfModuleCache\.pendingShareLoads\s*\)/);
@@ -267,14 +261,14 @@ describe('pendingShareLoads lifecycle', () => {
     const initKeyLiteral = generated.match(/const __mfPromiseGlobalKey = ([^;]+);/)?.[1];
     expect(initKeyLiteral).toBeTruthy();
     if (!initKeyLiteral) return;
-    const initStateKey = JSON.parse(initKeyLiteral) as string;
+    const initStateKey = JSON.parse(initKeyLiteral);
     const exposeCallsKey = uniqueName('pending-import-false-expose-calls');
 
-    delete (globalThis as Record<string, unknown>).__mf_module_cache__;
+    Reflect.deleteProperty(globalThis, '__mf_module_cache__');
     try {
       await import(dataUrl(`${generated}\n// import:false rejection regression`));
-      const moduleCache = (globalThis as any).__mf_module_cache__;
-      const initState = (globalThis as any)[initStateKey];
+      const moduleCache = Reflect.get(globalThis, '__mf_module_cache__');
+      const initState = Reflect.get(globalThis, initStateKey);
       expect(moduleCache.pendingShareLoads).toHaveLength(1);
 
       // The exposes map is bundled into the remote entry, so get() can only be
@@ -307,19 +301,19 @@ describe('pendingShareLoads lifecycle', () => {
       const expectedError = `Shared module ${pkg} was imported before federation bootstrap finished`;
       await expect(currentWaiter).rejects.toThrow(expectedError);
       await expect(currentGet).rejects.toThrow(expectedError);
-      expect((globalThis as any)[exposeCallsKey] || 0).toBe(0);
+      expect(Reflect.get(globalThis, exposeCallsKey) || 0).toBe(0);
       await flushMicrotasks();
       expect(moduleCache.pendingShareLoads).toEqual([]);
 
       moduleCache.share[`default:${pkg}`] = { default: { recovered: true } };
       const factory = await remoteModule.get('./Button');
       expect(factory()).toEqual({ recovered: true });
-      expect((globalThis as any)[exposeCallsKey]).toBe(1);
+      expect(Reflect.get(globalThis, exposeCallsKey)).toBe(1);
       expect(moduleCache.pendingShareLoads).toEqual([]);
     } finally {
-      delete (globalThis as Record<string, unknown>).__mf_module_cache__;
-      delete (globalThis as Record<string, unknown>)[initStateKey];
-      delete (globalThis as Record<string, unknown>)[exposeCallsKey];
+      Reflect.deleteProperty(globalThis, '__mf_module_cache__');
+      Reflect.deleteProperty(globalThis, initStateKey);
+      Reflect.deleteProperty(globalThis, exposeCallsKey);
     }
   });
 
@@ -347,9 +341,9 @@ describe('pendingShareLoads lifecycle', () => {
     expect(initKeyLiteral).toBeTruthy();
     expect(localImport).toBeTruthy();
     if (!initKeyLiteral || !localImport) return;
-    const initStateKey = JSON.parse(initKeyLiteral) as string;
+    const initStateKey = JSON.parse(initKeyLiteral);
 
-    delete (globalThis as Record<string, unknown>).__mf_module_cache__;
+    Reflect.deleteProperty(globalThis, '__mf_module_cache__');
     try {
       const failedChunk = dataUrl("throw new Error('simulated shared chunk failure')");
       const firstEvaluation = generated
@@ -359,8 +353,8 @@ describe('pendingShareLoads lifecycle', () => {
           `import(${JSON.stringify(failedChunk)})`
         );
       await import(dataUrl(`${firstEvaluation}\n// failed lazy import regression`));
-      const moduleCache = (globalThis as any).__mf_module_cache__;
-      const initState = (globalThis as any)[initStateKey];
+      const moduleCache = Reflect.get(globalThis, '__mf_module_cache__');
+      const initState = Reflect.get(globalThis, initStateKey);
       expect(moduleCache.pendingShareLoads).toHaveLength(1);
 
       const currentWaiter = Promise.all(moduleCache.pendingShareLoads);
@@ -387,8 +381,8 @@ describe('pendingShareLoads lifecycle', () => {
       });
       expect(moduleCache.pendingShareLoads).toEqual([]);
     } finally {
-      delete (globalThis as Record<string, unknown>).__mf_module_cache__;
-      delete (globalThis as Record<string, unknown>)[initStateKey];
+      Reflect.deleteProperty(globalThis, '__mf_module_cache__');
+      Reflect.deleteProperty(globalThis, initStateKey);
     }
   });
 
@@ -416,10 +410,10 @@ describe('pendingShareLoads lifecycle', () => {
     expect(initKeyLiteral).toBeTruthy();
     expect(localImport).toBeTruthy();
     if (!initKeyLiteral || !localImport) return;
-    const initStateKey = JSON.parse(initKeyLiteral) as string;
+    const initStateKey = JSON.parse(initKeyLiteral);
     const exposeCallsKey = uniqueName('pending-lazy-expose-calls');
 
-    delete (globalThis as Record<string, unknown>).__mf_module_cache__;
+    Reflect.deleteProperty(globalThis, '__mf_module_cache__');
     try {
       const failedChunk = dataUrl("throw new Error('simulated lazy remote failure')");
       const firstEvaluation = generated
@@ -430,8 +424,8 @@ describe('pendingShareLoads lifecycle', () => {
         );
       await import(dataUrl(`${firstEvaluation}\n// lazy remote get failure regression`));
 
-      const moduleCache = (globalThis as any).__mf_module_cache__;
-      const initState = (globalThis as any)[initStateKey];
+      const moduleCache = Reflect.get(globalThis, '__mf_module_cache__');
+      const initState = Reflect.get(globalThis, initStateKey);
       expect(moduleCache.pendingShareLoads).toHaveLength(1);
 
       // The exposes map is bundled into the remote entry, so get() can only be
@@ -463,7 +457,7 @@ describe('pendingShareLoads lifecycle', () => {
       initState.initResolve({});
       await expect(currentWaiter).rejects.toThrow('simulated lazy remote failure');
       await expect(firstGet).rejects.toThrow('simulated lazy remote failure');
-      expect((globalThis as any)[exposeCallsKey] || 0).toBe(0);
+      expect(Reflect.get(globalThis, exposeCallsKey) || 0).toBe(0);
       await flushMicrotasks();
       expect(moduleCache.pendingShareLoads).toEqual([]);
 
@@ -482,12 +476,12 @@ describe('pendingShareLoads lifecycle', () => {
 
       const factory = await remoteModule.get('./Button');
       expect(factory()).toEqual({ recovered: true });
-      expect((globalThis as any)[exposeCallsKey]).toBe(1);
+      expect(Reflect.get(globalThis, exposeCallsKey)).toBe(1);
       expect(moduleCache.pendingShareLoads).toEqual([]);
     } finally {
-      delete (globalThis as Record<string, unknown>).__mf_module_cache__;
-      delete (globalThis as Record<string, unknown>)[initStateKey];
-      delete (globalThis as Record<string, unknown>)[exposeCallsKey];
+      Reflect.deleteProperty(globalThis, '__mf_module_cache__');
+      Reflect.deleteProperty(globalThis, initStateKey);
+      Reflect.deleteProperty(globalThis, exposeCallsKey);
     }
   });
 
@@ -515,16 +509,16 @@ describe('pendingShareLoads lifecycle', () => {
     const initKeyLiteral = generated.match(/const __mfPromiseGlobalKey = ([^;]+);/)?.[1];
     expect(initKeyLiteral).toBeTruthy();
     if (!initKeyLiteral) return;
-    const initStateKey = JSON.parse(initKeyLiteral) as string;
+    const initStateKey = JSON.parse(initKeyLiteral);
 
-    delete (globalThis as Record<string, unknown>).__mf_module_cache__;
-    delete (globalThis as Record<string, unknown>).__mf_module_cache_react_server__;
+    Reflect.deleteProperty(globalThis, '__mf_module_cache__');
+    Reflect.deleteProperty(globalThis, '__mf_module_cache_react_server__');
     try {
       await import(dataUrl(`${generated}\n// react-server pending load regression`));
-      const moduleCache = (globalThis as any).__mf_module_cache_react_server__;
-      const initState = (globalThis as any)[initStateKey];
+      const moduleCache = Reflect.get(globalThis, '__mf_module_cache_react_server__');
+      const initState = Reflect.get(globalThis, initStateKey);
       expect(options.shared[pkg].scope).toBe('react-server');
-      expect((globalThis as any).__mf_module_cache__).toBeUndefined();
+      expect(Reflect.get(globalThis, '__mf_module_cache__')).toBeUndefined();
       expect(moduleCache.share[`default:${pkg}`]).toBeUndefined();
       expect(moduleCache.pendingShareLoads).toHaveLength(1);
 
@@ -538,9 +532,9 @@ describe('pendingShareLoads lifecycle', () => {
       expect(moduleCache.share[`default:${pkg}`]).toBeUndefined();
       expect(moduleCache.share[`react-server:${pkg}`]).toBeUndefined();
     } finally {
-      delete (globalThis as Record<string, unknown>).__mf_module_cache__;
-      delete (globalThis as Record<string, unknown>).__mf_module_cache_react_server__;
-      delete (globalThis as Record<string, unknown>)[initStateKey];
+      Reflect.deleteProperty(globalThis, '__mf_module_cache__');
+      Reflect.deleteProperty(globalThis, '__mf_module_cache_react_server__');
+      Reflect.deleteProperty(globalThis, initStateKey);
     }
   });
 });
@@ -559,7 +553,7 @@ describe('host loadShare (import: true — workspace singleton)', () => {
       .find((c) => c.fileName.includes('__loadShare__'));
 
     expect(loadShareChunk).toBeDefined();
-    const code = (loadShareChunk as { code: string }).code;
+    const code = loadShareChunk!.code;
 
     // Cache-miss branch (if) must register with the pending-share tracker
     expect(code).toContain('pendingShareLoads');
@@ -582,7 +576,7 @@ describe('host loadShare (import: true — workspace singleton)', () => {
       .find((c) => c.fileName.includes('__loadShare__'));
 
     expect(loadShareChunk).toBeDefined();
-    const code = (loadShareChunk as { code: string }).code;
+    const code = loadShareChunk!.code;
 
     // Must use __mfApplyLazyShareExports
     expect(code).toContain('__mfApplyLazyShareExports');
@@ -609,11 +603,9 @@ describe('no top-level awaits in generated code', () => {
       mfOptions: HOST_MF_OPTIONS,
     });
 
-    const bootstrapAsset = output.output.find(
-      (item) => item.type === 'asset' && item.fileName.includes('mf-entry-bootstrap')
-    );
+    const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
     expect(bootstrapAsset).toBeDefined();
-    const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
+    const bootstrapCode = getSource(bootstrapAsset);
 
     // Bootstrap must use IIFE pattern: (async () => { ... })().then(...)
     expect(bootstrapCode).toMatch(/\(\s*async\s*\(\)\s*=>/);

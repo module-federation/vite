@@ -84,9 +84,7 @@ describe('entry-injected singleton fallback browser loading', () => {
       'host-vue-local-fallback / host-vue-local-fallback'
     );
     expect(hosted.pageErrors).toEqual([]);
-    const hostedEvaluations = await hosted.page.evaluate(
-      () => (globalThis as any).__vueEvaluations
-    );
+    const hostedEvaluations = await hosted.page.evaluate('window.__vueEvaluations');
 
     let standaloneRequests: string[] = [];
     const standalone = await open(remote, (page) => {
@@ -97,7 +95,7 @@ describe('entry-injected singleton fallback browser loading', () => {
     );
     expect(standalone.pageErrors).toEqual([]);
     expect(standaloneRequests.some((request) => localVueChunks.includes(request))).toBe(true);
-    expect(await standalone.page.evaluate(() => (globalThis as any).__vueEvaluations)).toEqual([
+    expect(await standalone.page.evaluate('window.__vueEvaluations')).toEqual([
       'remote-vue-local-fallback',
     ]);
 
@@ -182,9 +180,9 @@ describe('entry-injected singleton fallback browser loading', () => {
     const hosted = await open(host, (page) => {
       remoteRequests = recordRequests(page, remote.origin);
     });
-    await hosted.waitFor(() => (window as any).__hostVueProbe !== undefined);
+    await hosted.waitFor('window.__hostVueProbe !== undefined');
     expect(hosted.pageErrors).toEqual([]);
-    expect(await hosted.page.evaluate(() => (window as any).__hostVueProbe)).toEqual({
+    expect(await hosted.page.evaluate('window.__hostVueProbe')).toEqual({
       sameProvider: true,
       sameRouterProvider: true,
     });
@@ -194,9 +192,9 @@ describe('entry-injected singleton fallback browser loading', () => {
     const standalone = await open(remote, (page) => {
       standaloneRequests = recordRequests(page, remote.origin);
     });
-    await standalone.waitFor(() => (window as any).__hydrationProbe !== undefined);
+    await standalone.waitFor('window.__hydrationProbe !== undefined');
     expect(standalone.pageErrors).toEqual([]);
-    expect(await standalone.page.evaluate(() => (window as any).__hydrationProbe)).toEqual({
+    expect(await standalone.page.evaluate('window.__hydrationProbe')).toEqual({
       reused: true,
       text: 'server content',
       routePath: '/',

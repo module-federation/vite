@@ -22,10 +22,10 @@ async function unreachableRemote() {
 
 function recordUnhandledRejections(page: Page) {
   return page.addInitScript(() => {
-    const target = window as typeof window & { __mfUnhandled: string[] };
-    target.__mfUnhandled = [];
+    const reasons: string[] = [];
+    Object.assign(window, { __mfUnhandled: reasons });
     window.addEventListener('unhandledrejection', (event) => {
-      target.__mfUnhandled.push(String(event.reason));
+      reasons.push(String(event.reason));
     });
   });
 }
@@ -70,24 +70,21 @@ describe('loaded-first static remote browser bootstrap', () => {
         });
       })
     );
-    await waitFor(() => typeof (window as any).loadRemote === 'function');
+    await waitFor("typeof window.loadRemote === 'function'");
     expect(entryRequests).toBe(0);
-    const firstError = await page.evaluate(() =>
-      (window as any).loadRemote().then(
-        () => null,
-        (error: Error) => error.message
-      )
+    const firstError = await page.evaluate(
+      'window.loadRemote().then(() => null, (error) => error.message)'
     );
     expect(firstError).toMatch(/Failed to load script resources|RUNTIME-008/);
     expect(entryRequests).toBe(1);
 
     available = true;
-    await expect(
-      page.evaluate(() => (window as any).loadRemote().then((mod: any) => mod.REMOTE_NAME))
-    ).resolves.toBe('recovered');
-    await expect(
-      page.evaluate(() => (window as any).loadRemote().then((mod: any) => mod.REMOTE_NAME))
-    ).resolves.toBe('recovered');
+    await expect(page.evaluate('window.loadRemote().then((mod) => mod.REMOTE_NAME)')).resolves.toBe(
+      'recovered'
+    );
+    await expect(page.evaluate('window.loadRemote().then((mod) => mod.REMOTE_NAME)')).resolves.toBe(
+      'recovered'
+    );
     expect(entryRequests).toBe(2);
     expect(pageErrors).toEqual([]);
   }, 60_000);
@@ -118,7 +115,7 @@ describe('loaded-first static remote browser bootstrap', () => {
       expect(events.indexOf('host-entry')).toBeGreaterThanOrEqual(0);
       expect(events.indexOf('remote-response')).toBeLessThan(events.indexOf('host-entry'));
       expect(pageErrors).toEqual([]);
-      await expect(page.evaluate(() => (window as any).__mfUnhandled)).resolves.toEqual([]);
+      await expect(page.evaluate('window.__mfUnhandled')).resolves.toEqual([]);
     },
     60_000
   );
@@ -134,13 +131,11 @@ describe('loaded-first static remote browser bootstrap', () => {
 
     const { page, pageErrors, waitFor } = await open(host, recordUnhandledRejections);
     await waitFor(
-      () =>
-        document.querySelector('#app')?.textContent !== '' ||
-        (window as any).__mfUnhandled.length > 0
+      `document.querySelector('#app')?.textContent !== '' || window.__mfUnhandled.length > 0`
     );
 
     // The page also reads the remote binding at module top level, as it evaluates.
-    await expect(page.evaluate(() => (window as any).__mfUnhandled)).resolves.toEqual([]);
+    await expect(page.evaluate('window.__mfUnhandled')).resolves.toEqual([]);
     expect(pageErrors).toEqual([]);
     expect(await page.locator('#app').textContent()).toBe('remoteApp REMOTEAPP');
   }, 60_000);
@@ -171,9 +166,9 @@ describe('loaded-first static remote browser bootstrap', () => {
     const { page, pageErrors, waitFor } = await open(host);
     await waitFor(() => '__result' in window || '__error' in window);
 
-    expect(await page.evaluate(() => (window as any).__error)).toBeUndefined();
+    expect(await page.evaluate('window.__error')).toBeUndefined();
     expect(pageErrors).toEqual([]);
-    expect(await page.evaluate(() => (window as any).__result)).toBe('REMOTEAPP');
+    expect(await page.evaluate('window.__result')).toBe('REMOTEAPP');
   }, 60_000);
 
   it('rejects a local dynamic import when a remote its chunk imports statically fails', async () => {
@@ -190,12 +185,12 @@ describe('loaded-first static remote browser bootstrap', () => {
         if (/\/page(-[\w-]+)?\.js$/.test(request.url())) pageChunkRequests.push(request.url());
       });
     });
-    await waitFor(() => (window as any).__mfUnhandled.length > 0);
+    await waitFor('window.__mfUnhandled.length > 0');
 
     expect(await page.locator('#app').textContent()).toBe('');
     // The chunk never evaluates against a failed remote, so it caches no evaluation error.
     expect(pageChunkRequests).toEqual([]);
-    const unhandled = await page.evaluate(() => (window as any).__mfUnhandled as string[]);
+    const unhandled = await page.evaluate<string[]>('window.__mfUnhandled');
     expect(unhandled.join('\n')).toMatch(/Failed to load script resources|RUNTIME-008/);
   }, 60_000);
 
@@ -225,7 +220,7 @@ describe('loaded-first static remote browser bootstrap', () => {
     await page.waitForTimeout(500);
 
     expect(await page.locator('#app').textContent()).toBe('');
-    const unhandled = await page.evaluate(() => (window as any).__mfUnhandled as string[]);
+    const unhandled = await page.evaluate<string[]>('window.__mfUnhandled');
     expect([...pageErrors, ...unhandled].join('\n')).toMatch(
       /Failed to load script resources|RUNTIME-008/
     );

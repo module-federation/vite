@@ -77,7 +77,7 @@ it('starts a host with two federation instances that load remotes', async () => 
 
   const { page, pageErrors, waitFor } = await open(host);
   await waitFor(() => 'ids' in window);
-  const ids = await page.evaluate(() => (window as unknown as { ids: number[] }).ids);
+  const ids = await page.evaluate<number[]>('window.ids');
 
   expect(ids).toHaveLength(6);
   expect(new Set(ids).size).toBe(1);
@@ -143,9 +143,7 @@ it.each([
     const { page, pageErrors, waitFor } = await open({ origin: host.origin + base });
     await waitFor(() => 'names' in window);
 
-    expect(await page.evaluate(() => (window as unknown as { names: string[] }).names)).toEqual(
-      names
-    );
+    expect(await page.evaluate('window.names')).toEqual(names);
     expect(pageErrors).toEqual([]);
   },
   60_000

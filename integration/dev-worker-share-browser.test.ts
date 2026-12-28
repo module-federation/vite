@@ -26,5 +26,5 @@ it('gives a worker the installed copy of a shared package in dev', async () => {
 
   const { page, waitFor } = await open(app);
   await waitFor(() => '__names' in window);
-  expect(await page.evaluate(() => (window as any).__names)).toEqual(['kit', 'kit']);
+  expect(await page.evaluate('window.__names')).toEqual(['kit', 'kit']);
 }, 60_000);

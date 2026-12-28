@@ -43,11 +43,11 @@ describe('experiments.externalRuntime', () => {
     expect(baselineCode).not.toContain('globalThis._FEDERATION_RUNTIME_CORE');
     expect(totalJsCodeSize(externalizedCode)).toBeLessThan(totalJsCodeSize(baselineCode));
 
-    const manifest = parseManifest(externalized) as Record<string, unknown>;
+    const manifest = parseManifest(externalized);
     expect(manifest).toBeDefined();
     expect(manifest).toHaveProperty('exposes');
     expect(Array.isArray(manifest.exposes)).toBe(true);
-    expect((manifest.exposes as unknown[]).length).toBeGreaterThanOrEqual(1);
+    expect(manifest.exposes.length).toBeGreaterThanOrEqual(1);
     expect(manifest).toHaveProperty('metaData');
   });
 
@@ -63,9 +63,9 @@ describe('experiments.externalRuntime', () => {
     const allCode = getAllChunkCode(output);
     expect(allCode).toMatch(/inject-external-runtime-core-plugin|_FEDERATION_RUNTIME_CORE/);
 
-    const manifest = parseManifest(output) as Record<string, unknown>;
+    const manifest = parseManifest(output);
     expect(manifest).toHaveProperty('exposes');
-    expect((manifest.exposes as unknown[]).length).toBeGreaterThanOrEqual(1);
+    expect(manifest.exposes.length).toBeGreaterThanOrEqual(1);
   });
 });
 
@@ -92,7 +92,7 @@ describe('experiments.provideExternalRuntime', () => {
     const allCode = getAllChunkCode(output);
     expect(allCode).toMatch(/inject-external-runtime-core-plugin|_FEDERATION_RUNTIME_CORE/);
 
-    const manifest = parseManifest(output) as Record<string, unknown>;
+    const manifest = parseManifest(output);
     expect(manifest).toBeDefined();
     expect(manifest).toHaveProperty('metaData');
   });

@@ -1,15 +1,21 @@
 import { chromium } from '@playwright/test';
-import { createServer } from 'node:http';
+import { createServer, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { build } from 'vite';
 import { federation } from '../../src';
-import { FIXTURES } from './build';
+import { FIXTURES, type FederationOptions } from './build';
 
 export type StaticServer = {
   origin: string;
   close: () => Promise<void>;
 };
+
+export function getOrigin(server: Pick<Server, 'address'> | null) {
+  const address = server?.address();
+  if (!address || typeof address === 'string') throw new Error('Server did not bind');
+  return `http://127.0.0.1:${address.port}`;
+}
 
 export async function serveDirectory(root: string, { corsCss = true } = {}): Promise<StaticServer> {
   const server = createServer(async (request, response) => {
@@ -51,11 +57,9 @@ export async function serveDirectory(root: string, { corsCss = true } = {}): Pro
     server.once('error', reject);
     server.listen(0, '127.0.0.1', () => resolve());
   });
-  const address = server.address();
-  if (!address || typeof address === 'string') throw new Error('Static server did not bind');
 
   return {
-    origin: `http://127.0.0.1:${address.port}`,
+    origin: getOrigin(server),
     close: () =>
       new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
@@ -69,7 +73,7 @@ export async function serveDirectory(root: string, { corsCss = true } = {}): Pro
 export async function buildFixtureTo(
   fixture: string,
   outDir: string,
-  mfOptions: Parameters<typeof federation>[0] | Parameters<typeof federation>[0][]
+  mfOptions: FederationOptions | FederationOptions[]
 ): Promise<void> {
   const result = await build({
     root: path.resolve(FIXTURES, fixture),

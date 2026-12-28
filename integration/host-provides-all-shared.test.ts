@@ -1,3 +1,4 @@
+import type { Manifest } from '@module-federation/sdk';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -6,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { federation } from '../src';
 import { SHARE_MODULE_PREFIX } from '../src/utils/hostProvidesAllShared';
 import { createBrowser, serveDirectory, type StaticServer } from './helpers/browser';
+import { getBuildOutput, type FederationOptions } from './helpers/build';
 import { createFederationTest } from './helpers/federation';
 import { findAsset, getHtmlAsset } from './helpers/matchers';
 
@@ -99,23 +101,23 @@ type Workspace = Awaited<ReturnType<typeof createWorkspace>>;
 
 async function buildApp(
   root: string,
-  mfOptions: Parameters<typeof federation>[0],
+  mfOptions: FederationOptions,
   { base = '/', outDir }: { base?: string; outDir?: string } = {}
-): Promise<Rollup.RollupOutput> {
-  const result = await build({
-    root,
-    base,
-    logLevel: 'silent',
-    build: {
-      outDir: outDir ?? path.join(root, 'dist'),
-      emptyOutDir: true,
-      minify: false,
-      target: 'chrome91',
-    },
-    plugins: [federation({ dts: false, ...mfOptions })],
-  });
-  if (Array.isArray(result)) throw new Error('Expected a single Rollup output');
-  return result as Rollup.RollupOutput;
+) {
+  return getBuildOutput(
+    await build({
+      root,
+      base,
+      logLevel: 'silent',
+      build: {
+        outDir: outDir ?? path.join(root, 'dist'),
+        emptyOutDir: true,
+        minify: false,
+        target: 'chrome91',
+      },
+      plugins: [federation({ dts: false, ...mfOptions })],
+    })
+  );
 }
 
 const buildRemote = (ws: Workspace, base = '/') =>
@@ -358,8 +360,8 @@ describe('experiments.hostProvidesAllShared', () => {
         if (message.type() === 'error') errors.push(message.text());
       });
       await page.goto(hostServer.origin);
-      await page.waitForFunction(() => (window as any).__result, undefined, { timeout: 10_000 });
-      const value = await page.evaluate(() => (window as any).__result);
+      await page.waitForFunction('window.__result', undefined, { timeout: 10_000 });
+      const value = await page.evaluate('window.__result');
 
       expect(errors).toEqual([]);
       expect(value).toEqual({
@@ -437,11 +439,11 @@ it.each([true, false])(
     expect(cssRequests.sort()).toEqual(cssFiles.map((file) => `${remote.origin}/${file}`).sort());
     expect([...pageErrors, ...consoleErrors]).toEqual([]);
 
-    const manifest = JSON.parse(
+    const manifest: Manifest = JSON.parse(
       await readFile(path.join(remote.outDir, 'mf-manifest.json'), 'utf8')
     );
-    const cssNames = manifest.exposes.map((expose: any) =>
-      expose.assets.css.sync.map((file: string) => path.basename(file).split('-')[0])
+    const cssNames = manifest.exposes.map((expose) =>
+      expose.assets.css.sync.map((file) => path.basename(file).split('-')[0])
     );
     expect(cssNames).toEqual(
       cssCodeSplit

@@ -1,9 +1,10 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { build, createServer, version as viteVersion, type Rollup, type UserConfig } from 'vite';
+import { build, createServer, version as viteVersion, type UserConfig } from 'vite';
 import { afterAll, describe, expect, it } from 'vitest';
 import { federation } from '../src';
+import { getBuildOutput } from './helpers/build';
 
 // The app shares `lib/` with `import: false`. There is no local copy and the host is
 // providing it at runtime. The "source" export uses an extensionless mapping to point
@@ -119,14 +120,16 @@ describe.each(scenarios)(
     it('builds an app that imports a named export of the share', async () => {
       const root = await createProject(libFiles);
       // Implicitly checking this doesn't throw with MISSING_EXPORT
-      const output = (await build({
-        root,
-        configFile: false,
-        logLevel: 'silent',
-        resolve,
-        build: { write: false, minify: false, target: 'chrome89' },
-        plugins: [federationPlugin()],
-      })) as Rollup.RollupOutput;
+      const output = getBuildOutput(
+        await build({
+          root,
+          configFile: false,
+          logLevel: 'silent',
+          resolve,
+          build: { write: false, minify: false, target: 'chrome89' },
+          plugins: [federationPlugin()],
+        })
+      );
 
       expect(output.output.some((item) => item.type === 'chunk' && item.isEntry)).toBe(true);
     });

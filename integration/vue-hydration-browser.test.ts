@@ -26,8 +26,8 @@ describe('Vue version-first production hydration', () => {
       });
 
       const { page, pageErrors, consoleErrors, waitFor } = await open(host);
-      await waitFor(() => (window as any).__hydrationProbe);
-      expect(await page.evaluate(() => (window as any).__hydrationProbe)).toEqual({
+      await waitFor('window.__hydrationProbe');
+      expect(await page.evaluate('window.__hydrationProbe')).toEqual({
         reused: true,
       });
       await page.locator('button').click();

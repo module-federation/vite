@@ -19,7 +19,6 @@
  * themselves. Paths in `alias` are relative to `root`.
  */
 import type { Page } from '@playwright/test';
-import type { AddressInfo } from 'node:net';
 import path from 'node:path';
 import {
   build,
@@ -32,10 +31,9 @@ import {
 } from 'vite';
 import { onTestFinished } from 'vitest';
 import { federation } from '../../src';
-import { createBrowser, serveDirectory, type StaticServer } from './browser';
+import { createBrowser, getOrigin, serveDirectory, type StaticServer } from './browser';
+import { getBuildOutput, type FederationOptions } from './build';
 import { createWorkspace, writeFiles, type Files, type ProjectOptions } from './workspace';
-
-type FederationOptions = Parameters<typeof federation>[0];
 
 interface ViteConfigOptions {
   root: string;
@@ -53,8 +51,7 @@ interface App extends StaticServer {
   output: Rollup.RollupOutput['output'];
 }
 
-interface DevApp {
-  origin: string;
+interface DevApp extends Pick<StaticServer, 'origin'> {
   server: ViteDevServer;
   writeFiles: (files: Files) => Promise<void>;
   restart: () => Promise<DevApp>;
@@ -129,7 +126,7 @@ export async function createFederationTest() {
 
   async function app(options: AppOptions): Promise<App> {
     const config = await createApp(options);
-    const { output } = (await build(createViteConfig(config))) as Rollup.RollupOutput;
+    const { output } = getBuildOutput(await build(createViteConfig(config)));
 
     const outDir = path.join(config.root, 'dist');
     return { ...(await serve(outDir)), outDir, output };
@@ -139,10 +136,9 @@ export async function createFederationTest() {
     const server = await createServer(createViteConfig(config));
     servers.add(server);
     await server.listen();
-    const { port } = server.httpServer!.address() as AddressInfo;
 
     return {
-      origin: `http://127.0.0.1:${port}`,
+      origin: getOrigin(server.httpServer),
       server,
       writeFiles: (files) => writeFiles(config.root, files),
       async restart() {
@@ -174,7 +170,7 @@ export async function createFederationTest() {
     await prepare?.(page);
     await page.goto(origin, { waitUntil: 'domcontentloaded' });
 
-    async function waitFor(condition: () => unknown) {
+    async function waitFor(condition: string | (() => unknown)) {
       try {
         await page.waitForFunction(condition, undefined, { timeout: 15_000 });
       } catch (cause) {

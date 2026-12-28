@@ -56,7 +56,7 @@ async function load(sharedPackages: string[]) {
     page.on('request', (request) => requested.set(path.basename(request.url()), Date.now()));
   });
   await waitFor(() => '__result' in window);
-  const result = await page.evaluate(() => (window as any).__result);
+  const result = await page.evaluate('window.__result');
 
   const files = remote.output.map(({ fileName }) => path.basename(fileName));
   return {

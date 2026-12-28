@@ -197,7 +197,7 @@ describe('loadShare wrapper coalescing', () => {
             },
           },
         },
-      } as never,
+      },
     });
 
     expect(wrapperChunks(output).filter(isMerged)).toHaveLength(1);

@@ -34,9 +34,9 @@ async function readNegotiatedSharedVersions(
   await waitFor(() => document.querySelector('#app')?.textContent?.startsWith('host:'));
 
   const [hostSaw, remoteSaw, evaluated] = await Promise.all([
-    page.evaluate(() => (window as any).__host_saw_version__),
-    page.evaluate(() => (window as any).__remote_saw_version__),
-    page.evaluate(() => (window as any).__shared_lib_evaluated__),
+    page.evaluate('window.__host_saw_version__'),
+    page.evaluate('window.__remote_saw_version__'),
+    page.evaluate('window.__shared_lib_evaluated__'),
   ]);
   return { hostSaw, remoteSaw, evaluated, pageErrors, consoleErrors };
 }
@@ -175,8 +175,8 @@ describe('version-first singleton static import browser bootstrap', () => {
     });
 
     const { page, pageErrors, waitFor } = await open(host);
-    await waitFor(() => (window as any).__prefixVersions !== undefined);
-    expect(await page.evaluate(() => (window as any).__prefixVersions)).toEqual({
+    await waitFor('window.__prefixVersions !== undefined');
+    expect(await page.evaluate('window.__prefixVersions')).toEqual({
       host: '2.0.0',
       remote: '2.0.0',
     });
@@ -230,8 +230,8 @@ describe('version-first singleton static import browser bootstrap', () => {
     });
 
     const { page, pageErrors, consoleErrors, waitFor } = await open(host);
-    await waitFor(() => (window as any).__uiVersions !== undefined);
-    expect(await page.evaluate(() => (window as any).__uiVersions)).toEqual({
+    await waitFor('window.__uiVersions !== undefined');
+    expect(await page.evaluate('window.__uiVersions')).toEqual({
       host: '2.0.0',
       remote: '2.0.0',
     });
@@ -625,13 +625,13 @@ describe('version-first singleton static import browser bootstrap', () => {
 
     expect(pageErrors).toEqual([]);
     expect(
-      await page.evaluate(() => {
-        const probe = (window as any).__react_leaf_identity_probe__;
+      await page.evaluate(`(() => {
+        const probe = window.__react_leaf_identity_probe__;
         return {
           remoteC: probe?.remoteC?.leafInternals === probe?.remoteC?.rootDispatcherRef,
           remoteB: probe?.remoteB?.leafInternals === probe?.remoteB?.rootDispatcherRef,
         };
-      })
+      })()`)
     ).toEqual({
       remoteC: true,
       remoteB: true,
@@ -644,7 +644,7 @@ describe('version-first singleton static import browser bootstrap', () => {
     await page.waitForFunction(
       () => document.querySelector('#remote-b-increment')?.textContent === 'Remote B count: 1'
     );
-    expect(await page.evaluate(() => (window as any).__react_identity_probe__)).toEqual({
+    expect(await page.evaluate('window.__react_identity_probe__')).toEqual({
       cacheSame: true,
       useStateSame: true,
       internalsSame: true,

@@ -1,16 +1,14 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { type PluginOption, resolveConfig, version } from 'vite';
+import { resolveConfig, version } from 'vite';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 describe.runIf(Number(version.split('.')[0]) >= 8)('native entry scan process', () => {
   let root: string;
 
   const startWithBuiltPlugin = async () => {
-    const { federation } = (await import(path.resolve('lib/index.js'))) as {
-      federation(options: object): PluginOption;
-    };
+    const { federation }: typeof import('../src') = await import(path.resolve('lib/index.js'));
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     await resolveConfig(

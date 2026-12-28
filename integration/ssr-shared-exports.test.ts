@@ -4,6 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { build, type Plugin, type Rollup } from 'vite';
 import { afterEach, describe, expect, it } from 'vitest';
 import { federation } from '../src';
+import { getBuildOutput } from './helpers/build';
 
 const outputDirs: string[] = [];
 // Reuse an existing React 19 workspace package so this regression test does not
@@ -58,8 +59,7 @@ describe('SSR shared conditional exports', () => {
         },
       },
     });
-    expect(Array.isArray(result), 'Expected a single RollupOutput, not an array').toBe(false);
-    const output = result as Rollup.RollupOutput;
+    const output = getBuildOutput(result);
 
     const entryChunk = output.output.find(
       (item): item is Rollup.OutputChunk =>

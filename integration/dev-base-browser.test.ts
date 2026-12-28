@@ -26,7 +26,7 @@ it('opens a dev remote that has a base without failed requests', async () => {
       if (response.status() >= 400) failed.push(response.url());
     });
   });
-  await waitFor(() => (window as { value?: string }).value === 'shared');
+  await waitFor("window.value === 'shared'");
 
   expect(failed).toEqual([]);
 }, 45_000);

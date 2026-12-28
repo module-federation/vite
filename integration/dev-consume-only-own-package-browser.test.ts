@@ -25,7 +25,7 @@ describe(`import: false share required by its own unshared subpath in dev (Vite 
       const host = await serveFiles({ 'index.html': hostPage(`${origin}/remoteEntry.js`) });
       const { page, waitFor } = await open(host);
       await waitFor(() => '__result' in window);
-      const result = await page.evaluate(() => (window as any).__result);
+      const result = await page.evaluate('window.__result');
       await page.close();
       return result;
     }

@@ -84,7 +84,7 @@ describe('static imports of an exposed module', () => {
     await tab.goto(`${host.origin}/index.html`);
     await tab.waitForFunction(() => '__result' in window, null, { timeout: 15_000 });
 
-    expect(await tab.evaluate(() => (window as any).__result)).toBe('first middle deep');
+    expect(await tab.evaluate('window.__result')).toBe('first middle deep');
     expect(requests.map(({ name }) => name).sort()).toEqual(['deep', 'first', 'middle']);
 
     const starts = requests.map(({ start }) => start);
@@ -131,7 +131,7 @@ describe('CSS shared by several exposed modules', () => {
       await page.waitForFunction(() => '__result' in window, null, { timeout: 15_000 });
       await page.waitForLoadState('networkidle');
 
-      expect(await page.evaluate(() => (window as any).__result)).toBe('A');
+      expect(await page.evaluate('window.__result')).toBe('A');
       expect(missing).toEqual([]);
     } finally {
       await browser?.close();
@@ -202,7 +202,7 @@ describe('a share the host provides to an exposed module', () => {
       await page.waitForFunction(() => '__result' in window, null, { timeout: 15_000 });
       await page.waitForLoadState('networkidle');
 
-      expect(await page.evaluate(() => (window as any).__result)).toBe('host');
+      expect(await page.evaluate('window.__result')).toBe('host');
       expect(fallbackRequests).toEqual([]);
     } finally {
       await browser?.close();

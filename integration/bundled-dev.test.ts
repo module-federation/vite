@@ -123,11 +123,9 @@ describe.skipIf(!supportsBundledDev)('Vite bundledDev Module Federation compatib
     // The remote's own app entry must not run inside the host page.
     expect(await page.evaluate(() => document.body.dataset.remoteMain)).toBeUndefined();
     // The remote's modules live in its own Rolldown dev runtime, not the host's.
-    const hostRuntimeIds = await page.evaluate(() => [
-      ...((
-        globalThis as { __rolldown_runtime__?: { moduleCache?: Map<string, unknown> } }
-      ).__rolldown_runtime__?.moduleCache?.keys() ?? []),
-    ]);
+    const hostRuntimeIds = await page.evaluate<string[]>(
+      '[...(globalThis.__rolldown_runtime__?.moduleCache?.keys() ?? [])]'
+    );
     expect(hostRuntimeIds.length).toBeGreaterThan(0);
     expect(hostRuntimeIds.filter((id) => id.includes('bundledDevChainRemote/src/'))).toEqual([]);
   }, 60_000);
