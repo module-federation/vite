@@ -287,8 +287,13 @@ export default function ({
       handler(_, bundle) {
         if (_command !== 'build') return;
 
-        const filesMap: PreloadMap = {};
+        const { cssCodeSplit } = (this.environment?.config ?? viteConfig).build;
+        // A single stylesheet still needs the missing-CSS warning below.
         const exposeEntries = Object.entries(options.exposes);
+        const hasManualCss = exposeEntries.some(([, expose]) => expose.cssInjection === 'manual');
+        if (cssCodeSplit !== false && !options.bundleAllCSS && !hasManualCss) return;
+
+        const filesMap: PreloadMap = {};
         const allCssAssets = options.bundleAllCSS ? collectCssAssets(bundle) : new Set<string>();
 
         processModuleAssets(
@@ -302,7 +307,6 @@ export default function ({
 
         // Vite links the single stylesheet to no chunk, and it also holds the CSS of the remote's own
         // app, so it is not attached to the exposes without `bundleAllCSS`.
-        const { cssCodeSplit } = (this.environment?.config ?? viteConfig).build;
         if (
           cssCodeSplit === false &&
           !options.bundleAllCSS &&

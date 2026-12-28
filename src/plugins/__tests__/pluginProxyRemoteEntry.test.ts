@@ -75,6 +75,25 @@ function recordResolvedSources(): { sources: string[]; plugin: Plugin } {
 }
 
 describe('pluginProxyRemoteEntry', () => {
+  it('skips the CSS asset scan when Vite handles all expose styles', () => {
+    const plugin = pluginProxyRemoteEntry({
+      options: getDefaultMockOptions({ exposes: { './App': { import: './App.js' } as any } }),
+      remoteEntryId: 'virtual:mf-remote-entry',
+      virtualExposesId: EXPOSES_ID,
+    });
+    callHook(
+      plugin.config,
+      {} as ConfigPluginContext,
+      {},
+      { command: 'build', mode: 'production' }
+    );
+    const read = vi.fn();
+    const bundle = Object.defineProperty({}, 'app.js', { enumerable: true, get: read });
+    const context = { environment: { config: { build: { cssCodeSplit: true } } } };
+    callHook(plugin.generateBundle, context as any, {} as any, bundle, false);
+    expect(read).not.toHaveBeenCalled();
+  });
+
   it.each([
     ['a package root', '', true, true, false],
     ['a nested root without a leaf manifest', 'app', true, false, false],
