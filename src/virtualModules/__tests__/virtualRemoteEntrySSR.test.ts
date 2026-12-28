@@ -191,10 +191,10 @@ describe('virtualRemoteEntrySSR', () => {
 
     const code = generateRemoteEntrySSR(options);
 
-    expect(code).toContain('const sharedSingletons = {"react"');
+    expect(code).toContain('const hostShares = {"react"');
     expect(code).not.toContain('"lodash"');
     expect(code).toContain('const factory = await initRes.loadShare(pkg');
-    expect(code).toContain('cacheEntries.push({ scopeName, pkg, module })');
+    expect(code).toContain('cacheEntries.push({ pkg, module })');
     expect(code.slice(0, code.indexOf('async function'))).not.toContain('await ');
   });
 
