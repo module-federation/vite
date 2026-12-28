@@ -43,6 +43,7 @@ import {
   markDynamicRemote,
   markStaticRemote,
 } from '../virtualModules';
+import { reactAdapter } from './hmr/react';
 
 const JS_EXTENSIONS_RE = /\.(?:[mc]?[jt]sx?|vue|svelte)(?:[?&]|$)/;
 const DYNAMIC_IMPORT_RE = /\bimport\s*\(/;
@@ -202,11 +203,25 @@ function wrapDynamicImport(original: string): string {
   );
 }
 
+/**
+ * React Refresh reloads the page when a module exports anything but components. Its ignore
+ * hook is a single page-wide function, so keep the one a framework (React Router) installed.
+ */
+const IGNORE_PENDING_EXPORT_IN_REACT_REFRESH = `
+if (typeof window !== "undefined" && !window.__getReactRefreshIgnoredExports?.__mf) {
+  const __mfIgnoredExports = window.__getReactRefreshIgnoredExports;
+  window.__getReactRefreshIgnoredExports = Object.assign(
+    (module) => [...(__mfIgnoredExports?.(module) ?? []), "__mf_remote_dependency_pending"],
+    { __mf: true }
+  );
+}`;
+
 function applyRewrites(
   code: string,
   imports: ImportInfo[],
   id: string,
   sourcemap: boolean,
+  usesReactRefresh: boolean,
   getImportCode?: (source: string) => string
 ): { code: string; map: SourceMapLike | null } | undefined {
   if (imports.length === 0) return;
@@ -350,7 +365,7 @@ function applyRewrites(
       end,
       existing
         ? `${pendingIds}, `
-        : `\nexport const __mf_remote_dependency_pending = Promise.all([${pendingIds}]);`
+        : `\nexport const __mf_remote_dependency_pending = Promise.all([${pendingIds}]);${usesReactRefresh ? IGNORE_PENDING_EXPORT_IN_REACT_REFRESH : ''}`
     );
   }
   return {
@@ -605,6 +620,7 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
   let remoteDependencyCache: RemoteDependencyCache = new Map();
   let root = process.cwd();
   let viteConfig: ViteConfig;
+  let usesReactRefresh = false;
 
   function isRemoteImport(source: string, importerId: string): boolean {
     return (
@@ -623,6 +639,9 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
     enforce: 'post',
     configResolved(config) {
       viteConfig = config;
+      usesReactRefresh =
+        config.command === 'serve' &&
+        config.plugins.some(({ name }) => reactAdapter.pluginNames.includes(name));
       root = config.root || process.cwd();
     },
     watchChange() {
@@ -702,6 +721,7 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
           imports,
           id,
           !isBuild || Boolean(build?.sourcemap),
+          usesReactRefresh,
           isBrowserBuild ? (source) => getRemoteImportCode(source, options) : undefined
         );
       },
