@@ -837,7 +837,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
       ', '
     )}].map(([src, load]) => load.catch((err) => console.warn("[module-federation] shared preload failed:", src, err))));`
           : `
-  const __mfSharedPreloadUrls = ${JSON.stringify(sharedPreloadSources.map(toViteEncodedId))};
+  const __mfSharedPreloadUrls = ${JSON.stringify(sharedPreloadSources.map((src) => viteConfig.base + toViteEncodedId(src).slice(1)))};
   await Promise.all(__mfSharedPreloadUrls.map((src) => import(/* @vite-ignore */ src).catch((err) => console.warn("[module-federation] shared preload failed:", src, err))));`;
     const remoteCachePrefix = getRuntimeRemoteCachePrefix(federationOptions);
     const preloadRegistrationParameter = isLoadedFirstClientBuild ? ', registration' : '';
