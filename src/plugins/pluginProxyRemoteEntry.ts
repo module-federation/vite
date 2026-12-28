@@ -9,6 +9,7 @@ import {
   type PreloadMap,
   processModuleAssets,
 } from '../utils/cssModuleHelpers';
+import { mfWarn } from '../utils/logger';
 import { mapCodeToCodeWithSourcemap } from '../utils/mapCodeToCodeWithSourcemap';
 import {
   hasRemotes,
@@ -107,6 +108,7 @@ export default function ({
   let dependencyInvalidationVersion = 0;
   let reactIslandExposes: ReadonlySet<string> = new Set();
   let isStart = false;
+  let warnedAboutCssCodeSplit = false;
 
   const isHostAutoInitId = (id: string) => isOwnedHostAutoInitId(id, options);
 
@@ -297,6 +299,29 @@ export default function ({
             root
           )
         );
+
+        // Vite links the single stylesheet to no chunk, and it also holds the CSS of the remote's own
+        // app, so it is not attached to the exposes without `bundleAllCSS`.
+        const { cssCodeSplit } = (this.environment?.config ?? viteConfig).build;
+        if (
+          cssCodeSplit === false &&
+          !options.bundleAllCSS &&
+          !warnedAboutCssCodeSplit &&
+          !isSsrBuild(this) &&
+          // `manual` exposes that import CSS directly still get its URL.
+          exposeEntries.some(
+            ([, expose]) =>
+              expose.cssInjection !== 'manual' || !filesMap[expose.import]?.css.sync.length
+          ) &&
+          collectCssAssets(bundle).size
+        ) {
+          warnedAboutCssCodeSplit = true;
+          mfWarn(
+            `The exposes of "${options.name}" may load without their CSS because \`build.cssCodeSplit\` ` +
+              'is false (the default in lib mode). Set `bundleAllCSS: true` in the federation options, ' +
+              'or `build.cssCodeSplit: true`.'
+          );
+        }
 
         const exposeChunks = (cssInjection: CssInjection) =>
           exposeEntries

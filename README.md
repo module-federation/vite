@@ -286,6 +286,8 @@ export default defineConfig({
 The host app configuration specifies its name, the filename of its exposed remote entry remoteEntry.js, and importantly, the configuration of the remote application to load.
 Object remotes that omit `type` retain the legacy `"var"` default and emit a warning. Use `type: "module"` for Vite ESM remotes. Use `type: "var"` explicitly only for global-format remotes, such as Webpack/Rspack remotes or a Vite remote's `varFilename` output.
 
+If your app offers a retry when a remote fails to load, use the remote's `mf-manifest.json` as `entry`. Chrome does not request a failed `import()` URL again until the page reloads, so retrying a `remoteEntry.js` that failed to load does not work there. Firefox and Safari do request it again.
+
 The optional `varFilename` wrapper registers the container on `globalThis[name]` and throws if that name already belongs to another global (e.g. `window`, `self`, `location`), even when its value is `0`, `false`, `""` or `null` (e.g. `length`). Use a distinct name or an ESM remote (`type: "module"`). Loading the wrapper again keeps the existing container.
 You can specify the place the host initialization file is injected with the **hostInitInjectLocation** option, which is described in the example code above.
 The **moduleParseTimeout** option allows you to configure the maximum time to wait for module parsing during the build process.
@@ -496,6 +498,8 @@ federation({
 This bundles the local fallback into the initial entry, so enable it only when synchronous evaluation requires it.
 
 Do not combine `eager: true` with `treeShaking`; eager shared dependencies are bundled into the initial entry and cannot use the on-demand tree-shaking path. Choose eager loading for small dependencies, or tree shaking for larger dependencies such as component libraries.
+
+A tree-shaken share is loaded asynchronously. Another shared library that reads it while being evaluated, for example `class X extends SharedBase` at module level, gets `undefined` and crashes with "Class extends value undefined". Leave `treeShaking` off for such a dependency.
 
 With `server-calc`, the Vite build records the exports used by each application in its generated Module Federation metadata. A deployment service must then collect that metadata for all applications that share the same dependency and version, merge their `usedExports` lists, and use the resulting union to create one optimized secondary shared artifact. For example, if one application uses `Button` and another uses `Input`, the secondary artifact must contain both exports.
 
