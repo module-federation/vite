@@ -56,14 +56,14 @@ describe.runIf(Number.parseInt(version) >= 8)('number of requests for', { timeou
     const counts = await countAll(widget, (files) => ({ files }), 'widget');
 
     expect(counts).toMatchInlineSnapshot(`
-      "remoteEntry.js, dynamic, version-first: 10 requests in 4 round trips
-      remoteEntry.js, dynamic, loaded-first: 10 requests in 5 round trips
-      remoteEntry.js, static, version-first: 10 requests in 4 round trips
-      remoteEntry.js, static, loaded-first: 10 requests in 4 round trips
-      mf-manifest.json, dynamic, version-first: 11 requests in 4 round trips
-      mf-manifest.json, dynamic, loaded-first: 11 requests in 4 round trips
-      mf-manifest.json, static, version-first: 11 requests in 3 round trips
-      mf-manifest.json, static, loaded-first: 11 requests in 3 round trips"
+      "remoteEntry.js, dynamic, version-first: 9 requests in 4 round trips
+      remoteEntry.js, dynamic, loaded-first: 9 requests in 5 round trips
+      remoteEntry.js, static, version-first: 9 requests in 4 round trips
+      remoteEntry.js, static, loaded-first: 9 requests in 4 round trips
+      mf-manifest.json, dynamic, version-first: 10 requests in 4 round trips
+      mf-manifest.json, dynamic, loaded-first: 10 requests in 4 round trips
+      mf-manifest.json, static, version-first: 10 requests in 3 round trips
+      mf-manifest.json, static, loaded-first: 10 requests in 3 round trips"
     `);
   });
 

@@ -54,13 +54,12 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "10 requests in 4 round trips
+      "9 requests in 4 round trips
       host/index.html
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
         host/mf-entry-bootstrap-0.js
         host/mf-runtime.js (preloaded)
-        host/pendingShares.js (preloaded)
         host/remoteEntry.js (preloaded)
         remote/remoteEntry.js (preloaded)
           remote/mf-runtime.js
@@ -77,13 +76,12 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "11 requests in 3 round trips
+      "10 requests in 3 round trips
       host/index.html
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
         host/mf-entry-bootstrap-0.js
         host/mf-runtime.js (preloaded)
-        host/pendingShares.js (preloaded)
         host/remoteEntry.js (preloaded)
         remote/mf-manifest.json (preloaded)
           remote/mf-runtime.js (preloaded)
@@ -105,13 +103,12 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "13 requests in 4 round trips
+      "12 requests in 4 round trips
       host/index.html
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
         host/mf-entry-bootstrap-0.js
         host/mf-runtime.js (preloaded)
-        host/pendingShares.js (preloaded)
         host/remoteEntry.js (preloaded)
         one/remoteEntry.js (preloaded)
           one/mf-runtime.js
@@ -133,13 +130,12 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "10 requests in 5 round trips
+      "9 requests in 5 round trips
       host/index.html
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
         host/mf-entry-bootstrap-0.js
         host/mf-runtime.js (preloaded)
-        host/pendingShares.js (preloaded)
         host/remoteEntry.js (preloaded)
           remote/remoteEntry.js
             remote/mf-runtime.js
@@ -160,13 +156,12 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "11 requests in 5 round trips
+      "10 requests in 5 round trips
       host/index.html
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
         host/mf-entry-bootstrap-0.js
         host/mf-runtime.js (preloaded)
-        host/pendingShares.js (preloaded)
         host/remoteEntry.js (preloaded)
         remote/remoteEntry.js (preloaded)
           remote/mf-runtime.js
@@ -183,13 +178,12 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "10 requests in 4 round trips
+      "9 requests in 4 round trips
       host/index.html
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
         host/main.js (preloaded)
         host/mf-runtime.js (preloaded)
-        host/pendingShares.js (preloaded)
         host/remoteEntry.js (preloaded)
         remote/remoteEntry.js (preloaded)
           remote/mf-runtime.js
@@ -220,13 +214,12 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "15 requests in 5 round trips
+      "14 requests in 5 round trips
       host/index.html
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
         host/mf-entry-bootstrap-0.js
         host/mf-runtime.js (preloaded)
-        host/pendingShares.js (preloaded)
         host/remoteEntry.js (preloaded)
         inner/remoteEntry.js (preloaded)
           inner/mf-runtime.js
@@ -255,13 +248,12 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "13 requests in 5 round trips
+      "12 requests in 5 round trips
       host/index.html
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
         host/mf-entry-bootstrap-0.js
         host/mf-runtime.js (preloaded)
-        host/pendingShares.js (preloaded)
         host/remoteEntry.js (preloaded)
         remote/remoteEntry.js (preloaded)
           remote/mf-runtime.js
@@ -285,13 +277,12 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "13 requests in 4 round trips
+      "12 requests in 4 round trips
       host/index.html
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
         host/mf-entry-bootstrap-0.js
         host/mf-runtime.js (preloaded)
-        host/pendingShares.js (preloaded)
         host/remoteEntry.js (preloaded)
         remote/remoteEntry.js (preloaded)
           remote/mf-runtime.js
@@ -316,13 +307,12 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "11 requests in 4 round trips
+      "10 requests in 4 round trips
       host/index.html
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
         host/mf-entry-bootstrap-0.js
         host/mf-runtime.js (preloaded)
-        host/pendingShares.js (preloaded)
         host/remoteEntry.js (preloaded)
         remote/mf-manifest.json (preloaded)
           remote/mf-runtime.js
@@ -354,13 +344,12 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "12 requests in 5 round trips
+      "11 requests in 5 round trips
       host/index.html
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
         host/mf-entry-bootstrap-0.js
         host/mf-runtime.js (preloaded)
-        host/pendingShares.js (preloaded)
         host/remoteEntry.js (preloaded)
         remote/remoteEntry.js (preloaded)
           remote/mf-runtime.js
@@ -396,13 +385,12 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "16 requests in 5 round trips
+      "15 requests in 5 round trips
       host/index.html
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
         host/mf-entry-bootstrap-0.js
         host/mf-runtime.js (preloaded)
-        host/pendingShares.js (preloaded)
         host/remoteEntry.js (preloaded)
         remote/remoteEntry.js (preloaded)
           remote/mf-runtime.js
@@ -429,17 +417,16 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "12 requests in 10 round trips
+      "11 requests in 9 round trips
       host/index.html
         host/mf-entry-bootstrap-0.js
           host/hostInit.js
             host/mf-runtime.js
               host/remoteEntry.js
-                host/pendingShares.js
-                  host/index.js
-                    remote/first.js
-                      remote/middle.js
-                        remote/deep.js
+                host/index.js
+                  remote/first.js
+                    remote/middle.js
+                      remote/deep.js
           remote/remoteEntry.js
             remote/mf-runtime.js"
     `);
@@ -471,13 +458,12 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "14 requests in 3 round trips
+      "13 requests in 3 round trips
       host/index.html
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
         host/mf-entry-bootstrap-0.js
         host/mf-runtime.js (preloaded)
-        host/pendingShares.js (preloaded)
         host/remoteEntry.js (preloaded)
         remote/mf-manifest.json (preloaded)
           remote/mf-runtime.js (preloaded)
@@ -507,13 +493,12 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "12 requests in 3 round trips
+      "11 requests in 3 round trips
       host/index.html
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
         host/mf-entry-bootstrap-0.js
         host/mf-runtime.js (preloaded)
-        host/pendingShares.js (preloaded)
         host/remoteEntry.js (preloaded)
         remote/mf-manifest.json (preloaded)
           remote/mf-runtime.js (preloaded)
@@ -539,13 +524,12 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "16 requests in 6 round trips
+      "15 requests in 6 round trips
       host/index.html
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
         host/mf-entry-bootstrap-0.js
         host/mf-runtime.js (preloaded)
-        host/pendingShares.js (preloaded)
         host/remoteEntry.js (preloaded)
         remote/remoteEntry.js (preloaded)
           remote/mf-runtime.js
@@ -567,13 +551,12 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "15 requests in 5 round trips
+      "14 requests in 5 round trips
       host/index.html
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
         host/mf-entry-bootstrap-0.js
         host/mf-runtime.js (preloaded)
-        host/pendingShares.js (preloaded)
         host/remoteEntry.js (preloaded)
         remote/remoteEntry.js (preloaded)
           remote/mf-runtime.js
