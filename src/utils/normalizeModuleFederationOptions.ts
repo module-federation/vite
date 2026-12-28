@@ -16,7 +16,6 @@ import { getCommonSharedSubpaths } from './pathNormalization';
 import { findSharedKey } from './sharedKeyMatcher';
 import { normalizePathForImport } from './buildPaths';
 import type { RuntimePluginEntry } from './runtimePluginSpecifier';
-import { createRecord } from './createRecord';
 
 export type CssInjection = 'head' | 'manual';
 interface ExposesItem {
@@ -311,7 +310,7 @@ function resolveSharedVersion(
   if (requiredVersion === undefined && !config.version) {
     const packageJson = readProjectPackageJson(cwd, packageJsonCache);
     const declaredVersions = Object.assign(
-      createRecord<string>(),
+      Object.create(null) as Record<string, string>,
       packageJson?.optionalDependencies,
       packageJson?.peerDependencies,
       packageJson?.devDependencies,
@@ -448,7 +447,7 @@ function normalizeShared(
   defaultShareScope = 'default'
 ): NormalizedShared {
   explicitSharedKeys = new Set();
-  const result: NormalizedShared = createRecord();
+  const result: NormalizedShared = Object.create(null);
   const sourceEntries: Array<[string, string | SharedOption]> = [];
   const configuredEntries: typeof sourceEntries = Array.isArray(shared)
     ? shared.map((key) => [key, {}])

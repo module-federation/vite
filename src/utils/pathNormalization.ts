@@ -1,9 +1,8 @@
 import * as path from 'node:path';
 import { isHttpUrl, normalizePathForImport } from './buildPaths';
-import { createRecord } from './createRecord';
 import type { NormalizedModuleFederationOptions } from './normalizeModuleFederationOptions';
 
-const COMMON_SHARED_SUBPATHS = Object.assign(createRecord<string[]>(), {
+const COMMON_SHARED_SUBPATHS = Object.assign(Object.create(null) as Record<string, string[]>, {
   react: ['react/jsx-runtime', 'react/jsx-dev-runtime', 'react/compiler-runtime'],
   // Browser-safe only. Do not auto-map react-dom/server* — that would pull SSR
   // entries into the client share set. SSR imports them as normal modules, or

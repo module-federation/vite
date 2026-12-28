@@ -69,7 +69,6 @@ import {
 import { getSharedCacheHelpersImportCode } from './loadShareSharedChunk';
 import { LOAD_SHARE_TAG, PREBUILD_TAG } from './shareTags';
 import type { MfCommand } from '../utils/ssrCapabilities';
-import { createRecord } from '../utils/createRecord';
 
 function escapeGeneratedStringLiteral(value: string): string {
   return JSON.stringify(value).replace(/[<>\u2028\u2029]/g, (char) => {
@@ -1470,11 +1469,11 @@ function getSharedVirtualModuleState(options: NormalizedModuleFederationOptions)
   let state = sharedVirtualModuleStates.get(options);
   if (!state) {
     state = {
-      preBuildCacheMap: createRecord(),
-      preBuildShareItemMap: createRecord(),
-      treeShakingProviderCacheMap: createRecord(),
+      preBuildCacheMap: Object.create(null),
+      preBuildShareItemMap: Object.create(null),
+      treeShakingProviderCacheMap: Object.create(null),
       materializedTreeShakingProviders: new Set(),
-      loadShareCacheMap: createRecord(),
+      loadShareCacheMap: Object.create(null),
       warnedMissingImportFalse: new Set(),
       coalescableLoadShares: new Set(),
       ownerKey: getFederationScopeKey(options),
