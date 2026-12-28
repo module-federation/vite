@@ -11,8 +11,8 @@
 import { version } from 'vite';
 import { describe, expect, it } from 'vitest';
 import { createFederationTest } from './helpers/federation';
-import { countRequests } from './helpers/requests';
 import {
+  countRequests,
   recordPageLoad,
   sharingHost,
   sharingRemote,

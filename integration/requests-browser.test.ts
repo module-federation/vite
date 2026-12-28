@@ -14,9 +14,9 @@
  */
 import { version } from 'vite';
 import { describe, expect, it } from 'vitest';
-import { formatRequests } from './helpers/requests';
 import {
   chainedShares,
+  formatRequests,
   recordPageLoad,
   sharingHost,
   sharingRemote,
