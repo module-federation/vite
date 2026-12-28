@@ -9,6 +9,8 @@ type ShareStrategy = NonNullable<FederatedApp['federation']>['shareStrategy'];
 const strategies = ['version-first', 'loaded-first'] as const;
 const targets = ['browser', 'ssr'] as const;
 
+type Target = (typeof targets)[number];
+
 const kit = (copy: string) =>
   pkg(
     'kit',
@@ -203,9 +205,9 @@ describe('a share with import: false', () => {
     expect(result).toEqual({ host: 'host 1.0.0', newer: 'host 1.0.0', remote: 'host 1.0.0' });
   });
 
-  const runWithRange = (requiredVersion: string, version: string) =>
+  const runWithRange = (target: Target, requiredVersion: string, version: string) =>
     runFederation({
-      target: 'browser',
+      target,
       remotes: {
         remote: remote('remote 1.1.0', 'version-first', {
           singleton: false,
@@ -219,29 +221,31 @@ describe('a share with import: false', () => {
       },
     });
 
-  it.each([
-    ['~1', '1.0.0'],
-    ['1.2.3 - 2.3.4', '1.2.3'],
-    ['1.2.3 - 2.3.4', '2.3.4'],
-  ])('that requires %s uses %s of the host', async (range, version) => {
-    const { result, warnings } = await runWithRange(range, version);
+  describe.each(targets)('in a non-singleton remote (%s)', (target) => {
+    it.each([
+      ['~1', '1.0.0'],
+      ['1.2.3 - 2.3.4', '1.2.3'],
+      ['1.2.3 - 2.3.4', '2.3.4'],
+    ])('that requires %s uses %s of the host', async (range, version) => {
+      const { result, warnings } = await runWithRange(target, range, version);
 
-    expect(result).toEqual({ remote: `host ${version}`, evaluated: [`host ${version}`] });
-    expect(warnings).toEqual([]);
-  });
+      expect(result).toEqual({ remote: `host ${version}`, evaluated: [`host ${version}`] });
+      expect(warnings).toEqual([]);
+    });
 
-  it.each([
-    ['~1', '2.0.0'],
-    ['1.2.3 - 2.3.4', '2.4.0'],
-  ])('that requires %s warns instead of using %s of the host', async (range, version) => {
-    const { result, warnings } = await runWithRange(range, version);
+    it.each([
+      ['~1', '2.0.0'],
+      ['1.2.3 - 2.3.4', '2.4.0'],
+    ])('that requires %s warns instead of using %s of the host', async (range, version) => {
+      const { result, warnings } = await runWithRange(target, range, version);
 
-    expect(result).toEqual({ remote: undefined, evaluated: undefined });
-    expect(warnings).toEqual([
-      expect.stringContaining(
-        `Shared module "kit" has "import: false", but no provider was available`
-      ),
-    ]);
+      expect(result).toEqual({ remote: undefined, evaluated: undefined });
+      expect(warnings).toEqual([
+        expect.stringContaining(
+          `Shared module "kit" has "import: false", but no provider was available`
+        ),
+      ]);
+    });
   });
 });
 
