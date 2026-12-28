@@ -215,6 +215,12 @@ export function getSharedPackageFromFile(
   return sharedPackage ?? getWorkspacePackageNameFromFile(normalizedImporter);
 }
 
+function getSubpathInDirectory(file: string, directory: string): string | undefined {
+  const normalizedFile = normalizePathForImport(file).split('?')[0];
+  const prefix = `${normalizePathForImport(directory)}/`;
+  return normalizedFile.startsWith(prefix) ? normalizedFile.slice(prefix.length) : undefined;
+}
+
 /**
  * Whether `source`, an import of its own package from `importer`, keeps an ordinary module edge.
  * Internal files and the package root keep all of them. A file published only under a subpath
@@ -235,18 +241,21 @@ export function keepsOwnPackageEdge(
   const { eager, import: fallback } = shared[key].shareConfig;
   if (fallback === false) return false;
 
-  const nodeModulePackage = importer && getPackageNameFromNodeModulePath(importer);
-  if (!nodeModulePackage) return true;
+  if (!importer) return true;
+  const packageName = getPackageName(key);
   // Without `exports` every file is public at its own path, which never names a share key.
-  const installed = getInstalledPackageJson(nodeModulePackage, { cwd });
+  const installed = getInstalledPackageJson(packageName, { cwd });
   if (installed?.packageJson.exports == null) return true;
-  const packageSubpath = getNodeModulesSuffix(importer)?.slice(nodeModulePackage.length + 1);
+  // Files of a workspace package are outside node_modules.
+  const packageSubpath = getPackageNameFromNodeModulePath(importer)
+    ? getNodeModulesSuffix(importer)?.slice(packageName.length + 1)
+    : getSubpathInDirectory(importer, installed.dir);
   if (!packageSubpath) return true;
-  const specifiers = getPackageExportSpecifiersForFile(nodeModulePackage, packageSubpath, { cwd });
+  const specifiers = getPackageExportSpecifiersForFile(packageName, packageSubpath, { cwd });
   return (
     specifiers.length === 0 ||
-    specifiers.includes(nodeModulePackage) ||
-    ((eager || source !== nodeModulePackage) &&
+    specifiers.includes(packageName) ||
+    ((eager || source !== packageName) &&
       specifiers.some((specifier) => findSharedKey(specifier, shared)))
   );
 }

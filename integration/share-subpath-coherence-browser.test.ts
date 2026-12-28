@@ -110,3 +110,59 @@ it('shares preact/hooks when only preact is shared', async () => {
 
   expect(await page.evaluate('installed')).toEqual([1, 1]);
 }, 30_000);
+
+it.each(['app', 'devApp'] as const)(
+  'binds a subpath of a workspace package to the shared root (%s)',
+  async (serve) => {
+    const test = await createFederationTest();
+    // Linked from node_modules, as package managers do for workspace packages.
+    const linkedLib = (id: string) => ({
+      files: {
+        'packages/lib/package.json': JSON.stringify({
+          name: 'lib',
+          version: '1.0.0',
+          type: 'module',
+          exports: { '.': './index.js', './web': './web.js' },
+        }),
+        'packages/lib/index.js': `export const id = '${id}';`,
+        'packages/lib/web.js': `import { id } from 'lib'; export const boundTo = id;`,
+      },
+      links: { lib: 'packages/lib' },
+    });
+
+    const remoteLib = linkedLib('remote');
+    const remote = await test[serve]({
+      ...remoteLib,
+      files: {
+        ...remoteLib.files,
+        'main.js': `export { id } from 'lib'; export { boundTo } from 'lib/web';`,
+      },
+      federation: {
+        name: 'remote',
+        exposes: { './value': './main.js' },
+        shared: share(['lib', 'lib/web']),
+      },
+    });
+    const hostLib = linkedLib('host');
+    const host = await test[serve]({
+      ...hostLib,
+      files: {
+        ...hostLib.files,
+        'main.js': `
+          import { id } from 'lib';
+          import('remote/value').then((remote) => { window.ids = [id, remote.id, remote.boundTo]; });
+        `,
+      },
+      // Only the remote provides the subpath.
+      federation: { name: 'host', shared: share(['lib']) },
+      remotes: { remote },
+    });
+
+    const { page, waitFor } = await test.open(host);
+    await waitFor(() => 'ids' in window);
+
+    const [id, ...remoteIds] = (await page.evaluate('ids')) as string[];
+    expect(remoteIds).toEqual([id, id]);
+  },
+  30_000
+);
