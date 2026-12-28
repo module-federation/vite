@@ -119,9 +119,11 @@ function tryResolveFromProjectRoot(
   }
 }
 
-// Avoid recursive loadShare/prebuild/local map resolution loops.
+// Avoid recursive loadShare/prebuild/local map resolution loops. A dev worker entry
+// (`?worker_file`) keeps its own copy, as in builds, where Vite bundles workers without
+// this plugin: federation never initializes there, so a proxy would stay unbound.
 const UNPROXIED_IMPORTER_RE =
-  /(?:^|[\\/])(?:nuxt|vite|vitest|webpack|rollup|rspack)\.config\.[cm]?[jt]sx?$|localSharedImportMap|hostAutoInit|__H_A_I__/;
+  /(?:^|[\\/])(?:nuxt|vite|vitest|webpack|rollup|rspack)\.config\.[cm]?[jt]sx?$|localSharedImportMap|hostAutoInit|__H_A_I__|[?&]worker_file(?:&|$)/;
 
 /**
  * Reads the dependencies of an installed package from its package.json.
