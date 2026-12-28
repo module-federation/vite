@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { federation } from '../src';
 import { SHARE_MODULE_PREFIX } from '../src/utils/hostProvidesAllShared';
 import { createBrowser, serveDirectory, type StaticServer } from './helpers/browser';
+import { createFederationTest } from './helpers/federation';
 import { findAsset, getHtmlAsset } from './helpers/matchers';
 
 const SHARED = {
@@ -369,3 +370,87 @@ describe('experiments.hostProvidesAllShared', () => {
     }, 15_000);
   });
 });
+
+it.each([true, false])(
+  'loads the CSS of exposes once with cssCodeSplit: %s',
+  async (cssCodeSplit) => {
+    const { app, open } = await createFederationTest();
+    const remote = await app({
+      files: {
+        'index.html': '<!doctype html>',
+        'base.css': '.base { color: rgb(1, 1, 1); margin: 1px; }',
+        'base.js': 'import "./base.css"; export const base = "base";',
+        'a.css': '.a { color: rgb(2, 2, 2); }',
+        'a.js': `import { base } from './base.js';
+          import './a.css';
+          export const className = base + ' a';
+          export const loadLazy = () => import('./lazy.js');`,
+        'b.css': '.b { color: rgb(3, 3, 3); }',
+        'b.js': `import { base } from './base.js';
+          import './b.css';
+          export const className = base + ' b';`,
+        'lazy.css': '.lazy { color: rgb(4, 4, 4); }',
+        'lazy.js': `import { base } from './base.js';
+          import './lazy.css';
+          export const className = base + ' lazy';`,
+      },
+      federation: {
+        name: 'cssRemote',
+        exposes: { './A': './a.js', './nested/B': './b.js' },
+        experiments: EXPERIMENTS,
+      },
+      viteConfig: { base: './', build: { cssCodeSplit } },
+    });
+    const host = await app({
+      files: {
+        'index.html': `<p id="a"></p><p id="b"></p><p id="lazy"></p>
+          <script type="module" src="/app.js"></script>`,
+        'app.js': `import * as a from 'cssRemote/A';
+          const show = (id, { className }) => (document.getElementById(id).className = className);
+          show('a', a);
+          import('cssRemote/nested/B').then((b) => show('b', b));
+          a.loadLazy().then((lazy) => show('lazy', lazy));`,
+      },
+      federation: {
+        name: 'cssHost',
+        remotes: { cssRemote: `${remote.origin}/mf-manifest.json` },
+        experiments: EXPERIMENTS,
+      },
+    });
+
+    const cssRequests: string[] = [];
+    const { consoleErrors, pageErrors, waitFor } = await open(host, (page) => {
+      page.on('request', (request) => {
+        if (request.url().endsWith('.css')) cssRequests.push(request.url());
+      });
+    });
+    await waitFor(() =>
+      Object.entries({ a: 'rgb(2, 2, 2)', b: 'rgb(3, 3, 3)', lazy: 'rgb(4, 4, 4)' }).every(
+        ([id, color]) => {
+          const style = getComputedStyle(document.getElementById(id)!);
+          return style.color === color && style.marginTop === '1px';
+        }
+      )
+    );
+
+    const cssFiles = remote.output.map((item) => item.fileName).filter((f) => f.endsWith('.css'));
+    expect(cssRequests.sort()).toEqual(cssFiles.map((file) => `${remote.origin}/${file}`).sort());
+    expect([...pageErrors, ...consoleErrors]).toEqual([]);
+
+    const manifest = JSON.parse(
+      await readFile(path.join(remote.outDir, 'mf-manifest.json'), 'utf8')
+    );
+    const cssNames = manifest.exposes.map((expose: any) =>
+      expose.assets.css.sync.map((file: string) => path.basename(file).split('-')[0])
+    );
+    expect(cssNames).toEqual(
+      cssCodeSplit
+        ? [
+            ['base', 'A'],
+            ['base', 'B'],
+          ]
+        : [['style'], ['style']]
+    );
+  },
+  45_000
+);
