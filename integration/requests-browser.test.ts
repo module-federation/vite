@@ -16,6 +16,7 @@ import { version } from 'vite';
 import { describe, expect, it } from 'vitest';
 import { formatRequests } from './helpers/requests';
 import {
+  chainedShares,
   load,
   main,
   sharingHost,
@@ -45,8 +46,8 @@ const importingRemote: App = {
   },
 };
 
-describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
-  it('a remote (#1682, #1688, #1701, #1714, #1715)', async () => {
+describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 }, () => {
+  it('a dynamically imported remote (#1682, #1688, #1701, #1714, #1715)', async () => {
     const requests = await load({
       remotes: { remote: widget },
       host: { files: main(showWidget) },
@@ -66,7 +67,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
           remote/mf-runtime.js
             remote/widget.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
   it('a statically imported remote with a manifest (#1716, #1725, #1726)', async () => {
     const requests = await load({
@@ -90,9 +91,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
           remote/remoteEntry.js
           remote/widget.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('two remotes (#1701)', async () => {
+  it('two remotes imported at the same time (#1701)', async () => {
     const requests = await load({
       remotes: { one: widget, two: widget },
       host: {
@@ -118,9 +119,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
             one/widget.js (preloaded)
             two/widget.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('a remote that the page does not need yet (#1000, #1162)', async () => {
+  it('a loaded-first host that has not imported its second remote yet (#1000, #1162)', async () => {
     const requests = await load({
       remotes: { remote: widget, later: widget },
       host: {
@@ -143,9 +144,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
             remote/mf-runtime.js
               remote/widget.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('a lazy page of the host that imports a remote', async () => {
+  it('a lazy host page that statically imports a remote', async () => {
     const requests = await load({
       remotes: { remote: widget },
       host: {
@@ -171,9 +172,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
             remote/widget.js (preloaded)
               host/page.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('a host that starts federation in its entry script (#1550)', async () => {
+  it('a host with hostInitInjectLocation: entry (#1550)', async () => {
     const requests = await load({
       remotes: { remote: widget },
       host: { files: main(showWidget), federation: { hostInitInjectLocation: 'entry' } },
@@ -193,9 +194,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
           remote/mf-runtime.js
             remote/widget.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('a remote that loads another remote', async () => {
+  it('a remote that statically imports another remote', async () => {
     const requests = await load({
       remotes: {
         inner: widget,
@@ -231,9 +232,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
               inner/widget.js (preloaded)
             outer/widget.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('an expose with nested imports, and then a second expose (#1675)', async () => {
+  it('two exposes with common imports, imported one after the other (#1675)', async () => {
     const requests = await load({
       remotes: { remote: importingRemote },
       host: {
@@ -262,9 +263,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
             remote/middle.js (preloaded)
               remote/second.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('two exposes at the same time (#1675)', async () => {
+  it('two exposes with a common import, imported at the same time (#1675)', async () => {
     const requests = await load({
       remotes: { remote: importingRemote },
       host: {
@@ -290,9 +291,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
             remote/middle.js (preloaded)
             remote/third.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('a remote with a hashed entry (#1726)', async () => {
+  it('a remote with a manifest and a hashed entry filename (#1726)', async () => {
     const requests = await load({
       entry: 'mf-manifest.json',
       remotes: {
@@ -319,9 +320,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
           remote/remoteEntry.js
             remote/widget.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('a lazy part of an expose', async () => {
+  it('an expose that lazily imports a module with a stylesheet', async () => {
     const requests = await load({
       remotes: {
         remote: {
@@ -356,9 +357,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
               remote/page.css
               remote/page.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('a remote with a vendor chunk and shares (#1654)', async () => {
+  it('a remote with shares and a vendor chunk (#1654)', async () => {
     const requests = await load({
       remotes: {
         remote: {
@@ -402,9 +403,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
               remote/vendor.js (preloaded)
               remote/widget.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('a remote and a host without module preloading (#940)', async () => {
+  it('a host and a remote with modulePreload: false (#940)', async () => {
     const requests = await load({
       remotes: { remote: { ...importingRemote, viteConfig: { build: { modulePreload: false } } } },
       host: {
@@ -429,9 +430,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
           remote/remoteEntry.js
             remote/mf-runtime.js"
     `);
-  }, 30_000);
+  });
 
-  it('two exposes that import the same script and stylesheet (#1725)', async () => {
+  it('two exposes with a manifest that import the same script and stylesheet (#1725)', async () => {
     const requests = await load({
       entry: 'mf-manifest.json',
       remotes: {
@@ -471,9 +472,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
           remote/shared.js (preloaded)
           remote/two.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('the stylesheet of a bundleAllCSS remote (#1752)', async () => {
+  it('a remote with a manifest and bundleAllCSS (#1752)', async () => {
     const requests = await load({
       entry: 'mf-manifest.json',
       remotes: {
@@ -505,7 +506,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
           remote/widget.css (preloaded)
           remote/widget.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
   it('shares that import the same stylesheet (#1681)', async () => {
     const requests = await load({
@@ -541,9 +542,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
               remote/theme.css
                 remote/exposed-module.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('shares that only the remote has (#1668)', async () => {
+  it('shares that only the remote provides (#1668)', async () => {
     const requests = await load({
       remotes: { remote: sharingRemote },
       host: { files: main(showWidget) },
@@ -568,18 +569,16 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
             remote/rolldown-runtime.js (preloaded)
               remote/exposed-module.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('shares that only the host has', async () => {
+  it('shares that only the host provides, with import: false in the remote', async () => {
     const requests = await load({
       remotes: {
         remote: {
           ...sharingRemote,
           federation: {
             ...sharingRemote.federation,
-            shared: Object.fromEntries(
-              ['alpha', 'beta', 'gamma'].map((name) => [name, { import: false, singleton: true }])
-            ),
+            shared: chainedShares({ import: false, singleton: true }),
           },
         },
       },
@@ -606,9 +605,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
               host/rolldown-runtime.js (preloaded)
                 remote/exposed-module.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('newer shares of the host (#1675, #1723)', async () => {
+  it('a remote that uses newer shares of the host (#1675, #1723)', async () => {
     const requests = await load({
       remotes: { remote: sharingRemote },
       host: sharingHost('1.1.0', showWidget),
@@ -634,9 +633,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
               remote/__loadShare__shared.js (preloaded)
               remote/exposed-module.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('newer shares of the host with a manifest (#1676, #1723, #1725)', async () => {
+  it('a statically imported remote with a manifest that uses newer shares of the host (#1676, #1723, #1725)', async () => {
     const requests = await load({
       entry: 'mf-manifest.json',
       remotes: { remote: sharingRemote },
@@ -664,9 +663,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
             host/__prebuild__gamma__prebuild__.js (preloaded)
             host/rolldown-runtime.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('shares that the host uses itself', async () => {
+  it('a remote that uses newer shares which the host imports too', async () => {
     const requests = await load({
       remotes: { remote: sharingRemote },
       host: sharingHost('1.1.0', `import 'gamma'; ${showWidget}`),
@@ -692,9 +691,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
               remote/__loadShare__shared.js (preloaded)
               remote/exposed-module.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('a shared subpath that nobody imports (#1631)', async () => {
+  it('a host with a shared subpath that is never imported (#1631)', async () => {
     const requests = await load({
       host: {
         files: {
@@ -734,20 +733,15 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
         host/pendingShares.js (preloaded)
         host/remoteEntry.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('eager shares of the host (#1180)', async () => {
+  it('a remote that uses newer eager shares of the host (#1180)', async () => {
     const requests = await load({
       remotes: { remote: sharingRemote },
       host: {
         ...sharingHost('1.1.0', showWidget),
         federation: {
-          shared: Object.fromEntries(
-            ['alpha', 'beta', 'gamma'].map((name) => [
-              name,
-              { version: '1.1.0', eager: true, singleton: true },
-            ])
-          ),
+          shared: chainedShares({ version: '1.1.0', eager: true, singleton: true }),
         },
       },
       result: 'alpha beta gamma',
@@ -770,19 +764,19 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
             remote/__loadShare__shared.js (preloaded)
             remote/exposed-module.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('shares that are not singletons', async () => {
+  it('non-singleton shares that the host and the remote both import', async () => {
     const requests = await load({
       remotes: {
         remote: {
           ...sharingRemote,
-          federation: { ...sharingRemote.federation, shared: ['alpha', 'beta', 'gamma'] },
+          federation: { ...sharingRemote.federation, shared: chainedShares({}) },
         },
       },
       host: {
         ...sharingHost('1.1.0', `import 'gamma'; ${showWidget}`),
-        federation: { shared: ['alpha', 'beta', 'gamma'] },
+        federation: { shared: chainedShares({}) },
       },
       result: 'alpha beta gamma',
     });
@@ -804,9 +798,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
             remote/__loadShare__shared.js (preloaded)
             remote/exposed-module.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('a lazy page of the host that uses newer shares of the remote (#1723, #1744)', async () => {
+  it('a lazy host page that uses newer shares of the remote (#1723, #1744)', async () => {
     const requests = await load({
       remotes: { remote: sharingRemote },
       host: {
@@ -838,9 +832,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
               host/__loadShare__shared.js (preloaded)
               host/page.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('a remote that is opened on its own', async () => {
+  it('a remote opened as its own page', async () => {
     const requests = await load({
       host: {
         ...sharingRemote,
@@ -866,9 +860,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
           host/__prebuild__gamma__prebuild__.js (preloaded)
           host/rolldown-runtime.js (preloaded)"
     `);
-  }, 30_000);
+  });
 
-  it('a React component (#1727)', async () => {
+  it('a React component from a statically imported remote with a manifest (#1727)', async () => {
     const requests = await load({
       entry: 'mf-manifest.json',
       remotes: {
@@ -891,6 +885,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
           import { flushSync } from 'react-dom';
           import { createRoot } from 'react-dom/client';
           import { Widget } from 'remote/Widget';
+
           const element = document.createElement('div');
           flushSync(() => createRoot(element).render(createElement(Widget)));
           show(element.textContent);`),
@@ -918,5 +913,5 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
           remote/remoteEntry.js
           remote/widget.js (preloaded)"
     `);
-  }, 30_000);
+  });
 });
