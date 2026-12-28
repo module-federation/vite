@@ -17,14 +17,13 @@ import { describe, expect, it } from 'vitest';
 import { formatRequests } from './helpers/requests';
 import {
   chainedShares,
-  main,
   recordPageLoad,
   sharingHost,
   sharingRemote,
   showStaticWidget,
   showWidget,
   widget,
-  type App,
+  type PageApp,
 } from './helpers/recordPageLoad';
 import { pkg } from './helpers/workspace';
 
@@ -32,9 +31,9 @@ const REACT = 'examples/vite-webpack-rspack/remote/node_modules';
 const singleton = { singleton: true };
 const reactShares = { react: singleton, 'react-dom': singleton };
 
-const importingRemote: App = {
+const importingRemote: PageApp = {
   files: {
-    ...main(''),
+    'main.js': '',
     'first.js': `import { middle } from './middle.js'; export const value = 'first ' + middle;`,
     'second.js': `import { middle } from './middle.js'; export const value = 'second ' + middle;`,
     'third.js': `import { deep } from './deep.js'; export const value = 'third ' + deep;`,
@@ -50,7 +49,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   it('a dynamically imported remote (#1682, #1688, #1701, #1714, #1715)', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: widget },
-      host: { files: main(showWidget) },
+      host: { files: { 'main.js': showWidget } },
       result: 'widget',
     });
 
@@ -73,7 +72,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     const requests = await recordPageLoad({
       entry: 'mf-manifest.json',
       remotes: { remote: widget },
-      host: { files: main(showStaticWidget) },
+      host: { files: { 'main.js': showStaticWidget } },
       result: 'widget',
     });
 
@@ -97,8 +96,10 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     const requests = await recordPageLoad({
       remotes: { one: widget, two: widget },
       host: {
-        files: main(`Promise.all([import('one/Widget'), import('two/Widget')])
-          .then((modules) => show(modules.map(({ value }) => value).join(' ')));`),
+        files: {
+          'main.js': `Promise.all([import('one/Widget'), import('two/Widget')])
+            .then((modules) => document.body.textContent = modules.map(({ value }) => value).join(' '));`,
+        },
       },
       result: 'widget widget',
     });
@@ -125,7 +126,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     const requests = await recordPageLoad({
       remotes: { remote: widget, later: widget },
       host: {
-        files: main(`document.onclick = () => import('later/Widget'); ${showWidget}`),
+        files: { 'main.js': `document.onclick = () => import('later/Widget'); ${showWidget}` },
         federation: { shareStrategy: 'loaded-first' },
       },
       result: 'widget',
@@ -151,7 +152,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
       remotes: { remote: widget },
       host: {
         files: {
-          ...main(`import('./page.js').then(({ page }) => show(page));`),
+          'main.js': `import('./page.js').then(({ page }) => document.body.textContent = page);`,
           'page.js': `import { value } from 'remote/Widget'; export const page = value;`,
         },
       },
@@ -177,7 +178,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   it('a host with hostInitInjectLocation: entry (#1550)', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: widget },
-      host: { files: main(showWidget), federation: { hostInitInjectLocation: 'entry' } },
+      host: { files: { 'main.js': showWidget }, federation: { hostInitInjectLocation: 'entry' } },
       result: 'widget',
     });
 
@@ -203,14 +204,18 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
         outer: {
           uses: ['inner'],
           files: {
-            ...main(''),
+            'main.js': '',
             'widget.js': `import { value as inner } from 'inner/Widget';
               export const value = 'outer ' + inner;`,
           },
           federation: { exposes: { './Widget': './widget.js' } },
         },
       },
-      host: { files: main(`import('outer/Widget').then(({ value }) => show(value));`) },
+      host: {
+        files: {
+          'main.js': `import('outer/Widget').then(({ value }) => document.body.textContent = value);`,
+        },
+      },
       result: 'outer widget',
     });
 
@@ -238,11 +243,13 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     const requests = await recordPageLoad({
       remotes: { remote: importingRemote },
       host: {
-        files: main(`(async () => {
-          const first = await import('remote/First');
-          const second = await import('remote/Second');
-          show(first.value + ', ' + second.value);
-        })();`),
+        files: {
+          'main.js': `(async () => {
+            const first = await import('remote/First');
+            const second = await import('remote/Second');
+            document.body.textContent = first.value + ', ' + second.value;
+          })();`,
+        },
       },
       result: 'first middle deep, second middle deep',
     });
@@ -269,8 +276,10 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     const requests = await recordPageLoad({
       remotes: { remote: importingRemote },
       host: {
-        files: main(`Promise.all([import('remote/First'), import('remote/Third')])
-          .then((modules) => show(modules.map(({ value }) => value).join(', ')));`),
+        files: {
+          'main.js': `Promise.all([import('remote/First'), import('remote/Third')])
+            .then((modules) => document.body.textContent = modules.map(({ value }) => value).join(', '));`,
+        },
       },
       result: 'first middle deep, third deep',
     });
@@ -302,7 +311,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
           federation: { ...widget.federation, filename: 'assets/remoteEntry-[hash].js' },
         },
       },
-      host: { files: main(showWidget) },
+      host: { files: { 'main.js': showWidget } },
       result: 'widget',
     });
 
@@ -327,7 +336,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
       remotes: {
         remote: {
           files: {
-            ...main(''),
+            'main.js': '',
             'widget.js': `export const value = import('./page.js').then(({ page }) => page);`,
             'page.js': `import './page.css'; import { text } from './text.js'; export const page = text;`,
             'text.js': `export const text = 'page';`,
@@ -337,7 +346,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
         },
       },
       host: {
-        files: main(`import('remote/Widget').then(async ({ value }) => show(await value));`),
+        files: {
+          'main.js': `import('remote/Widget').then(async ({ value }) => document.body.textContent = await value);`,
+        },
       },
       result: 'page',
     });
@@ -380,7 +391,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
           },
         },
       },
-      host: { files: main(showWidget) },
+      host: { files: { 'main.js': showWidget } },
       result: 'alpha beta gamma',
     });
 
@@ -409,7 +420,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     const requests = await recordPageLoad({
       remotes: { remote: { ...importingRemote, viteConfig: { build: { modulePreload: false } } } },
       host: {
-        files: main(`import('remote/First').then(({ value }) => show(value));`),
+        files: {
+          'main.js': `import('remote/First').then(({ value }) => document.body.textContent = value);`,
+        },
         viteConfig: { build: { modulePreload: false } },
       },
       result: 'first middle deep',
@@ -438,7 +451,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
       remotes: {
         remote: {
           files: {
-            ...main(''),
+            'main.js': '',
             'one.js': `import './shared.js'; export const one = 'one';`,
             'two.js': `import './shared.js'; export const two = 'two';`,
             'shared.js': `import './style.css'; console.log('shared');`,
@@ -448,9 +461,11 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
         },
       },
       host: {
-        files: main(`import { one } from 'remote/One';
-          import { two } from 'remote/Two';
-          show(one + ' ' + two);`),
+        files: {
+          'main.js': `import { one } from 'remote/One';
+            import { two } from 'remote/Two';
+            document.body.textContent = one + ' ' + two;`,
+        },
       },
       result: 'one two',
     });
@@ -480,14 +495,14 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
       remotes: {
         remote: {
           files: {
-            ...main(''),
+            'main.js': '',
             'widget.js': `import './widget.css'; export const value = 'widget';`,
             'widget.css': 'body { color: red }',
           },
           federation: { exposes: { './Widget': './widget.js' }, bundleAllCSS: true },
         },
       },
-      host: { files: main(showStaticWidget) },
+      host: { files: { 'main.js': showStaticWidget } },
       result: 'widget',
     });
 
@@ -519,7 +534,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
           },
         },
       },
-      host: { files: main(showWidget) },
+      host: { files: { 'main.js': showWidget } },
       result: 'base card base dialog',
     });
 
@@ -547,7 +562,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   it('shares that only the remote provides (#1668)', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: sharingRemote },
-      host: { files: main(showWidget) },
+      host: { files: { 'main.js': showWidget } },
       result: 'alpha beta gamma',
     });
 
@@ -582,7 +597,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
           },
         },
       },
-      host: sharingHost('1.1.0', showWidget),
+      host: sharingHost('1.1.0', { 'main.js': showWidget }),
       result: 'alpha beta gamma',
     });
 
@@ -610,7 +625,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   it('a remote that uses newer shares of the host (#1675, #1723)', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: sharingRemote },
-      host: sharingHost('1.1.0', showWidget),
+      host: sharingHost('1.1.0', { 'main.js': showWidget }),
       result: 'alpha beta gamma',
     });
 
@@ -639,7 +654,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     const requests = await recordPageLoad({
       entry: 'mf-manifest.json',
       remotes: { remote: sharingRemote },
-      host: sharingHost('1.1.0', showStaticWidget),
+      host: sharingHost('1.1.0', { 'main.js': showStaticWidget }),
       result: 'alpha beta gamma',
     });
 
@@ -668,7 +683,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   it('a remote that uses newer shares which the host imports too', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: sharingRemote },
-      host: sharingHost('1.1.0', `import 'gamma'; ${showWidget}`),
+      host: sharingHost('1.1.0', { 'main.js': `import 'gamma'; ${showWidget}` }),
       result: 'alpha beta gamma',
     });
 
@@ -697,7 +712,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     const requests = await recordPageLoad({
       host: {
         files: {
-          ...main(`import { button } from 'ui'; show(button);`),
+          'main.js': `import { button } from 'ui'; document.body.textContent = button;`,
           ...pkg(
             'ui',
             { version: '1.0.0', type: 'module', dependencies: { theme: '1.0.0' } },
@@ -739,7 +754,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     const requests = await recordPageLoad({
       remotes: { remote: sharingRemote },
       host: {
-        ...sharingHost('1.1.0', showWidget),
+        ...sharingHost('1.1.0', { 'main.js': showWidget }),
         federation: {
           shared: chainedShares({ version: '1.1.0', eager: true, singleton: true }),
         },
@@ -775,7 +790,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
         },
       },
       host: {
-        ...sharingHost('1.1.0', `import 'gamma'; ${showWidget}`),
+        ...sharingHost('1.1.0', { 'main.js': `import 'gamma'; ${showWidget}` }),
         federation: { shared: chainedShares({}) },
       },
       result: 'alpha beta gamma',
@@ -803,13 +818,10 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   it('a lazy host page that uses newer shares of the remote (#1723, #1744)', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: sharingRemote },
-      host: {
-        ...sharingHost('0.9.0', ''),
-        files: {
-          ...main(`import('./page.js').then(({ value }) => show(value));`),
-          'page.js': `import { describe } from 'gamma'; export const value = describe();`,
-        },
-      },
+      host: sharingHost('0.9.0', {
+        'main.js': `import('./page.js').then(({ value }) => document.body.textContent = value);`,
+        'page.js': `import { describe } from 'gamma'; export const value = describe();`,
+      }),
       result: 'alpha beta gamma',
     });
 
@@ -838,7 +850,10 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     const requests = await recordPageLoad({
       host: {
         ...sharingRemote,
-        files: main(`import { value } from './exposed-module.js'; show(value);`),
+        files: {
+          'index.html': '<script type="module" src="/main.js"></script>',
+          'main.js': `import { value } from './exposed-module.js'; document.body.textContent = value;`,
+        },
       },
       result: 'alpha beta gamma',
     });
@@ -869,7 +884,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
         remote: {
           nodeModules: REACT,
           files: {
-            ...main(''),
+            'main.js': '',
             'widget.js': `import { createElement, useState } from 'react';
               export function Widget() {
                 const [text] = useState('widget');
@@ -881,14 +896,16 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
       },
       host: {
         nodeModules: REACT,
-        files: main(`import { createElement } from 'react';
-          import { flushSync } from 'react-dom';
-          import { createRoot } from 'react-dom/client';
-          import { Widget } from 'remote/Widget';
+        files: {
+          'main.js': `import { createElement } from 'react';
+            import { flushSync } from 'react-dom';
+            import { createRoot } from 'react-dom/client';
+            import { Widget } from 'remote/Widget';
 
-          const element = document.createElement('div');
-          flushSync(() => createRoot(element).render(createElement(Widget)));
-          show(element.textContent);`),
+            const element = document.createElement('div');
+            flushSync(() => createRoot(element).render(createElement(Widget)));
+            document.body.textContent = element.textContent;`,
+        },
         federation: { shared: reactShares },
       },
       result: 'widget',
