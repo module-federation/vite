@@ -4,6 +4,7 @@ import {
   ShareItem,
 } from '../utils/normalizeModuleFederationOptions';
 import { resolveHashPlaceholderFileName } from '../utils/buildPaths';
+import { getSharedCacheDescriptor } from '../utils/packageUtils';
 import { getSharedRequest, getSharedRuntimeKey } from '../utils/sharedKeyMatcher';
 import { getVirtualExposesSSRId } from './virtualExposesSSR';
 import { expandSharedPrefixKey, getUsedShares } from './virtualRemoteEntry';
@@ -59,15 +60,16 @@ export function getSsrExposesFileName(browserFilename: string): string {
   return `${base}.exposes.js`;
 }
 
-/** Singleton map for SSR loadShare: expand `pkg/` via usedShares; never serialize the prefix. */
-function getSsrSharedSingletons(
-  options: NormalizedModuleFederationOptions
-): Record<string, ShareItem> {
+/**
+ * Shares that init() takes from the host: singletons, and `import: false` shares, which have no copy
+ * of their own. Expands `pkg/` via usedShares; never serializes the prefix.
+ */
+function getSsrHostShares(options: NormalizedModuleFederationOptions): Record<string, ShareItem> {
   const used = getUsedShares(options);
   const result: Record<string, ShareItem> = {};
 
   for (const [pkg, share] of Object.entries(options.shared)) {
-    if (!share.shareConfig.singleton) continue;
+    if (!share.shareConfig.singleton && share.shareConfig.import !== false) continue;
     const request = getSharedRequest(pkg, share);
     if (request.endsWith('/')) {
       for (const concrete of expandSharedPrefixKey(request, used)) {
@@ -93,7 +95,13 @@ function getSsrSharedSingletons(
  */
 export function generateRemoteEntrySSR(options: NormalizedModuleFederationOptions): string {
   const virtualExposesSSRId = getVirtualExposesSSRId(options);
-  const sharedSingletons = getSsrSharedSingletons(options);
+  const hostShares = getSsrHostShares(options);
+  const hostShareCacheKeys = Object.fromEntries(
+    Object.entries(hostShares).map(([pkg, share]) => {
+      const { canonical, aliases = [] } = getSharedCacheDescriptor(pkg, share);
+      return [pkg, [canonical, ...aliases]];
+    })
+  );
 
   return `
   ${
@@ -102,7 +110,8 @@ export function generateRemoteEntrySSR(options: NormalizedModuleFederationOption
       : 'import { createInstance } from "@module-federation/runtime";'
   }
 
-  const sharedSingletons = ${JSON.stringify(sharedSingletons)};
+  const hostShares = ${JSON.stringify(hostShares)};
+  const hostShareCacheKeys = ${JSON.stringify(hostShareCacheKeys)};
   const moduleCacheKey = Symbol.for(${JSON.stringify(MODULE_CACHE_SHARE_SCOPE_KEY)});
   let exposesMapPromise;
   // One identity per container, so a re-entrant init with the same initScope finds it.
@@ -174,7 +183,7 @@ export function generateRemoteEntrySSR(options: NormalizedModuleFederationOption
         continue;
       }
 
-      for (const [pkg, shareInfo] of Object.entries(sharedSingletons)) {
+      for (const [pkg, shareInfo] of Object.entries(hostShares)) {
         try {
           if (shareInfo.scope !== scopeName) continue;
           if (!scopeShare[pkg]) continue;
@@ -185,9 +194,13 @@ export function generateRemoteEntrySSR(options: NormalizedModuleFederationOption
             throw new Error('No compatible host provider was selected');
           }
           const module = await factory();
-          cacheEntries.push({ scopeName, pkg, module });
+          cacheEntries.push({ pkg, module });
         } catch (e) {
-          shareInitErrors.push({ scopeName, pkg, error: e });
+          if (shareInfo.shareConfig.singleton) {
+            shareInitErrors.push({ scopeName, pkg, error: e });
+          } else {
+            console.warn(\`[Module Federation] Shared module "\${pkg}" has "import: false", but no provider was available. Add it to the host's shared config.\`, e);
+          }
         }
       }
     }
@@ -198,9 +211,8 @@ export function generateRemoteEntrySSR(options: NormalizedModuleFederationOption
       const moduleCache = shared?.[moduleCacheKey] ||
         (globalThis.__mf_module_cache__ ||= { share: {}, remote: {} });
       const cache = (moduleCache.share ||= {});
-      for (const { scopeName, pkg, module } of cacheEntries) {
-        cache[scopeName + ':' + pkg] ??= module;
-        if (scopeName === 'default') cache[pkg] ??= module;
+      for (const { pkg, module } of cacheEntries) {
+        for (const key of hostShareCacheKeys[pkg]) cache[key] ??= module;
       }
     }
     return initRes;
