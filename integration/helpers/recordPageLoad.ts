@@ -6,7 +6,7 @@
  * the `remotes`, then the `host`, and opens the host. When the page shows the text `result`, it
  * returns the requests of the page. `entry` is the file through which remotes are loaded. A remote
  * can load earlier remotes too: list their names in `uses`. Pass a `test` to record several page loads
- * in one browser.
+ * in one browser. A response with an error status fails the test.
  *
  * All requests are held until the page is idle, and then their responses are delivered one by one.
  * What the page requests after a response is listed as requested `after` it, and is part of the next
@@ -189,7 +189,11 @@ export async function recordPageLoad(
   expect(await page.innerText('body')).toBe(result);
   await recorder.settled();
 
-  return recorder.requests;
+  const { requests } = recorder;
+  const failed = requests.filter(({ status }) => status >= 400);
+  expect(failed.map(({ status, url }) => `${status} ${url}`)).toEqual([]);
+
+  return requests;
 }
 
 export const countRequests = (requests: RecordedRequest[]) =>
@@ -202,10 +206,9 @@ export function formatRequests(requests: RecordedRequest[]) {
       .sort(byName)
       .flatMap((request) => {
         const preloaded = request.preloaded ? ' (preloaded)' : '';
-        const status = request.status === 200 ? '' : ` (status ${request.status})`;
         const indent = '  '.repeat(request.round - 1);
 
-        return [indent + getName(request) + preloaded + status, ...formatAfter(request)];
+        return [indent + getName(request) + preloaded, ...formatAfter(request)];
       });
 
   return [countRequests(requests), ...formatAfter()].join('\n');
