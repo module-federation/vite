@@ -1,5 +1,6 @@
 /**
- * Counts the requests and round trips for every way to load the same remote.
+ * Counts the requests and round trips to load a remote for each combination of its entry, the import
+ * type and the share strategy.
  *
  * Fewer are an improvement, more make the page slower. requests-browser.test.ts shows the requests
  * themselves. If a change is intended, update the counts with
@@ -29,6 +30,7 @@ const strategies = ['version-first', 'loaded-first'] as const;
 async function countAll(remote: App, createHost: (code: string) => App, result: string) {
   const test = createFederationTest();
   const lines: string[] = [];
+
   for (const entry of entries) {
     for (const [importType, code] of Object.entries(imports)) {
       for (const shareStrategy of strategies) {
@@ -36,17 +38,20 @@ async function countAll(remote: App, createHost: (code: string) => App, result: 
           ...app,
           federation: { ...app.federation, shareStrategy },
         });
+
         const remotes = { remote: withStrategy(remote) };
         const host = withStrategy(createHost(code));
         const requests = await load({ entry, remotes, host, result }, test);
+
         lines.push(`${entry}, ${importType}, ${shareStrategy}: ${countRequests(requests)}`);
       }
     }
   }
+
   return lines.join('\n');
 }
 
-describe.runIf(Number.parseInt(version) >= 8)('number of requests for', () => {
+describe.runIf(Number.parseInt(version) >= 8)('number of requests for', { timeout: 90_000 }, () => {
   it('a remote without shares', async () => {
     const counts = await countAll(widget, (code) => ({ files: main(code) }), 'widget');
 
@@ -60,7 +65,7 @@ describe.runIf(Number.parseInt(version) >= 8)('number of requests for', () => {
       mf-manifest.json, static, version-first: 11 requests in 3 round trips
       mf-manifest.json, static, loaded-first: 11 requests in 3 round trips"
     `);
-  }, 90_000);
+  });
 
   it('a remote that uses newer shares of the host', async () => {
     const counts = await countAll(
@@ -79,9 +84,9 @@ describe.runIf(Number.parseInt(version) >= 8)('number of requests for', () => {
       mf-manifest.json, static, version-first: 17 requests in 4 round trips
       mf-manifest.json, static, loaded-first: 16 requests in 4 round trips"
     `);
-  }, 90_000);
+  });
 
-  it('a remote that has newer shares than the host', async () => {
+  it('a remote that provides newer shares than the host', async () => {
     const counts = await countAll(
       sharingRemote,
       (code) => sharingHost('0.9.0', code),
@@ -98,5 +103,5 @@ describe.runIf(Number.parseInt(version) >= 8)('number of requests for', () => {
       mf-manifest.json, static, version-first: 16 requests in 4 round trips
       mf-manifest.json, static, loaded-first: 16 requests in 4 round trips"
     `);
-  }, 90_000);
+  });
 });
