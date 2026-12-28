@@ -1,14 +1,14 @@
 /**
  * Apps for tests that record how a host loads its remotes (see requests.ts).
  *
- * `load()` builds and serves the `remotes`, then the `host`, opens the host and returns its requests.
- * The host loads the remotes through `entry`. A remote can load earlier remotes too: list their names
- * in `uses`. The host's `main()` code finishes the scenario by passing a value to `show()`, which has
- * to equal `result`. Pass a `test` to load several scenarios in one test.
+ * `recordPageLoad()` builds and serves the `remotes`, then the `host`, opens the host and returns the
+ * requests of the page. The host loads the remotes through `entry`. A remote can load earlier remotes
+ * too: list their names in `uses`. The host's `main()` code finishes the scenario by passing a value
+ * to `show()`, which has to equal `result`. Pass a `test` to record several scenarios in one test.
  *
  * `widget` is a remote without shares. `sharingRemote` and `sharingHost()` share packages that import
- * each other: `gamma` imports `beta`, and `beta` imports `alpha`. `chainedShares()` configures all three. Both remotes expose `./Widget`,
- * which `showWidget` and `showStaticWidget` load.
+ * each other: `gamma` imports `beta`, and `beta` imports `alpha`. `chainedShares()` configures all
+ * three. Both remotes expose `./Widget`, which `showWidget` and `showStaticWidget` load.
  */
 import { expect } from 'vitest';
 import { createFederationTest } from './federation';
@@ -27,7 +27,7 @@ interface Scenario {
   result: string;
 }
 
-export async function load(
+export async function recordPageLoad(
   { entry = 'remoteEntry.js', remotes = {}, host, result }: Scenario,
   test = createFederationTest()
 ) {

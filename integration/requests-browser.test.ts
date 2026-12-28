@@ -17,15 +17,15 @@ import { describe, expect, it } from 'vitest';
 import { formatRequests } from './helpers/requests';
 import {
   chainedShares,
-  load,
   main,
+  recordPageLoad,
   sharingHost,
   sharingRemote,
   showStaticWidget,
   showWidget,
   widget,
   type App,
-} from './helpers/scenarios';
+} from './helpers/recordPageLoad';
 import { pkg } from './helpers/workspace';
 
 const REACT = 'examples/vite-webpack-rspack/remote/node_modules';
@@ -48,7 +48,7 @@ const importingRemote: App = {
 
 describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 }, () => {
   it('a dynamically imported remote (#1682, #1688, #1701, #1714, #1715)', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       remotes: { remote: widget },
       host: { files: main(showWidget) },
       result: 'widget',
@@ -70,7 +70,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('a statically imported remote with a manifest (#1716, #1725, #1726)', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       entry: 'mf-manifest.json',
       remotes: { remote: widget },
       host: { files: main(showStaticWidget) },
@@ -94,7 +94,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('two remotes imported at the same time (#1701)', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       remotes: { one: widget, two: widget },
       host: {
         files: main(`Promise.all([import('one/Widget'), import('two/Widget')])
@@ -122,7 +122,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('a loaded-first host that has not imported its second remote yet (#1000, #1162)', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       remotes: { remote: widget, later: widget },
       host: {
         files: main(`document.onclick = () => import('later/Widget'); ${showWidget}`),
@@ -147,7 +147,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('a lazy host page that statically imports a remote', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       remotes: { remote: widget },
       host: {
         files: {
@@ -175,7 +175,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('a host with hostInitInjectLocation: entry (#1550)', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       remotes: { remote: widget },
       host: { files: main(showWidget), federation: { hostInitInjectLocation: 'entry' } },
       result: 'widget',
@@ -197,7 +197,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('a remote that statically imports another remote', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       remotes: {
         inner: widget,
         outer: {
@@ -235,7 +235,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('two exposes with common imports, imported one after the other (#1675)', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       remotes: { remote: importingRemote },
       host: {
         files: main(`(async () => {
@@ -266,7 +266,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('two exposes with a common import, imported at the same time (#1675)', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       remotes: { remote: importingRemote },
       host: {
         files: main(`Promise.all([import('remote/First'), import('remote/Third')])
@@ -294,7 +294,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('a remote with a manifest and a hashed entry filename (#1726)', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       entry: 'mf-manifest.json',
       remotes: {
         remote: {
@@ -323,7 +323,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('an expose that lazily imports a module with a stylesheet', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       remotes: {
         remote: {
           files: {
@@ -360,7 +360,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('a remote with shares and a vendor chunk (#1654)', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       remotes: {
         remote: {
           fixture: 'chained-shares-remote',
@@ -406,7 +406,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('a host and a remote with modulePreload: false (#940)', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       remotes: { remote: { ...importingRemote, viteConfig: { build: { modulePreload: false } } } },
       host: {
         files: main(`import('remote/First').then(({ value }) => show(value));`),
@@ -433,7 +433,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('two exposes with a manifest that import the same script and stylesheet (#1725)', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       entry: 'mf-manifest.json',
       remotes: {
         remote: {
@@ -475,7 +475,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('a remote with a manifest and bundleAllCSS (#1752)', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       entry: 'mf-manifest.json',
       remotes: {
         remote: {
@@ -509,7 +509,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('shares that import the same stylesheet (#1681)', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       remotes: {
         remote: {
           fixture: 'styled-shares-remote',
@@ -545,7 +545,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('shares that only the remote provides (#1668)', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       remotes: { remote: sharingRemote },
       host: { files: main(showWidget) },
       result: 'alpha beta gamma',
@@ -572,7 +572,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('shares that only the host provides, with import: false in the remote', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       remotes: {
         remote: {
           ...sharingRemote,
@@ -608,7 +608,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('a remote that uses newer shares of the host (#1675, #1723)', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       remotes: { remote: sharingRemote },
       host: sharingHost('1.1.0', showWidget),
       result: 'alpha beta gamma',
@@ -636,7 +636,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('a statically imported remote with a manifest that uses newer shares of the host (#1676, #1723, #1725)', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       entry: 'mf-manifest.json',
       remotes: { remote: sharingRemote },
       host: sharingHost('1.1.0', showStaticWidget),
@@ -666,7 +666,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('a remote that uses newer shares which the host imports too', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       remotes: { remote: sharingRemote },
       host: sharingHost('1.1.0', `import 'gamma'; ${showWidget}`),
       result: 'alpha beta gamma',
@@ -694,7 +694,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('a host with a shared subpath that is never imported (#1631)', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       host: {
         files: {
           ...main(`import { button } from 'ui'; show(button);`),
@@ -736,7 +736,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('a remote that uses newer eager shares of the host (#1180)', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       remotes: { remote: sharingRemote },
       host: {
         ...sharingHost('1.1.0', showWidget),
@@ -767,7 +767,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('non-singleton shares that the host and the remote both import', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       remotes: {
         remote: {
           ...sharingRemote,
@@ -801,7 +801,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('a lazy host page that uses newer shares of the remote (#1723, #1744)', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       remotes: { remote: sharingRemote },
       host: {
         ...sharingHost('0.9.0', ''),
@@ -835,7 +835,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('a remote opened as its own page', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       host: {
         ...sharingRemote,
         files: main(`import { value } from './exposed-module.js'; show(value);`),
@@ -863,7 +863,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   });
 
   it('a React component from a statically imported remote with a manifest (#1727)', async () => {
-    const requests = await load({
+    const requests = await recordPageLoad({
       entry: 'mf-manifest.json',
       remotes: {
         remote: {

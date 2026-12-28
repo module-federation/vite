@@ -68,7 +68,7 @@ export async function recordRequests(page: Page, getApp: (origin: string) => str
     return preloads;
   }
 
-  async function deliverRounds() {
+  async function deliverHeldResponses() {
     let preloads = await waitUntilIdle();
 
     while (held.size > 0) {
@@ -114,7 +114,7 @@ export async function recordRequests(page: Page, getApp: (origin: string) => str
       await route.fulfill({ response });
     } else {
       held.set(request, () => route.fulfill({ response }));
-      delivering ??= deliverRounds();
+      delivering ??= deliverHeldResponses();
     }
   }
 

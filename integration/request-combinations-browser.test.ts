@@ -13,15 +13,15 @@ import { describe, expect, it } from 'vitest';
 import { createFederationTest } from './helpers/federation';
 import { countRequests } from './helpers/requests';
 import {
-  load,
   main,
+  recordPageLoad,
   sharingHost,
   sharingRemote,
   showStaticWidget,
   showWidget,
   widget,
   type App,
-} from './helpers/scenarios';
+} from './helpers/recordPageLoad';
 
 const entries = ['remoteEntry.js', 'mf-manifest.json'] as const;
 const imports = { dynamic: showWidget, static: showStaticWidget };
@@ -41,7 +41,7 @@ async function countAll(remote: App, createHost: (code: string) => App, result: 
 
         const remotes = { remote: withStrategy(remote) };
         const host = withStrategy(createHost(code));
-        const requests = await load({ entry, remotes, host, result }, test);
+        const requests = await recordPageLoad({ entry, remotes, host, result }, test);
 
         lines.push(`${entry}, ${importType}, ${shareStrategy}: ${countRequests(requests)}`);
       }
