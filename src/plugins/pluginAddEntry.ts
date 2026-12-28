@@ -777,6 +777,8 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         ? registration.entry + remote.slice(registration.alias.length)
         : [];
     });
+    // The runtime adds an expose's stylesheets itself, without CORS, but skips a file when any link
+    // has its exact href. A CSS hint therefore needs the same mode and a differently written href.
     const manifestPrefetchBlock = manifestPrefetchUrls.length
       ? `for (const url of ${JSON.stringify(manifestPrefetchUrls)}) {
   const request = fetch(url).catch(() => {});
@@ -790,7 +792,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         for (const file of [...js.sync, ...css.sync]) {
           if (preloaded.has(file)) continue;
           preloaded.add(file);
-          document.head.append(Object.assign(document.createElement("link"), file.endsWith(".css") ? { rel: "preload", as: "style" } : { rel: "modulepreload" }, { crossOrigin: "", href: base + file }));
+          document.head.append(Object.assign(document.createElement("link"), file.endsWith(".css") ? { rel: "preload", as: "style", href: base + "./" + file } : { rel: "modulepreload", crossOrigin: "", href: base + file }));
         }
     // The entry imports the runtime chunk. Requesting it here saves a round trip.
     const runtime = exposes[0]?.assets.js.sync.find((file) => file.includes("mf-runtime"));

@@ -38,6 +38,7 @@ it('requests a manifest, its remote entry and a static expose once, before host 
     page.on('request', (request) => requests.push(request.url()));
     const entryRequested = page.waitForRequest(remoteEntry, { timeout: 10_000 });
     const exposeRequested = page.waitForRequest(/exposed-module/, { timeout: 10_000 });
+    const cssRequested = page.waitForRequest(/\.css$/, { timeout: 10_000 });
     // Only Rolldown builds have a runtime chunk. It is requested before the entry has arrived.
     const runtimeRequested =
       Number.parseInt(version) >= 8 &&
@@ -46,9 +47,9 @@ it('requests a manifest, its remote entry and a static expose once, before host 
       await runtimeRequested;
       await route.continue();
     });
-    // Host init cannot run until both have been requested.
+    // Host init cannot run until all of them have been requested.
     await page.route(/hostInit/, async (route) => {
-      await Promise.all([entryRequested, exposeRequested]);
+      await Promise.all([entryRequested, exposeRequested, cssRequested]);
       await route.continue();
     });
   });
@@ -57,4 +58,5 @@ it('requests a manifest, its remote entry and a static expose once, before host 
   expect(requests.filter((url) => url === entry)).toHaveLength(1);
   expect(requests.filter((url) => url === remoteEntry)).toHaveLength(1);
   expect(requests.filter((url) => url.includes('exposed-module'))).toHaveLength(1);
+  expect(requests.filter((url) => url.endsWith('.css'))).toHaveLength(1);
 }, 60_000);
