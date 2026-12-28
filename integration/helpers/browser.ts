@@ -59,6 +59,8 @@ export async function serveDirectory(root: string, { corsCss = true } = {}): Pro
     close: () =>
       new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
+        // An open page can hold a spare connection, which close() would wait for.
+        server.closeAllConnections();
       }),
   };
 }
