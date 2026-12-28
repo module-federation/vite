@@ -115,7 +115,7 @@ async function buildApp(
     plugins: [federation({ dts: false, ...mfOptions })],
   });
   if (Array.isArray(result)) throw new Error('Expected a single Rollup output');
-  return result;
+  return result as Rollup.RollupOutput;
 }
 
 const buildRemote = (ws: Workspace, base = '/') =>

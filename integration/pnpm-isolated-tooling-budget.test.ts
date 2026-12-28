@@ -164,7 +164,7 @@ describe('pnpm isolated install with a shared tooling package', () => {
     const realRoot = realpathSync(root);
     const spies = COUNTED_FS_CALLS.map((name) => {
       const original = fs[name] as (...args: unknown[]) => unknown;
-      return vi.spyOn(fs, name as never).mockImplementation(((...args: unknown[]) => {
+      return vi.spyOn(fs, name as 'statSync').mockImplementation(((...args: unknown[]) => {
         // Only the fixture's paths: Vite's own reads and the repository's
         // node_modules would make the counts move with unrelated changes.
         const file = String(args[0]);

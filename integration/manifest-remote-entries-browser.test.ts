@@ -7,10 +7,10 @@ interface PreloadResult {
   status: string;
 }
 
-interface TestWindow extends Window {
+type TestWindow = typeof window & {
   preloadNested(): Promise<{ matchedVersion: string; results: PreloadResult[] }>;
   loadWidget(): Promise<void>;
-}
+};
 
 it.each([
   ['build', 'app'],

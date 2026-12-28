@@ -13,9 +13,7 @@ const SHARED = {
   'react-dom/client': { singleton: true, requiredVersion: '^19.2.4' },
 } satisfies ModuleFederationOptions['shared'];
 
-const SHARE_COUNT = Object.keys(SHARED).length;
-
-function buildRemote(shared: object = SHARED) {
+function buildRemote(shared: ModuleFederationOptions['shared'] = SHARED) {
   return buildFixture({
     fixture: 'react-skew-remote',
     mfOptions: {
@@ -223,7 +221,11 @@ describe('loadShare wrapper coalescing', () => {
             requiredVersion: '^19.2.4',
             treeShaking: { mode: 'runtime-infer' as const },
           },
-          'host-only-dep': { singleton: true, import: false, suppressMissingImportWarning: true },
+          'host-only-dep': {
+            singleton: true,
+            import: false as const,
+            suppressMissingImportWarning: true,
+          },
         },
       },
     ],

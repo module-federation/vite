@@ -43,7 +43,7 @@ describe('source maps', () => {
 
     expectNamesToMapBack(
       remoteEntry.code,
-      remoteEntry.map as SourceMapPayload,
+      remoteEntry.map as unknown as SourceMapPayload,
       /\b(?:exposeLoadPromises|loadExposedModule)\b/g
     );
   });

@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest';
 import { createFederationTest } from './helpers/federation';
 
-interface TestWindow extends Window {
+type TestWindow = typeof window & {
   loadWidget(): Promise<{ urls: string[]; headLinks: number; color: string; lazyColor: string }>;
   loadPlain(): Promise<{ headLinks: string[]; urls: unknown }>;
-}
+};
 
 // mf-manifest.json: the MF runtime appends a manifest expose's CSS to document.head itself.
 it.each(['remoteEntry.js', 'mf-manifest.json'])(

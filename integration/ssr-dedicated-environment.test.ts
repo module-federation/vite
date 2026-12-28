@@ -28,7 +28,7 @@ afterEach(async () => {
 function serverFunctionCompiler(callerEnvironments: string[]): Plugin {
   return {
     name: 'test:server-function-compiler',
-    transform(code, id) {
+    transform(_code, id) {
       if (!id.endsWith('serverFn.js')) return;
       if (this.environment.name === 'ssr') return;
       if (this.environment.name === 'client' || callerEnvironments.includes(this.environment.name))

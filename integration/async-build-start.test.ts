@@ -14,7 +14,7 @@ function slowCompiler(): Plugin {
       await new Promise((r) => setTimeout(r, 200));
       ready = true;
     },
-    transform(code, id) {
+    transform(_code, id) {
       if (id.endsWith('exposed-module.js') && !ready) return '';
     },
   };

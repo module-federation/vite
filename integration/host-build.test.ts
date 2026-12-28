@@ -3,8 +3,15 @@ import { dirname, resolve } from 'path';
 import { version as viteVersion } from 'vite';
 import { describe, expect, it } from 'vitest';
 import type { ModuleFederationOptions } from '../src/utils/normalizeModuleFederationOptions';
+import { isRollupAsset, isRollupChunk } from './helpers/assertions';
 import { buildFixture, FIXTURES } from './helpers/build';
-import { findChunk, getAllChunkCode, getChunkNames, getHtmlAsset } from './helpers/matchers';
+import {
+  findAsset,
+  findChunk,
+  getAllChunkCode,
+  getChunkNames,
+  getHtmlAsset,
+} from './helpers/matchers';
 
 const HOST_BASE_MF_OPTIONS = {
   name: 'hostApp',
@@ -97,9 +104,9 @@ describe('host build', () => {
       );
       if (asset?.type !== 'asset') throw new Error('missing preload manifest');
       const preloads = JSON.parse(String(asset.source));
-      const app = output.output.find(
-        (item) => item.type === 'chunk' && item.facadeModuleId?.includes('mf-entry-bootstrap')
-      );
+      const app = output.output
+        .filter(isRollupChunk)
+        .find((item) => item.facadeModuleId?.includes('mf-entry-bootstrap'));
       expect(app).toBeDefined();
       expect(preloads.hostInit).toContain(app!.fileName);
     }
@@ -182,9 +189,7 @@ describe('host build', () => {
       mfOptions: LOADED_FIRST_STATIC_MF_OPTIONS,
     });
 
-    const bootstrapAsset = output.output.find(
-      (item) => item.type === 'asset' && item.fileName.includes('mf-entry-bootstrap')
-    );
+    const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
     expect(bootstrapAsset).toBeDefined();
     const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
     const preloadIndex = bootstrapCode.indexOf('__mfPreloadRemote("');
@@ -204,9 +209,7 @@ describe('host build', () => {
       fixture: 'basic-host',
       mfOptions: LOADED_FIRST_STATIC_MF_OPTIONS,
     });
-    const bootstrapAsset = output.output.find(
-      (item) => item.type === 'asset' && item.fileName.includes('mf-entry-bootstrap')
-    );
+    const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
 
     expect(bootstrapAsset).toBeDefined();
     const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
@@ -230,9 +233,7 @@ describe('host build', () => {
         },
       },
     });
-    const bootstrapAsset = output.output.find(
-      (item) => item.type === 'asset' && item.fileName.includes('mf-entry-bootstrap')
-    );
+    const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
     const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
 
     expect(bootstrapCode).toContain('"remote1/Module"');
@@ -262,9 +263,7 @@ describe('host build', () => {
         build: { rollupOptions: { input: resolve(FIXTURES, fixture, 'glob.html') } },
       },
     });
-    const bootstrapAsset = output.output.find(
-      (item) => item.type === 'asset' && item.fileName.includes('mf-entry-bootstrap')
-    );
+    const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
     const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
 
     expect(bootstrapCode).toContain('"remote1/Module"');
@@ -295,9 +294,7 @@ describe('host build', () => {
         },
       },
     });
-    const bootstrapAsset = output.output.find(
-      (item) => item.type === 'asset' && item.fileName.includes('mf-entry-bootstrap')
-    );
+    const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
     const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
 
     expect(bootstrapCode).toContain('"remote1/Module"');
@@ -309,9 +306,7 @@ describe('host build', () => {
       fixture: 'loaded-first-static-host',
       mfOptions: { ...HOST_BASE_MF_OPTIONS, hostInitInjectLocation: 'html' },
     });
-    const bootstrapAsset = output.output.find(
-      (item) => item.type === 'asset' && item.fileName.includes('mf-entry-bootstrap')
-    );
+    const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
 
     expect(bootstrapAsset).toBeDefined();
     const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
@@ -339,9 +334,7 @@ describe('host build', () => {
       fixture: 'basic-host',
       mfOptions: { ...HOST_BASE_MF_OPTIONS, hostInitInjectLocation: 'html' },
     });
-    const bootstrapAsset = output.output.find(
-      (item) => item.type === 'asset' && item.fileName.includes('mf-entry-bootstrap')
-    );
+    const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
     const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
     const localSharedImportMap = findChunk(output, 'localSharedImportMap');
 
@@ -365,9 +358,7 @@ describe('host build', () => {
       fixture: 'bare-remote-host',
       mfOptions: { ...HOST_BASE_MF_OPTIONS, hostInitInjectLocation: 'html' },
     });
-    const bootstrapAsset = output.output.find(
-      (item) => item.type === 'asset' && item.fileName.includes('mf-entry-bootstrap')
-    );
+    const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
     const bootstrapCode = (bootstrapAsset as unknown as { source: string }).source;
 
     expect(bootstrapCode).toMatch(
@@ -405,9 +396,7 @@ describe('host build', () => {
     const htmlAsset = getHtmlAsset(output);
     expect(htmlAsset).toBeDefined();
     expect(htmlAsset!.source as string).toMatch(bootstrapScriptRegex);
-    const bootstrapAsset = output.output.find(
-      (item) => item.type === 'asset' && item.fileName.includes('mf-entry-bootstrap')
-    );
+    const bootstrapAsset = findAsset(output, 'mf-entry-bootstrap');
     expect(bootstrapAsset?.source).toContain('const __mfHostInit = await __mfImport(');
     expect(bootstrapAsset?.source).toContain('await __mfHostInit.__tla;');
     expect(bootstrapAsset?.source).toContain('const { initHost } = __mfHostInit;');
@@ -427,9 +416,9 @@ describe('host build', () => {
       mfOptions: { ...HOST_BASE_MF_OPTIONS, hostInitInjectLocation: 'html' },
     });
     const html = getHtmlAsset(output)?.source as string;
-    const bootstrapAssets = output.output.filter(
-      (item) => item.type === 'asset' && item.fileName.includes('mf-entry-bootstrap')
-    );
+    const bootstrapAssets = output.output
+      .filter(isRollupAsset)
+      .filter((item) => item.fileName.includes('mf-entry-bootstrap'));
 
     expect(html).toContain('src="/external/external.js"');
     expect(html).not.toContain('vite-ignore');
@@ -472,9 +461,9 @@ describe('host build', () => {
     // but it's loaded through the module graph rather than an HTML script tag
     expect(getChunkNames(output).some((name) => name.includes('hostInit'))).toBe(true);
     expect(getAllChunkCode(output)).toContain('initializeSharing');
-    const entryBootstrap = output.output.find(
-      (item) => item.type === 'chunk' && item.code.includes('await initHost()')
-    );
+    const entryBootstrap = output.output
+      .filter(isRollupChunk)
+      .find((item) => item.code.includes('await initHost()'));
     expect(entryBootstrap?.code).toBeDefined();
     expect(entryBootstrap?.code).not.toMatch(
       /__mfPreloadRemote\("__mfe_internal__hostApp__mf_owner__\d+__remote1", "remote1"\)/

@@ -1,9 +1,9 @@
 import { expect, it } from 'vitest';
 import { createFederationTest } from './helpers/federation';
 
-interface TestWindow extends Window {
+type TestWindow = typeof window & {
   loadWidget(): Promise<{ urls: string[]; headLinks: number; color: string; lazyColor: string }>;
-}
+};
 
 // README "CSS inside Shadow DOM": `?url` CSS of a remote built with `base: './'`.
 it('lets an exposed module attach its ?url CSS to a ShadowRoot instead of document.head', async () => {

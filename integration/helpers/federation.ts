@@ -21,12 +21,12 @@
 import type { Page } from '@playwright/test';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import type { RollupOutput } from 'rollup';
 import {
   build,
   createServer,
   mergeConfig,
   type InlineConfig,
+  type Rollup,
   type UserConfig,
   type ViteDevServer,
 } from 'vite';
@@ -50,7 +50,7 @@ interface AppOptions extends ProjectOptions, Omit<ViteConfigOptions, 'root'> {
 
 interface App extends StaticServer {
   outDir: string;
-  output: RollupOutput['output'];
+  output: Rollup.RollupOutput['output'];
 }
 
 interface DevApp {
@@ -129,7 +129,7 @@ export async function createFederationTest() {
 
   async function app(options: AppOptions): Promise<App> {
     const config = await createApp(options);
-    const { output } = (await build(createViteConfig(config))) as unknown as RollupOutput;
+    const { output } = (await build(createViteConfig(config))) as Rollup.RollupOutput;
 
     const outDir = path.join(config.root, 'dist');
     return { ...(await serve(outDir)), outDir, output };

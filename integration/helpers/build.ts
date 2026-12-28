@@ -1,5 +1,5 @@
 import { resolve } from 'path';
-import { build, Rollup, UserConfig as ViteUserConfig } from 'vite';
+import { build, type InlineConfig, type Rollup } from 'vite';
 import { expect } from 'vitest';
 import { federation } from '../../src/index';
 import type { ModuleFederationOptions } from '../../src/utils/normalizeModuleFederationOptions';
@@ -12,7 +12,7 @@ export interface BuildFixtureOptions {
    */
   fixture?: string;
   mfOptions?: Partial<ModuleFederationOptions> | Partial<ModuleFederationOptions>[];
-  viteConfig?: Partial<ViteUserConfig>;
+  viteConfig?: InlineConfig;
 }
 
 type PlainObject = Record<string, unknown>;
@@ -54,7 +54,7 @@ export async function buildFixture(opts?: BuildFixtureOptions): Promise<Rollup.R
     mergeDefaults(options, defaultMfOptions)
   );
 
-  const defaultViteConfig: ViteUserConfig = {
+  const defaultViteConfig: InlineConfig = {
     root: resolve(FIXTURES, fixture),
     logLevel: 'silent',
     build: {

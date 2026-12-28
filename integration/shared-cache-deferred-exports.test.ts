@@ -14,7 +14,6 @@ import {
 } from '../src/virtualModules/virtualShared_preBuild';
 import { isRollupChunk } from './helpers/assertions';
 import { buildFixture, FIXTURES } from './helpers/build';
-import { findChunk, getAllChunkCode, getHtmlAsset } from './helpers/matchers';
 
 /**
  * Integration tests for the pendingShareLoads / deferred export mechanism.
