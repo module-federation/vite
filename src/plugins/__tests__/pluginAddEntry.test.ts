@@ -284,9 +284,7 @@ describe('pluginAddEntry', () => {
 
     const code = await (await request(getEntryProxy(html))).text();
 
-    expect(code).toMatch(
-      /import\("\/subpath\/@id\/(?:__x00__)?virtual:mf:[^"]*hostAutoInit[^"]*"\)/
-    );
+    expect(code).toMatch(/import\("\/subpath\/@id\/__x00__virtual:mf:[^"]*hostAutoInit[^"]*"\)/);
     expect(code).toContain('import("/subpath/src/main.ts")');
   });
 
@@ -984,7 +982,7 @@ describe('pluginAddEntry', () => {
       );
 
       const query = new URL(getEntryProxy(html), 'http://localhost').searchParams;
-      expect(query.get('init')).toMatch(/^\/@id\/virtual:mf:.*hostAutoInit/);
+      expect(query.get('init')).toMatch(/^\/@id\/__x00__virtual:mf:.*hostAutoInit/);
       expect(query.get('entry')).toBe('/_nuxt/entry.async.js');
     });
 

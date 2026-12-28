@@ -1074,7 +1074,12 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         viteConfig = config;
         const resolvedEntryPath = getEntryPath();
         if (resolvedEntryPath.startsWith('virtual:mf')) {
-          devEntryPath = config.base + VITE_ID_PREFIX.slice(1) + resolvedEntryPath;
+          // The HTML proxy bypasses Vite's import analysis. Match the resolved
+          // host init URL used by loadRemote so browsers reuse the same module.
+          const entryUrl = waitsForInit
+            ? toViteEncodedId(resolvedEntryPath)
+            : VITE_ID_PREFIX + resolvedEntryPath;
+          devEntryPath = config.base + entryUrl.slice(1);
         } else {
           // Convert absolute filesystem path to root-relative URL path.
           // On Windows, naive drive-letter stripping leaves the full directory
