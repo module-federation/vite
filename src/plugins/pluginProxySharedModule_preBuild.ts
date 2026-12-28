@@ -1150,7 +1150,8 @@ export function proxySharedModule(options: {
           ) {
             onConsumeOnlyRequire?.(shareSource);
           }
-          return this.resolve(loadSharePath, importer, { skipSelf: true });
+          // The id that the virtual module resolver returns, without another run of every resolver.
+          return { id: `\0${loadSharePath}` };
         },
       },
     },
