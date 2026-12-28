@@ -46,7 +46,7 @@ const importingRemote: PageApp = {
 };
 
 describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 }, () => {
-  it('a dynamically imported remote (#1682, #1688, #1701, #1714, #1715)', async () => {
+  it('a dynamically imported remote (#1682, #1688, #1701, #1714, #1715, #1768)', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: widget },
       host: { files: { 'main.js': showWidget } },
@@ -730,6 +730,64 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
         host/mf-runtime.js (preloaded)
         host/pendingShares.js (preloaded)
         host/remoteEntry.js (preloaded)"
+    `);
+  });
+
+  it('a remote that shares a subpath of a workspace package (#1763)', async () => {
+    const workspacePackage = {
+      files: {
+        'packages/ui/package.json': JSON.stringify({
+          name: 'ui',
+          version: '1.0.0',
+          type: 'module',
+          exports: { '.': './index.js', './button': './button.js' },
+        }),
+        'packages/ui/index.js': `export const color = 'red';`,
+        'packages/ui/button.js': `import { color } from 'ui'; export const button = color + ' button';`,
+      },
+      links: { ui: 'packages/ui' },
+    };
+
+    const requests = await recordPageLoad({
+      remotes: {
+        remote: {
+          ...workspacePackage,
+          files: {
+            ...workspacePackage.files,
+            'main.js': '',
+            'widget.js': `export { button as value } from 'ui/button';`,
+          },
+          federation: {
+            exposes: { './Widget': './widget.js' },
+            shared: { ui: singleton, 'ui/button': singleton },
+          },
+        },
+      },
+      host: {
+        ...workspacePackage,
+        files: { ...workspacePackage.files, 'main.js': `import 'ui'; ${showWidget}` },
+        federation: { shared: { ui: singleton } },
+      },
+      result: 'red button',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "15 requests in 5 round trips
+      host/index.html
+        host/__loadShare__shared.js (preloaded)
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            host/ui.js (preloaded)
+            remote/__loadShare__ui__loadShare__.js.js (preloaded)
+            remote/button.js (preloaded)
+              remote/__loadShare__shared.js (preloaded)
+              remote/widget.js (preloaded)"
     `);
   });
 
