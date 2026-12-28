@@ -1041,13 +1041,12 @@ function generateRuntimeSharedCacheSeedCode(
       for (const pkg of seedKeys) {
         const share = usedShared[pkg];
         const descriptor = __mfGetSharedCacheDescriptor(pkg, share.shareConfig?.singleton, share.version, share.scope);
-        const singletonDescriptor = __mfGetSharedCacheDescriptor(pkg, true, share.version, share.scope);
 
         if (
           preloaded.has(descriptor.canonical) ||
           __mfModuleCache.providerInit.has(descriptor.canonical) ||
           __mfReadSharedCache(__mfModuleCache.share, descriptor) !== undefined ||
-          __mfReadSharedCache(__mfModuleCache.share, singletonDescriptor) !== undefined ||
+          __mfFindCachedSingleton(pkg, share) !== undefined ||
           share.treeShaking
         ) continue;
 
@@ -1087,15 +1086,9 @@ function generateRuntimeSharedCacheSeedCode(
         ) {
           return;
         }
-        const singletonCacheDescriptor = __mfGetSharedCacheDescriptor(pkg, true, share.version, share.scope);
-        const singletonModule = __mfReadSharedCache(__mfModuleCache.share, singletonCacheDescriptor);
-        if (singletonModule !== undefined) {
-          __mfWriteSharedCache(
-            __mfModuleCache.share,
-            cacheDescriptor,
-            singletonModule,
-            __mfReadSharedCacheOwner(__mfModuleCache.share, singletonCacheDescriptor)
-          );
+        const singleton = __mfFindCachedSingleton(pkg, share);
+        if (singleton) {
+          __mfWriteSharedCache(__mfModuleCache.share, cacheDescriptor, singleton.module, singleton.owner);
           return;
         }
         ${
@@ -1857,6 +1850,27 @@ export function generateRemoteEntry(
       }
       return undefined;
     };
+    // The page-wide singleton of a package, unless this share is not a singleton and
+    // needs another version: React 18 must not run on the host's React 19 singleton.
+    const __mfFindCachedSingleton = (pkg, share) => {
+      const descriptor = __mfGetSharedCacheDescriptor(pkg, true, share.version, share.scope);
+      const module = __mfReadSharedCache(__mfModuleCache.share, descriptor);
+      if (module === undefined) return undefined;
+      const owner = __mfReadSharedCacheOwner(__mfModuleCache.share, descriptor);
+      if (!share.shareConfig?.singleton && typeof __mfSelectSharedProvider === 'function') {
+        const versions = Object.entries(initialShared[pkg] || {});
+        const owned = versions.filter(([, provider]) => provider?.from === owner);
+        // Without the owner's record any registered version may be the cached one.
+        const candidates = owned.length > 0 ? owned : versions;
+        if (
+          candidates.length > 0 &&
+          !candidates.some(([version, provider]) =>
+            __mfSelectSharedProvider({ [version]: provider }, pkg, share, '${options.shareStrategy}')
+          )
+        ) return undefined;
+      }
+      return { module, owner };
+    };
     const __mfGetPendingExternalSharedProvider = (pkg, share, versionMap) => {
       const provider = __mfGetExternalSharedProvider(pkg, share, versionMap, true);
       return provider && isWebpackProvider(provider) && !provider.lib && !provider.loaded
@@ -2501,15 +2515,9 @@ export function generateRemoteEntry(
       if (share.treeShaking) continue;
       const cacheDescriptor = __mfGetSharedCacheDescriptor(pkg, share.shareConfig?.singleton, share.version, share.scope);
       if (__mfReadSharedCache(__mfModuleCache.share, cacheDescriptor) !== undefined) continue;
-      const singletonCacheDescriptor = __mfGetSharedCacheDescriptor(pkg, true, share.version, share.scope);
-      const singletonModule = __mfReadSharedCache(__mfModuleCache.share, singletonCacheDescriptor);
-      if (singletonModule !== undefined) {
-        __mfWriteSharedCache(
-          __mfModuleCache.share,
-          cacheDescriptor,
-          singletonModule,
-          __mfReadSharedCacheOwner(__mfModuleCache.share, singletonCacheDescriptor)
-        );
+      const singleton = __mfFindCachedSingleton(pkg, share);
+      if (singleton) {
+        __mfWriteSharedCache(__mfModuleCache.share, cacheDescriptor, singleton.module, singleton.owner);
       }
     }
     ${generateRuntimeSharedCacheSeedCode(options.shareStrategy, options, command)}

@@ -332,7 +332,11 @@ function getRuntimeSeedCode(code: string) {
   const end = code.indexOf(endMarker, start);
   if (start === -1 || end === -1) throw new Error('runtime seed code not found');
   // The seed code flags the Runtime provider of a seeded share; stub the Runtime instance.
-  return `const initRes = { options: { shared: {} } };\n${rejectInitStub}${code.slice(start, end + endMarker.length)}`;
+  const findCachedSingletonCode = code.slice(
+    code.indexOf('const __mfFindCachedSingleton ='),
+    code.indexOf('const __mfGetPendingExternalSharedProvider =')
+  );
+  return `const initRes = { options: { shared: {} } };\n${rejectInitStub}${findCachedSingletonCode}${code.slice(start, end + endMarker.length)}`;
 }
 
 function getPreloadModulesCode(code: string) {
@@ -6535,12 +6539,9 @@ describe('virtualRemoteEntry', () => {
     );
 
     expect(code).toContain(
-      'const singletonCacheDescriptor = __mfGetSharedCacheDescriptor(pkg, true, share.version, share.scope);'
+      '__mfWriteSharedCache(__mfModuleCache.share, cacheDescriptor, singleton.module, singleton.owner);'
     );
-    expect(code).toContain(
-      '__mfReadSharedCacheOwner(__mfModuleCache.share, singletonCacheDescriptor)'
-    );
-    expect(code.indexOf('const singletonCacheDescriptor')).toBeLessThan(
+    expect(code.indexOf('const singleton = __mfFindCachedSingleton(pkg, share)')).toBeLessThan(
       code.indexOf(`await Promise.all(await initRes.initializeSharing('default'`)
     );
   });
