@@ -357,6 +357,10 @@ describe('virtualRuntimeInitStatus', () => {
       },
     });
 
+    expect(getSsrRuntimeRemotes(options, ['remote/Button', 'missing', 'remote'])).toEqual([
+      getRuntimeRemote('remote/Button', options).registration,
+      getRuntimeRemote('remote', options).registration,
+    ]);
     expect(getSsrRuntimeRemotes(options)).toEqual([
       {
         alias: 'remote',
