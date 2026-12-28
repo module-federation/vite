@@ -2,26 +2,52 @@ import { expect, it, onTestFinished } from 'vitest';
 import { serveDirectory } from './helpers/browser';
 import { createFederationTest } from './helpers/federation';
 
-const STATIC_IMPORT = `
-  import { className } from 'cssRemote/Widget';
-  document.querySelector('#target').className = className;
-`;
-const PRELOAD_REMOTE = `
-  import { loadRemote, preloadRemote } from '@module-federation/runtime';
-  await preloadRemote([{ nameOrAlias: 'cssRemote', exposes: ['Widget'] }]);
-  const { className } = await loadRemote('cssRemote/Widget');
-  document.querySelector('#target').className = className;
-`;
+const SOURCES = {
+  'a static import': `
+    import { className } from 'cssRemote/Widget';
+    document.querySelector('#target').className = className;
+  `,
+  'a dynamic import': `
+    import('cssRemote/Widget').then(({ className }) => {
+      document.querySelector('#target').className = className;
+    });
+  `,
+  preloadRemote: `
+    import { loadRemote, preloadRemote } from '@module-federation/runtime';
+    await preloadRemote([{ nameOrAlias: 'cssRemote', exposes: ['Widget'] }]);
+    const { className } = await loadRemote('cssRemote/Widget');
+    document.querySelector('#target').className = className;
+  `,
+};
 
-it.each([
-  { name: 'a static import', source: STATIC_IMPORT, corsCss: true, requests: 1 },
-  { name: 'preloadRemote', source: PRELOAD_REMOTE, corsCss: true, requests: 1 },
-  { name: 'preloadRemote without CORS', source: PRELOAD_REMOTE, corsCss: false, requests: 1 },
-  // The failed hint and the retry add requests, so only the applied style matters.
-  { name: 'a static import without CORS', source: STATIC_IMPORT, corsCss: false },
+interface Case {
+  css: 'default' | 'cssCodeSplit: false' | 'bundleAllCSS';
+  source: keyof typeof SOURCES;
+  corsCss: boolean;
+  shareStrategy?: 'version-first' | 'loaded-first';
+}
+
+it.each<Case>([
+  { css: 'default', source: 'a static import', corsCss: true },
+  { css: 'default', source: 'a static import', corsCss: false },
+  { css: 'default', source: 'a static import', corsCss: false, shareStrategy: 'loaded-first' },
+  { css: 'default', source: 'a dynamic import', corsCss: false },
+  // Only the manifest lists this CSS. No module of the remote loads it.
+  { css: 'cssCodeSplit: false', source: 'a static import', corsCss: true },
+  {
+    css: 'cssCodeSplit: false',
+    source: 'a static import',
+    corsCss: true,
+    shareStrategy: 'loaded-first',
+  },
+  { css: 'cssCodeSplit: false', source: 'a dynamic import', corsCss: true },
+  { css: 'bundleAllCSS', source: 'a static import', corsCss: true },
+  { css: 'bundleAllCSS', source: 'a static import', corsCss: false },
+  { css: 'bundleAllCSS', source: 'preloadRemote', corsCss: true },
+  { css: 'bundleAllCSS', source: 'preloadRemote', corsCss: false },
 ])(
-  'loads the CSS of a bundleAllCSS remote with $name',
-  async ({ source, corsCss, requests }) => {
+  'loads the CSS of a remote once ($css, $source, corsCss: $corsCss, shareStrategy: $shareStrategy)',
+  async ({ css, source, corsCss, shareStrategy }) => {
     const { app, open } = await createFederationTest();
     const { outDir } = await app({
       files: {
@@ -29,10 +55,11 @@ it.each([
         'widget.css': '.widget { color: rgb(255, 0, 0); }',
         'widget.js': 'import "./widget.css"; export const className = "widget";',
       },
+      viteConfig: { build: { cssCodeSplit: css !== 'cssCodeSplit: false' } },
       federation: {
         name: 'cssRemote',
         manifest: true,
-        bundleAllCSS: true,
+        bundleAllCSS: css === 'bundleAllCSS',
         exposes: { './Widget': './widget.js' },
       },
     });
@@ -41,10 +68,11 @@ it.each([
     const host = await app({
       files: {
         'index.html': '<p id="target"></p><script type="module" src="/app.js"></script>',
-        'app.js': source,
+        'app.js': SOURCES[source],
       },
       federation: {
         name: 'cssHost',
+        shareStrategy,
         remotes: {
           cssRemote: {
             name: 'cssRemote',
@@ -56,7 +84,7 @@ it.each([
     });
 
     const cssRequests: string[] = [];
-    const { waitFor } = await open(host, (page) => {
+    const { consoleErrors, pageErrors, waitFor } = await open(host, (page) => {
       page.on('request', (request) => {
         if (request.url().endsWith('.css')) cssRequests.push(request.url());
       });
@@ -65,7 +93,8 @@ it.each([
       () => getComputedStyle(document.querySelector('#target')!).color === 'rgb(255, 0, 0)'
     );
 
-    if (requests) expect(cssRequests).toHaveLength(requests);
+    expect(cssRequests).toHaveLength(1);
+    expect([...consoleErrors, ...pageErrors]).toEqual([]);
   },
   45_000
 );
