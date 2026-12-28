@@ -1,0 +1,922 @@
+/**
+ * Shows the waterfall of requests that a page needs to load its remotes.
+ *
+ * A request is indented below the one whose response made the page send it. Every level is a round
+ * trip, and requests on the same level are sent at the same time. A failing snapshot means that
+ * loading changed. Fewer requests or levels are an improvement, more make the page slower. If the
+ * change is intended, update the snapshots with
+ * `pnpm vitest run integration/requests-browser.test.ts -u`.
+ *
+ * To add a case, copy a test, describe its apps and leave `toMatchInlineSnapshot()` empty. Vitest
+ * fills it in. The pull requests in a title are changes that the test keeps from regressing.
+ *
+ * Bundlers split chunks differently, so this only runs with Vite 8.
+ */
+import { version } from 'vite';
+import { describe, expect, it } from 'vitest';
+import { formatRequests } from './helpers/requests';
+import {
+  load,
+  main,
+  sharingHost,
+  sharingRemote,
+  showStaticWidget,
+  showWidget,
+  widget,
+  type App,
+} from './helpers/scenarios';
+import { pkg } from './helpers/workspace';
+
+const REACT = 'examples/vite-webpack-rspack/remote/node_modules';
+const singleton = { singleton: true };
+const reactShares = { react: singleton, 'react-dom': singleton };
+
+const importingRemote: App = {
+  files: {
+    ...main(''),
+    'first.js': `import { middle } from './middle.js'; export const value = 'first ' + middle;`,
+    'second.js': `import { middle } from './middle.js'; export const value = 'second ' + middle;`,
+    'third.js': `import { deep } from './deep.js'; export const value = 'third ' + deep;`,
+    'middle.js': `import { deep } from './deep.js'; export const middle = 'middle ' + deep;`,
+    'deep.js': `export const deep = 'deep';`,
+  },
+  federation: {
+    exposes: { './First': './first.js', './Second': './second.js', './Third': './third.js' },
+  },
+};
+
+describe.runIf(Number.parseInt(version) >= 8)('requests for', () => {
+  it('a remote (#1682, #1688, #1701, #1714, #1715)', async () => {
+    const requests = await load({
+      remotes: { remote: widget },
+      host: { files: main(showWidget) },
+      result: 'widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "10 requests in 4 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            remote/widget.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('a statically imported remote with a manifest (#1716, #1725, #1726)', async () => {
+    const requests = await load({
+      entry: 'mf-manifest.json',
+      remotes: { remote: widget },
+      host: { files: main(showStaticWidget) },
+      result: 'widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "11 requests in 3 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/mf-manifest.json (preloaded)
+          remote/mf-runtime.js (preloaded)
+          remote/remoteEntry.js
+          remote/widget.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('two remotes (#1701)', async () => {
+    const requests = await load({
+      remotes: { one: widget, two: widget },
+      host: {
+        files: main(`Promise.all([import('one/Widget'), import('two/Widget')])
+          .then((modules) => show(modules.map(({ value }) => value).join(' ')));`),
+      },
+      result: 'widget widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "13 requests in 4 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        one/remoteEntry.js (preloaded)
+          one/mf-runtime.js
+        two/remoteEntry.js (preloaded)
+          two/mf-runtime.js
+            one/widget.js (preloaded)
+            two/widget.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('a remote that the page does not need yet (#1000, #1162)', async () => {
+    const requests = await load({
+      remotes: { remote: widget, later: widget },
+      host: {
+        files: main(`document.onclick = () => import('later/Widget'); ${showWidget}`),
+        federation: { shareStrategy: 'loaded-first' },
+      },
+      result: 'widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "10 requests in 5 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+          remote/remoteEntry.js
+            remote/mf-runtime.js
+              remote/widget.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('a lazy page of the host that imports a remote', async () => {
+    const requests = await load({
+      remotes: { remote: widget },
+      host: {
+        files: {
+          ...main(`import('./page.js').then(({ page }) => show(page));`),
+          'page.js': `import { value } from 'remote/Widget'; export const page = value;`,
+        },
+      },
+      result: 'widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "11 requests in 5 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            remote/widget.js (preloaded)
+              host/page.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('a host that starts federation in its entry script (#1550)', async () => {
+    const requests = await load({
+      remotes: { remote: widget },
+      host: { files: main(showWidget), federation: { hostInitInjectLocation: 'entry' } },
+      result: 'widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "10 requests in 4 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/main.js (preloaded)
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            remote/widget.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('a remote that loads another remote', async () => {
+    const requests = await load({
+      remotes: {
+        inner: widget,
+        outer: {
+          uses: ['inner'],
+          files: {
+            ...main(''),
+            'widget.js': `import { value as inner } from 'inner/Widget';
+              export const value = 'outer ' + inner;`,
+          },
+          federation: { exposes: { './Widget': './widget.js' } },
+        },
+      },
+      host: { files: main(`import('outer/Widget').then(({ value }) => show(value));`) },
+      result: 'outer widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "15 requests in 5 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        inner/remoteEntry.js (preloaded)
+          inner/mf-runtime.js
+        outer/remoteEntry.js (preloaded)
+          outer/mf-runtime.js
+            outer/__loadRemote__.js (preloaded)
+            outer/hostInit.js (preloaded)
+              inner/widget.js (preloaded)
+            outer/widget.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('an expose with nested imports, and then a second expose (#1675)', async () => {
+    const requests = await load({
+      remotes: { remote: importingRemote },
+      host: {
+        files: main(`(async () => {
+          const first = await import('remote/First');
+          const second = await import('remote/Second');
+          show(first.value + ', ' + second.value);
+        })();`),
+      },
+      result: 'first middle deep, second middle deep',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "13 requests in 5 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            remote/deep.js (preloaded)
+            remote/first.js (preloaded)
+            remote/middle.js (preloaded)
+              remote/second.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('two exposes at the same time (#1675)', async () => {
+    const requests = await load({
+      remotes: { remote: importingRemote },
+      host: {
+        files: main(`Promise.all([import('remote/First'), import('remote/Third')])
+          .then((modules) => show(modules.map(({ value }) => value).join(', ')));`),
+      },
+      result: 'first middle deep, third deep',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "13 requests in 4 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            remote/deep.js (preloaded)
+            remote/first.js (preloaded)
+            remote/middle.js (preloaded)
+            remote/third.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('a remote with a hashed entry (#1726)', async () => {
+    const requests = await load({
+      entry: 'mf-manifest.json',
+      remotes: {
+        remote: {
+          ...widget,
+          federation: { ...widget.federation, filename: 'assets/remoteEntry-[hash].js' },
+        },
+      },
+      host: { files: main(showWidget) },
+      result: 'widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "11 requests in 4 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/mf-manifest.json (preloaded)
+          remote/mf-runtime.js
+          remote/remoteEntry.js
+            remote/widget.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('a lazy part of an expose', async () => {
+    const requests = await load({
+      remotes: {
+        remote: {
+          files: {
+            ...main(''),
+            'widget.js': `export const value = import('./page.js').then(({ page }) => page);`,
+            'page.js': `import './page.css'; import { text } from './text.js'; export const page = text;`,
+            'text.js': `export const text = 'page';`,
+            'page.css': 'body { color: red }',
+          },
+          federation: { exposes: { './Widget': './widget.js' } },
+        },
+      },
+      host: {
+        files: main(`import('remote/Widget').then(async ({ value }) => show(await value));`),
+      },
+      result: 'page',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "12 requests in 5 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            remote/widget.js (preloaded)
+              remote/page.css
+              remote/page.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('a remote with a vendor chunk and shares (#1654)', async () => {
+    const requests = await load({
+      remotes: {
+        remote: {
+          fixture: 'chained-shares-remote',
+          files: {
+            ...pkg('format', { type: 'module' }, { 'index.js': `export const format = String;` }),
+            'widget.js': `import { format } from 'format';
+              import { describe } from 'gamma';
+              export const value = format(describe());`,
+          },
+          federation: { ...sharingRemote.federation, exposes: { './Widget': './widget.js' } },
+          viteConfig: {
+            build: {
+              rolldownOptions: {
+                output: { codeSplitting: { groups: [{ name: 'vendor', test: /node_modules/ }] } },
+              },
+            },
+          },
+        },
+      },
+      host: { files: main(showWidget) },
+      result: 'alpha beta gamma',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "16 requests in 5 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            remote/__loadShare__shared.js (preloaded)
+            remote/__prebuild__alpha__prebuild__.js (preloaded)
+            remote/__prebuild__beta__prebuild__.js (preloaded)
+            remote/__prebuild__gamma__prebuild__.js (preloaded)
+            remote/rolldown-runtime.js (preloaded)
+              remote/vendor.js (preloaded)
+              remote/widget.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('a remote and a host without module preloading (#940)', async () => {
+    const requests = await load({
+      remotes: { remote: { ...importingRemote, viteConfig: { build: { modulePreload: false } } } },
+      host: {
+        files: main(`import('remote/First').then(({ value }) => show(value));`),
+        viteConfig: { build: { modulePreload: false } },
+      },
+      result: 'first middle deep',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "12 requests in 10 round trips
+      host/index.html
+        host/mf-entry-bootstrap-0.js
+          host/hostInit.js
+            host/mf-runtime.js
+              host/remoteEntry.js
+                host/pendingShares.js
+                  host/index.js
+                    remote/first.js
+                      remote/middle.js
+                        remote/deep.js
+          remote/remoteEntry.js
+            remote/mf-runtime.js"
+    `);
+  }, 30_000);
+
+  it('two exposes that import the same script and stylesheet (#1725)', async () => {
+    const requests = await load({
+      entry: 'mf-manifest.json',
+      remotes: {
+        remote: {
+          files: {
+            ...main(''),
+            'one.js': `import './shared.js'; export const one = 'one';`,
+            'two.js': `import './shared.js'; export const two = 'two';`,
+            'shared.js': `import './style.css'; console.log('shared');`,
+            'style.css': 'body { color: red }',
+          },
+          federation: { exposes: { './One': './one.js', './Two': './two.js' } },
+        },
+      },
+      host: {
+        files: main(`import { one } from 'remote/One';
+          import { two } from 'remote/Two';
+          show(one + ' ' + two);`),
+      },
+      result: 'one two',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "14 requests in 3 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/mf-manifest.json (preloaded)
+          remote/mf-runtime.js (preloaded)
+          remote/one.js (preloaded)
+          remote/remoteEntry.js
+          remote/shared.css (preloaded)
+          remote/shared.js (preloaded)
+          remote/two.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('the stylesheet of a bundleAllCSS remote (#1752)', async () => {
+    const requests = await load({
+      entry: 'mf-manifest.json',
+      remotes: {
+        remote: {
+          files: {
+            ...main(''),
+            'widget.js': `import './widget.css'; export const value = 'widget';`,
+            'widget.css': 'body { color: red }',
+          },
+          federation: { exposes: { './Widget': './widget.js' }, bundleAllCSS: true },
+        },
+      },
+      host: { files: main(showStaticWidget) },
+      result: 'widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "12 requests in 3 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/mf-manifest.json (preloaded)
+          remote/mf-runtime.js (preloaded)
+          remote/remoteEntry.js
+          remote/widget.css (preloaded)
+          remote/widget.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('shares that import the same stylesheet (#1681)', async () => {
+    const requests = await load({
+      remotes: {
+        remote: {
+          fixture: 'styled-shares-remote',
+          federation: {
+            exposes: { './Widget': './exposed-module.js' },
+            shared: { base: {}, card: {}, dialog: {} },
+          },
+        },
+      },
+      host: { files: main(showWidget) },
+      result: 'base card base dialog',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "16 requests in 6 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            remote/__loadShare__shared.js (preloaded)
+            remote/__prebuild__base__prebuild__.js (preloaded)
+            remote/__prebuild__card__prebuild__.js (preloaded)
+            remote/__prebuild__dialog__prebuild__.js (preloaded)
+            remote/rolldown-runtime.js (preloaded)
+              remote/theme.css
+                remote/exposed-module.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('shares that only the remote has (#1668)', async () => {
+    const requests = await load({
+      remotes: { remote: sharingRemote },
+      host: { files: main(showWidget) },
+      result: 'alpha beta gamma',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "15 requests in 5 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            remote/__loadShare__shared.js (preloaded)
+            remote/__prebuild__alpha__prebuild__.js (preloaded)
+            remote/__prebuild__beta__prebuild__.js (preloaded)
+            remote/__prebuild__gamma__prebuild__.js (preloaded)
+            remote/rolldown-runtime.js (preloaded)
+              remote/exposed-module.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('shares that only the host has', async () => {
+    const requests = await load({
+      remotes: {
+        remote: {
+          ...sharingRemote,
+          federation: {
+            ...sharingRemote.federation,
+            shared: Object.fromEntries(
+              ['alpha', 'beta', 'gamma'].map((name) => [name, { import: false, singleton: true }])
+            ),
+          },
+        },
+      },
+      host: sharingHost('1.1.0', showWidget),
+      result: 'alpha beta gamma',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "16 requests in 6 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            remote/localSharedImportMap.js (preloaded)
+              host/__loadShare__shared.js (preloaded)
+              host/__prebuild__alpha__prebuild__.js (preloaded)
+              host/__prebuild__beta__prebuild__.js (preloaded)
+              host/__prebuild__gamma__prebuild__.js (preloaded)
+              host/rolldown-runtime.js (preloaded)
+                remote/exposed-module.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('newer shares of the host (#1675, #1723)', async () => {
+    const requests = await load({
+      remotes: { remote: sharingRemote },
+      host: sharingHost('1.1.0', showWidget),
+      result: 'alpha beta gamma',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "16 requests in 5 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            host/__loadShare__shared.js (preloaded)
+            host/__prebuild__alpha__prebuild__.js (preloaded)
+            host/__prebuild__beta__prebuild__.js (preloaded)
+            host/__prebuild__gamma__prebuild__.js (preloaded)
+            host/rolldown-runtime.js (preloaded)
+              remote/__loadShare__shared.js (preloaded)
+              remote/exposed-module.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('newer shares of the host with a manifest (#1676, #1723, #1725)', async () => {
+    const requests = await load({
+      entry: 'mf-manifest.json',
+      remotes: { remote: sharingRemote },
+      host: sharingHost('1.1.0', showStaticWidget),
+      result: 'alpha beta gamma',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "17 requests in 4 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/mf-manifest.json (preloaded)
+          remote/__loadShare__shared.js (preloaded)
+          remote/exposed-module.js (preloaded)
+          remote/mf-runtime.js (preloaded)
+          remote/remoteEntry.js
+            host/__loadShare__shared.js (preloaded)
+            host/__prebuild__alpha__prebuild__.js (preloaded)
+            host/__prebuild__beta__prebuild__.js (preloaded)
+            host/__prebuild__gamma__prebuild__.js (preloaded)
+            host/rolldown-runtime.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('shares that the host uses itself', async () => {
+    const requests = await load({
+      remotes: { remote: sharingRemote },
+      host: sharingHost('1.1.0', `import 'gamma'; ${showWidget}`),
+      result: 'alpha beta gamma',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "16 requests in 5 round trips
+      host/index.html
+        host/__loadShare__shared.js (preloaded)
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            host/__prebuild__alpha__prebuild__.js (preloaded)
+            host/__prebuild__beta__prebuild__.js (preloaded)
+            host/__prebuild__gamma__prebuild__.js (preloaded)
+            host/rolldown-runtime.js (preloaded)
+              remote/__loadShare__shared.js (preloaded)
+              remote/exposed-module.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('a shared subpath that nobody imports (#1631)', async () => {
+    const requests = await load({
+      host: {
+        files: {
+          ...main(`import { button } from 'ui'; show(button);`),
+          ...pkg(
+            'ui',
+            { version: '1.0.0', type: 'module', dependencies: { theme: '1.0.0' } },
+            {
+              'index.js': `import { color } from 'theme'; export const button = color + ' button';`,
+            }
+          ),
+          ...pkg(
+            'theme',
+            { version: '1.0.0', type: 'module' },
+            {
+              'index.js': `export const color = 'red';`,
+              'unused.js': `export const unused = 'unused';`,
+            }
+          ),
+        },
+        federation: {
+          shared: { ui: singleton, theme: singleton, 'theme/unused.js': singleton },
+        },
+      },
+      result: 'red button',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "9 requests in 2 round trips
+      host/index.html
+        host/__loadShare__theme__loadShare__.js.js (preloaded)
+        host/__loadShare__ui__loadShare__.js.js (preloaded)
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('eager shares of the host (#1180)', async () => {
+    const requests = await load({
+      remotes: { remote: sharingRemote },
+      host: {
+        ...sharingHost('1.1.0', showWidget),
+        federation: {
+          shared: Object.fromEntries(
+            ['alpha', 'beta', 'gamma'].map((name) => [
+              name,
+              { version: '1.1.0', eager: true, singleton: true },
+            ])
+          ),
+        },
+      },
+      result: 'alpha beta gamma',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "14 requests in 4 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/loadShare-eager.js (preloaded)
+        host/localSharedImportMap.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        host/rolldown-runtime.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            remote/__loadShare__shared.js (preloaded)
+            remote/exposed-module.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('shares that are not singletons', async () => {
+    const requests = await load({
+      remotes: {
+        remote: {
+          ...sharingRemote,
+          federation: { ...sharingRemote.federation, shared: ['alpha', 'beta', 'gamma'] },
+        },
+      },
+      host: {
+        ...sharingHost('1.1.0', `import 'gamma'; ${showWidget}`),
+        federation: { shared: ['alpha', 'beta', 'gamma'] },
+      },
+      result: 'alpha beta gamma',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "14 requests in 4 round trips
+      host/index.html
+        host/__loadShare__alpha__loadShare__.js.js (preloaded)
+        host/__loadShare__beta__loadShare__.js.js (preloaded)
+        host/__loadShare__gamma__loadShare__.js.js (preloaded)
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            remote/__loadShare__shared.js (preloaded)
+            remote/exposed-module.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('a lazy page of the host that uses newer shares of the remote (#1723, #1744)', async () => {
+    const requests = await load({
+      remotes: { remote: sharingRemote },
+      host: {
+        ...sharingHost('0.9.0', ''),
+        files: {
+          ...main(`import('./page.js').then(({ value }) => show(value));`),
+          'page.js': `import { describe } from 'gamma'; export const value = describe();`,
+        },
+      },
+      result: 'alpha beta gamma',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "16 requests in 5 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            remote/__loadShare__shared.js (preloaded)
+            remote/__prebuild__alpha__prebuild__.js (preloaded)
+            remote/__prebuild__beta__prebuild__.js (preloaded)
+            remote/__prebuild__gamma__prebuild__.js (preloaded)
+            remote/rolldown-runtime.js (preloaded)
+              host/__loadShare__shared.js (preloaded)
+              host/page.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('a remote that is opened on its own', async () => {
+    const requests = await load({
+      host: {
+        ...sharingRemote,
+        files: main(`import { value } from './exposed-module.js'; show(value);`),
+      },
+      result: 'alpha beta gamma',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "14 requests in 3 round trips
+      host/index.html
+        host/__loadShare__shared.js (preloaded)
+        host/exposed-module.js (preloaded)
+        host/exposed-module.js (preloaded)
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+          host/__prebuild__alpha__prebuild__.js (preloaded)
+          host/__prebuild__beta__prebuild__.js (preloaded)
+          host/__prebuild__gamma__prebuild__.js (preloaded)
+          host/rolldown-runtime.js (preloaded)"
+    `);
+  }, 30_000);
+
+  it('a React component (#1727)', async () => {
+    const requests = await load({
+      entry: 'mf-manifest.json',
+      remotes: {
+        remote: {
+          nodeModules: REACT,
+          files: {
+            ...main(''),
+            'widget.js': `import { createElement, useState } from 'react';
+              export function Widget() {
+                const [text] = useState('widget');
+                return createElement('p', null, text);
+              }`,
+          },
+          federation: { exposes: { './Widget': './widget.js' }, shared: reactShares },
+        },
+      },
+      host: {
+        nodeModules: REACT,
+        files: main(`import { createElement } from 'react';
+          import { flushSync } from 'react-dom';
+          import { createRoot } from 'react-dom/client';
+          import { Widget } from 'remote/Widget';
+          const element = document.createElement('div');
+          flushSync(() => createRoot(element).render(createElement(Widget)));
+          show(element.textContent);`),
+        federation: { shared: reactShares },
+      },
+      result: 'widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "16 requests in 3 round trips
+      host/index.html
+        host/__loadShare__react__loadShare__.js.js (preloaded)
+        host/__loadShare__react_mf_2_dom__loadShare__.js.js (preloaded)
+        host/__loadShare__react_mf_2_dom_mf_1_client__loadShare__.js.js (preloaded)
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        host/rolldown-runtime.js (preloaded)
+        remote/mf-manifest.json (preloaded)
+          remote/__loadShare__shared.js (preloaded)
+          remote/mf-runtime.js (preloaded)
+          remote/remoteEntry.js
+          remote/widget.js (preloaded)"
+    `);
+  }, 30_000);
+});
