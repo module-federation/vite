@@ -2155,11 +2155,20 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         config.optimizeDeps.needsInterop ||= [];
       },
       configResolved(config) {
-        const include = config.optimizeDeps?.include;
-        const exclude = config.optimizeDeps?.exclude;
-        if (!include?.length || !exclude?.length) return;
+        const { include, exclude } = config.optimizeDeps ?? {};
+        if (!include?.length) return;
         const included = new Set(include);
-        config.optimizeDeps.exclude = exclude.filter((dep) => !included.has(dep));
+        if (exclude) config.optimizeDeps.exclude = exclude.filter((dep) => !included.has(dep));
+
+        // Vite resolves `include` as if index.html imported it: `react` would find `<root>/react.js`.
+        // Left out, the installed package is optimized once a module imports it.
+        const isProjectFile = (dep: string) =>
+          ['', ...config.resolve.extensions].some((ext) =>
+            existsSync(path.join(config.root, dep + ext))
+          );
+        config.optimizeDeps.include = include.filter(
+          (dep) => !(findSharedKey(dep, shared) && isProjectFile(dep))
+        );
       },
     },
     ...loadPluginDts(options),
