@@ -1681,6 +1681,9 @@ describe('pluginAddEntry', () => {
       // standalone app entry, and the entry itself stay out of the warmup.
       expect(warmed.join()).not.toMatch(/__loadShare__|__prebuild__|__loadRemote__|other/);
       expect(warmed).not.toContain('mf/remoteEntry.js');
+      // So do its static imports: WebKit would download them a second time.
+      expect(remoteEntry.imports.length).toBeGreaterThan(0);
+      expect(warmed.filter((file) => remoteEntry.imports.includes(file))).toEqual([]);
       const app = output.find((file) => file.type === 'chunk' && file.name === 'index');
       expect(warmed).not.toContain(app!.fileName);
     });

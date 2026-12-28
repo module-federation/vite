@@ -319,8 +319,11 @@ function appendInitWarmup(
     .filter((chunk) => chunk.fileName !== entryFileName && isSeed(chunk));
   const lastSlash = entryFileName.lastIndexOf('/');
   const entryDir = lastSlash !== -1 ? entryFileName.slice(0, lastSlash + 1) : '';
+  // The entry's static imports are loaded before this code runs. Chromium ignores a
+  // preload for them, but WebKit downloads them again and warns that they are unused.
+  const loaded = new Set(collectPreloadChunkFiles(chunksByFileName, [entryChunk]));
   const files = collectPreloadChunkFiles(chunksByFileName, seeds, excludeFromClosure)
-    .filter((file) => file !== entryFileName)
+    .filter((file) => !loaded.has(file))
     .map((file) => rebaseImport(file, entryDir));
   if (files.length === 0) return;
   entryChunk.code += `
@@ -334,6 +337,27 @@ if (typeof document !== 'undefined' && document.head) {
       document.head.appendChild(__mfWarmupLink);
     }
   } catch (__mfWarmupError) {}
+}
+`;
+}
+
+// The manifest lists the remote entry's static imports with every expose, so the runtime preloads
+// them on loadRemote(), when the entry has loaded them already. WebKit then downloads them again.
+// Record them in the runtime's own list of requested files, which it checks before a preload.
+function markRemoteEntryImportsAsPreloaded(bundle: Rollup.OutputBundle, fileName: string) {
+  const chunks = getChunksByFileName(bundle);
+  const entry = chunks.get(fileName);
+  if (!entry) return;
+
+  const directory = path.posix.dirname(fileName);
+  const files = collectPreloadChunkFiles(chunks, [entry])
+    .filter((file) => file !== fileName)
+    .map((file) => path.posix.relative(directory, file));
+  if (!files.length) return;
+
+  entry.code += `
+for (const __mfLoadedPath of ${JSON.stringify(files)}) {
+  globalThis.__FEDERATION__?.__PRELOADED_ASSETS__?.add(new URL(__mfLoadedPath, import.meta.url).href);
 }
 `;
 }
@@ -1405,6 +1429,9 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
               (chunk) => REMOTE_ENTRY_WARMUP_CHUNKS.some((match) => match(chunk.name)),
               isRemoteWarmupExcluded
             );
+            if (federationOptions.manifest) {
+              markRemoteEntryImportsAsPreloaded(bundle, remoteEntryFile);
+            }
           }
         }
         // Server-rendered documents have no HTML asset to rewrite. Expose the
