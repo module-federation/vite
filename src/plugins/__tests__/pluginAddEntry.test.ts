@@ -204,6 +204,31 @@ describe('pluginAddEntry', () => {
     expect(await response.text()).toMatch(/export \{[^}]*\binit\b/);
   });
 
+  it.each(['drums.js', 'drums-[hash].js'])(
+    'serves a manifest whose name starts with the %s dev entry name',
+    async (filename) => {
+      const { request } = await listen({
+        federation: { filename, manifest: { fileName: 'drums.json' } },
+      });
+
+      const manifest = await request('/drums.json?t=1');
+      const entry = await request('/drums.js?t=1');
+
+      expect(manifest.headers.get('content-type')).toBe('application/json');
+      expect(await manifest.json()).toHaveProperty('metaData');
+      expect(entry.headers.get('content-type')).toBe('text/javascript');
+      expect(await entry.text()).toMatch(/export \{[^}]*\binit\b/);
+    }
+  );
+
+  it('serves the dev entry for a filename without an extension', async () => {
+    const { request } = await listen({ federation: { filename: 'remoteEntry' } });
+
+    const response = await request('/remoteEntry.js');
+
+    expect(await response.text()).toMatch(/export \{[^}]*\binit\b/);
+  });
+
   it('serves the dev remoteEntry.js to HEAD requests', async () => {
     const methods: (string | undefined)[] = [];
     const { request } = await listen(
