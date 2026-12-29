@@ -2489,7 +2489,7 @@ describe('pluginProxySharedModule_preBuild', () => {
     expect(writePreBuildLibPathMock).toHaveBeenCalledTimes(1);
     expect(addUsedSharesMock).toHaveBeenCalledTimes(1);
     expect(writeLocalSharedImportMapMock).toHaveBeenCalledTimes(1);
-    expect(refreshHostAutoInitMock).toHaveBeenCalledTimes(1);
+    expect(refreshHostAutoInitMock).not.toHaveBeenCalled();
     expect(resolveMock).toHaveBeenCalledTimes(2);
   });
 

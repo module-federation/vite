@@ -695,7 +695,6 @@ export function proxySharedModule(options: {
     }
     addUsedShares(shareSource, federationOptions);
     writeLocalSharedImportMap(federationOptions);
-    refreshHostAutoInit(federationOptions);
   };
   const observeSharedImport: SharedImportObserver = (shareSource, aliasedImport) => {
     const key = findSharedKey(shareSource, shared);
