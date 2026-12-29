@@ -81,7 +81,7 @@ export function isAbsoluteUrl(src: string): boolean {
 // Only ever used with String.prototype.replace, which resets lastIndex.
 const HASH_PLACEHOLDER_RE = /(?:[._-]?\[hash(?::\d+)?\])/g;
 
-function hasFileExtension(fileName: string): boolean {
+export function hasFileExtension(fileName: string): boolean {
   const baseName = fileName.slice(
     Math.max(fileName.lastIndexOf('/'), fileName.lastIndexOf('\\')) + 1
   );

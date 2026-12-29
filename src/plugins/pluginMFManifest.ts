@@ -33,7 +33,7 @@ import {
   processModuleAssets,
   type AssetMap,
 } from '../utils/cssModuleHelpers';
-import { resolvePublicPath } from '../utils/pathNormalization';
+import { isDevFileRequest, resolvePublicPath } from '../utils/pathNormalization';
 import { normalizePathForImport, resolveHashPlaceholderFileName } from '../utils/buildPaths';
 import { DEFAULT_PUBLIC_TYPES_FOLDER } from '../utils/dtsConstants';
 import { normalizeVirtualModuleId } from '../utils/VirtualModule';
@@ -295,7 +295,7 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
           if (
             devRemoteEntryFile !== filename &&
             isRemoteContainer(mfOptions) &&
-            req.url?.startsWith((viteConfig.base + devRemoteEntryFile).replace(/^\/?/, '/'))
+            isDevFileRequest(req.url, viteConfig.base, devRemoteEntryFile)
           ) {
             req.url = req.url.replace(devRemoteEntryFile, filename);
             next();

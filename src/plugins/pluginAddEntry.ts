@@ -1,4 +1,4 @@
-import { stripQueryAndHash, toRelativeImport } from '../utils/pathNormalization';
+import { isDevFileRequest, stripQueryAndHash, toRelativeImport } from '../utils/pathNormalization';
 import * as fs from 'fs';
 import * as path from 'node:path';
 import { isCSSRequest, type Environment, type Rolldown, type Rollup, type UserConfig } from 'vite';
@@ -1137,16 +1137,13 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
             return;
           }
           const devFileName = resolveHashPlaceholderFileName(fileName);
-          if (
-            devFileName !== fileName &&
-            req.url?.startsWith((viteConfig.base + devFileName).replace(/^\/?/, '/'))
-          ) {
+          if (devFileName !== fileName && isDevFileRequest(req.url, viteConfig.base, devFileName)) {
             req.url = req.url.replace(devFileName, fileName);
           }
           if (isBundledDevRemote) {
             renameBundledDevRuntime(req, res, federationOptions.name);
           }
-          if (req.url && req.url.startsWith((viteConfig.base + fileName).replace(/^\/?/, '/'))) {
+          if (isDevFileRequest(req.url, viteConfig.base, fileName)) {
             if (isBundledDevRemote) {
               // The facade imports the generated chunk, which Vite serves from
               // memory only once the initial bundle is stored.

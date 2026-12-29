@@ -1,5 +1,5 @@
 import * as path from 'node:path';
-import { isHttpUrl, normalizePathForImport } from './buildPaths';
+import { hasFileExtension, isHttpUrl, normalizePathForImport } from './buildPaths';
 import type { NormalizedModuleFederationOptions } from './normalizeModuleFederationOptions';
 
 const COMMON_SHARED_SUBPATHS = Object.assign(Object.create(null) as Record<string, string[]>, {
@@ -110,6 +110,22 @@ export function stripQueryAndHash(id: string): string {
   const endIndex =
     queryIndex === -1 ? hashIndex : hashIndex === -1 ? queryIndex : Math.min(queryIndex, hashIndex);
   return endIndex === -1 ? id : id.slice(0, endIndex);
+}
+
+/**
+ * Whether a dev request asks for exactly `fileName`, ignoring query and hash.
+ * A prefix match would also catch siblings such as `drums.json` for `drums.js`.
+ * Names without an extension also answer to `.js`.
+ */
+export function isDevFileRequest(
+  url: string | undefined,
+  base: string,
+  fileName: string
+): url is string {
+  if (!url) return false;
+  const requested = stripQueryAndHash(url);
+  const expected = (base + fileName).replace(/^\/?/, '/');
+  return requested === expected || (!hasFileExtension(fileName) && requested === `${expected}.js`);
 }
 
 export function stripViteFsPrefix(id: string): string {
