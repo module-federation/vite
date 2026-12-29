@@ -1260,7 +1260,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       );
 
       if (expected === 'loadShare') {
-        expect(resolution).toEqual({ id: '/resolved/mock-import-id' });
+        expect(resolution).toEqual({ id: '\0mock-import-id' });
         expect(writeLoadShareModuleMock).toHaveBeenCalled();
       } else {
         expect(resolution).toBe('/repo/apps/remote/node_modules/react/index.js');
@@ -1321,7 +1321,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       { isEntry: false }
     );
 
-    expect(resolution).toEqual({ id: '/resolved/mock-import-id' });
+    expect(resolution).toEqual({ id: '\0mock-import-id' });
     expect(resolution).not.toBe('/repo/apps/remote/node_modules/react/index.js');
     expect(writeLoadShareModuleMock).toHaveBeenCalled();
   });
@@ -1816,7 +1816,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       { isEntry: false }
     );
 
-    expect(resolution).toEqual({ id: '/resolved/mock-import-id' });
+    expect(resolution).toEqual({ id: '\0mock-import-id' });
     expect(writeLoadShareModuleMock).toHaveBeenCalled();
     existsSyncMock.mockReset().mockReturnValue(false);
     readFileSyncMock.mockReset().mockReturnValue('{}');
@@ -2303,7 +2303,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       { isEntry: false }
     );
 
-    expect(resolution).toEqual({ id: '/resolved/mock-import-id' });
+    expect(resolution).toEqual({ id: '\0mock-import-id' });
   });
 
   it('keeps imports of its own package except root imports from a public subpath', () => {
@@ -2490,7 +2490,7 @@ describe('pluginProxySharedModule_preBuild', () => {
     expect(addUsedSharesMock).toHaveBeenCalledTimes(1);
     expect(writeLocalSharedImportMapMock).toHaveBeenCalledTimes(1);
     expect(refreshHostAutoInitMock).not.toHaveBeenCalled();
-    expect(resolveMock).toHaveBeenCalledTimes(2);
+    expect(resolveMock).not.toHaveBeenCalled();
   });
 
   it('skips prebuild for import: false shared deps in configResolved', () => {
