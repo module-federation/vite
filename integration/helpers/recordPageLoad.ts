@@ -15,8 +15,10 @@
  * is no limit of six connections per server as with HTTP/1.1.
  *
  * `file` is the name without its hash and the generated prefix of virtual modules. `preloaded` tells
- * whether the page has a preload link for the request. `formatRequests()` turns the requests into a
- * tree for a snapshot, and `countRequests()` into the first line of it.
+ * whether the page has a preload link for the request. `preloadedLate` tells whether the page only adds
+ * one after the file has loaded. Chrome ignores such a link, but WebKit downloads the file again.
+ * `formatRequests()` turns the requests into a tree for a snapshot, and `countRequests()` into the first
+ * line of it.
  *
  * `widget` is a remote without shares. `sharingRemote` and `sharingHost()` share packages that import
  * each other: `gamma` imports `beta`, and `beta` imports `alpha`. `chainedShares()` configures all
@@ -35,6 +37,12 @@ export type PageApp = Omit<AppOptions, 'federation' | 'remotes'> & {
   federation?: Partial<AppOptions['federation']>;
 };
 
+declare global {
+  interface Window {
+    preloads: string[];
+  }
+}
+
 interface PageLoad {
   entry?: 'remoteEntry.js' | 'mf-manifest.json';
   remotes?: Record<string, PageApp & { uses?: string[] }>;
@@ -50,6 +58,7 @@ interface RecordedRequest {
   type: string;
   status: number;
   preloaded: boolean;
+  preloadedLate: boolean;
   after?: RecordedRequest;
   round: number;
 }
@@ -63,14 +72,21 @@ const getName = ({ app, file }: RecordedRequest) => `${app}/${file}`;
 
 const byName = (a: RecordedRequest, b: RecordedRequest) => getName(a).localeCompare(getName(b));
 
+// Links are recorded when they are added, because the runtime removes its own once they have loaded.
+function recordPreloads() {
+  window.preloads = [];
+
+  new MutationObserver((records) => {
+    for (const node of records.flatMap(({ addedNodes }) => [...addedNodes]))
+      if (node instanceof HTMLLinkElement && /^(module)?preload$/.test(node.rel))
+        window.preloads.push(node.href);
+  }).observe(document, { childList: true, subtree: true });
+}
+
 async function getPreloadsWhenIdle() {
   await new Promise((resolve) => requestIdleCallback(resolve, { timeout: 1000 }));
 
-  const links = document.querySelectorAll<HTMLLinkElement>(
-    '[rel="preload"], [rel="modulepreload"]'
-  );
-
-  return [...links].map(({ href }) => href);
+  return window.preloads;
 }
 
 async function recordRequests(page: Page, appNames: Map<string, string>) {
@@ -102,10 +118,17 @@ async function recordRequests(page: Page, appNames: Map<string, string>) {
       for (const request of round) request.preloaded = preloads.includes(request.url);
 
       for (const request of round) {
+        const known = preloads.length;
+
         delivered = request;
         await held.get(request)!();
         held.delete(request);
         preloads = await waitUntilIdle();
+
+        const added = preloads.slice(known);
+        for (const loaded of requests)
+          if (!loaded.preloaded && !held.has(loaded) && added.includes(loaded.url))
+            loaded.preloadedLate = true;
       }
     }
 
@@ -128,6 +151,7 @@ async function recordRequests(page: Page, appNames: Map<string, string>) {
       type: route.request().resourceType(),
       status: response.status(),
       preloaded: false,
+      preloadedLate: false,
       after,
       round: after ? after.round + 1 : 1,
     };
@@ -143,6 +167,7 @@ async function recordRequests(page: Page, appNames: Map<string, string>) {
     }
   }
 
+  await page.addInitScript(recordPreloads);
   await page.route('**/*', hold);
 
   return {
@@ -206,9 +231,10 @@ export function formatRequests(requests: RecordedRequest[]) {
       .sort(byName)
       .flatMap((request) => {
         const preloaded = request.preloaded ? ' (preloaded)' : '';
+        const preloadedLate = request.preloadedLate ? ' (preloaded after loading)' : '';
         const indent = '  '.repeat(request.round - 1);
 
-        return [indent + getName(request) + preloaded, ...formatAfter(request)];
+        return [indent + getName(request) + preloaded + preloadedLate, ...formatAfter(request)];
       });
 
   return [countRequests(requests), ...formatAfter()].join('\n');

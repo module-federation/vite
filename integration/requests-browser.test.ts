@@ -191,7 +191,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     `);
   });
 
-  it('a remote that statically imports another remote', async () => {
+  it('a remote that statically imports another remote (#1778)', async () => {
     const requests = await recordPageLoad({
       remotes: {
         inner: widget,
@@ -293,7 +293,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     `);
   });
 
-  it('a remote with a manifest and a hashed entry filename (#1726)', async () => {
+  it('a remote with a manifest and a hashed entry filename (#1726, #1778)', async () => {
     const requests = await recordPageLoad({
       entry: 'mf-manifest.json',
       remotes: {
@@ -569,7 +569,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     `);
   });
 
-  it('shares that only the host provides, with import: false in the remote', async () => {
+  it('shares that only the host provides, with import: false in the remote (#1778)', async () => {
     const requests = await recordPageLoad({
       remotes: {
         remote: {
