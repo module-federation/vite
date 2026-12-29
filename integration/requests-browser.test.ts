@@ -45,6 +45,15 @@ const importingRemote: PageApp = {
   },
 };
 
+const multiPageHost: PageApp = {
+  files: {
+    'main.js': showWidget,
+    'admin.html': '<script type="module" src="/admin.js"></script>',
+    'admin.js': `document.body.textContent = 'admin';`,
+  },
+  viteConfig: { build: { rollupOptions: { input: ['index.html', 'admin.html'] } } },
+};
+
 describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 }, () => {
   it('a dynamically imported remote (#1682, #1688, #1701, #1714, #1715, #1768)', async () => {
     const requests = await recordPageLoad({
@@ -946,6 +955,73 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
           host/__prebuild__beta__prebuild__.js (preloaded)
           host/__prebuild__gamma__prebuild__.js (preloaded)
           host/rolldown-runtime.js (preloaded)"
+    `);
+  });
+
+  it('a remote opened as its own page, which does not use its exposes', async () => {
+    const requests = await recordPageLoad({
+      host: {
+        ...widget,
+        files: { ...widget.files, 'main.js': `document.body.textContent = 'page';` },
+      },
+      result: 'page',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "7 requests in 2 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        host/widget.js (preloaded) (never used)"
+    `);
+  });
+
+  it('one page of a multi-page host', async () => {
+    const requests = await recordPageLoad({
+      remotes: { remote: widget },
+      host: multiPageHost,
+      result: 'widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "11 requests in 4 round trips
+      host/index.html
+        host/admin.js (preloaded) (never used)
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-1.js
+        host/mf-runtime.js (preloaded)
+        host/modulepreload-polyfill.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            remote/widget.js (preloaded)"
+    `);
+  });
+
+  it('one page of a multi-page host with hostInitInjectLocation: entry', async () => {
+    const requests = await recordPageLoad({
+      remotes: { remote: widget },
+      host: { ...multiPageHost, federation: { hostInitInjectLocation: 'entry' } },
+      result: 'widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "11 requests in 4 round trips
+      host/index.html
+        host/admin.js (preloaded) (never used)
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/main.js (preloaded)
+        host/mf-runtime.js (preloaded)
+        host/modulepreload-polyfill.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            remote/widget.js (preloaded)"
     `);
   });
 
