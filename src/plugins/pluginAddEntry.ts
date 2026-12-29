@@ -9,6 +9,7 @@ import {
   resolveHashPlaceholderFileName,
 } from '../utils/buildPaths';
 import { findRemoteEntryFile } from '../utils/bundleHelpers';
+import { findChunkImportMap, readStableNames, type StableNames } from '../utils/chunkImportMap';
 import { findRemoteName } from '../utils/entryScan';
 import {
   insertWithSourcemap,
@@ -288,12 +289,15 @@ function hoistRemoteEntryImports(bundle: Rollup.OutputBundle, fileName: string) 
 // are cross-origin and cannot preload them; an entry bootstrap needs it when
 // the HTML is rendered by a framework and never gets injectHostInitPreloads.
 // Link-only: nothing is executed early, so load semantics are unchanged.
+// With `stableNames`, the entry keeps its file name when one of these chunks changes, so it holds
+// their stable names, which the page's import map resolves.
 function appendInitWarmup(
   bundle: Rollup.OutputBundle,
   entryFileName: string,
   isSeed: (chunk: Rollup.OutputChunk) => boolean,
   excludeFromClosure?: (name: string) => boolean,
-  stopAt?: string
+  stopAt?: string,
+  stableNames: StableNames = new Map()
 ) {
   const chunksByFileName = getChunksByFileName(bundle);
   const entryChunk = chunksByFileName.get(entryFileName);
@@ -322,10 +326,12 @@ function appendInitWarmup(
   // The entry's static imports are loaded before this code runs. Chromium ignores a
   // preload for them, but WebKit downloads them again and warns that they are unused.
   const loaded = new Set(collectPreloadChunkFiles(chunksByFileName, [entryChunk]));
+  const stableNamesByFile = new Map([...stableNames].map(([stable, file]) => [file, stable]));
   const files = collectPreloadChunkFiles(chunksByFileName, seeds, excludeFromClosure)
     .filter((file) => !loaded.has(file))
-    .map((file) => rebaseImport(file, entryDir));
+    .map((file) => rebaseImport(stableNamesByFile.get(file) ?? file, entryDir));
   if (files.length === 0) return;
+  const url = 'new URL(__mfWarmupPath, import.meta.url).href';
   entryChunk.code += `
 if (typeof document !== 'undefined' && document.head) {
   try {
@@ -333,7 +339,7 @@ if (typeof document !== 'undefined' && document.head) {
       const __mfWarmupLink = document.createElement('link');
       __mfWarmupLink.rel = 'modulepreload';
       __mfWarmupLink.crossOrigin = '';
-      __mfWarmupLink.href = new URL(__mfWarmupPath, import.meta.url).href;
+      __mfWarmupLink.href = ${stableNames.size ? `import.meta.resolve(${url})` : url};
       document.head.appendChild(__mfWarmupLink);
     }
   } catch (__mfWarmupError) {}
@@ -1495,6 +1501,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           _options.format === 'es'
         ) {
           const chunks = Object.values(bundle).filter((o) => o.type === 'chunk');
+          const stableNames = readStableNames(this, bundle);
           for (const app of chunks) {
             if (!app.facadeModuleId || !hasEntryBootstrapParam(app.facadeModuleId)) continue;
             for (const bootstrap of chunks) {
@@ -1505,7 +1512,8 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
                 (chunk) =>
                   chunk === app || HOST_INIT_PRELOAD_CHUNKS.some((match) => match(chunk.name)),
                 undefined,
-                app.fileName
+                app.fileName,
+                stableNames
               );
             }
           }
@@ -1662,6 +1670,14 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           <script type="module" src="${initPath}"></script>
         `;
               htmlContent = htmlContent.replace('<head>', `<head>${scriptContent}`);
+              // Vite puts the import map before the first script of the app, but it has no effect
+              // when a module, such as hostInit, comes before it.
+              if (findChunkImportMap(this, bundle)) {
+                htmlContent = htmlContent.replace(
+                  /(<head>)(.*?)((?:<script\b[^>]*\btype="importmap"[^>]*>.*?<\/script>\s*)+)/s,
+                  '$1$3$2'
+                );
+              }
             }
           }
           if (preloads) {

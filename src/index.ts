@@ -8,6 +8,7 @@ import type { AliasOptions, Rolldown, UserConfig, SSRTarget, ViteBuilder } from 
 import { version as viteVersion } from 'vite';
 import addEntry, { getBuildInput } from './plugins/pluginAddEntry';
 import { checkAliasConflicts } from './plugins/pluginCheckAliasConflicts';
+import pluginChunkImportMap from './plugins/pluginChunkImportMap';
 import pluginDevRemoteHmr, { shouldIgnoreFile } from './plugins/pluginDevRemoteHmr';
 import pluginExternalRuntimeCore from './plugins/pluginExternalRuntimeCore';
 import pluginLazyConsumeOnlyShares from './plugins/pluginLazyConsumeOnlyShares';
@@ -45,6 +46,7 @@ import {
   rewriteSystemProxyConsumers,
 } from './utils/bundleHelpers';
 import { normalizePathForImport } from './utils/buildPaths';
+import { readStableNames } from './utils/chunkImportMap';
 import { inlineDeferredPrebuildNamespaceHelper } from './utils/deferredPrebuildHelper';
 import { pluginHostProvidesAllSharedHost } from './plugins/pluginHostProvidesAllSharedHost';
 import { pluginHostProvidesAllSharedRemote } from './plugins/pluginHostProvidesAllSharedRemote';
@@ -2477,7 +2479,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         },
       },
       generateBundle(_outputOptions, bundle, _isWrite) {
-        inlineDeferredPrebuildNamespaceHelper(bundle);
+        inlineDeferredPrebuildNamespaceHelper(bundle, readStableNames(this, bundle));
         for (const chunk of Object.values(bundle)) {
           if (
             isOutputChunk(chunk) &&
@@ -2771,6 +2773,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
           ]
         : [];
     })(),
+    ...pluginChunkImportMap(options),
   ] satisfies Array<
     Promise<VitePlugin[]> | (VitePlugin & { _options?: NormalizedModuleFederationOptions })
   >;

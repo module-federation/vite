@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { parseAst } from 'vite';
 import { LOAD_SHARE_TAG, PREBUILD_TAG } from '../virtualModules/shareTags';
+import type { StableNames } from './chunkImportMap';
 import { forEachAstNode, getModuleSource } from './importAnalysis';
 import type { CodeBundle } from './viteTypes';
 
@@ -46,7 +47,10 @@ function isExportAllHelper(code: string, exportName: string): boolean {
  * fallback even when a host provider is already in the cache. Inline only the
  * recognized Rolldown helper; leave every other prebuild import untouched.
  */
-export function inlineDeferredPrebuildNamespaceHelper(bundle: CodeBundle): void {
+export function inlineDeferredPrebuildNamespaceHelper(
+  bundle: CodeBundle,
+  stableNames?: StableNames
+): void {
   const holdsHelpers = (file: string) => {
     const chunk = bundle[file];
     return chunk?.type === 'chunk' && Object.keys(chunk.modules ?? {}).some(isRolldownRuntime);
@@ -74,9 +78,8 @@ export function inlineDeferredPrebuildNamespaceHelper(bundle: CodeBundle): void 
       if (node.type !== 'ImportDeclaration') continue;
       const source = getModuleSource(node.source);
       if (!source) continue;
-      const targetName = path.posix.normalize(
-        path.posix.join(path.posix.dirname(chunk.fileName), source)
-      );
+      const importedName = path.posix.join(path.posix.dirname(chunk.fileName), source);
+      const targetName = stableNames?.get(importedName) ?? importedName;
       const [specifier] = node.specifiers;
       const exported = specifier?.type === 'ImportSpecifier' && specifier.imported;
       const target = bundle[targetName];

@@ -605,6 +605,22 @@ The flag only applies to `vite dev`.
 
 The flag is experimental because it uses Rolldown's experimental `scan` API.
 
+## Chunk import map (`build.chunkImportMap`, Vite 8.1+)
+
+With [`build.chunkImportMap`](https://vite.dev/config/build-options.html#build-chunkimportmap), an edited module renames only its own chunk, so the other chunks of a remote stay cached after a redeploy. Hosts and remotes can enable it independently of each other.
+
+| Page | Loads |
+| --- | --- |
+| Chrome / Edge 133+, Safari 18.4+ | The chunks, through an import map that `remoteEntry.js` adds to the page |
+| Firefox, older browsers, or a CSP that blocks the import map | Copies of the chunks that need no import map, without the caching benefit |
+
+- Deploy the copies too. They are in the same directory, and add to the build size but not to the download size.
+- With a CSP, set [`html.cspNonce`](https://vite.dev/config/shared-options.html#html-cspnonce) in the host. The import map uses that nonce, or the one of any other `<script>` in the page.
+- When a page already has one build of a remote and loads another, the second one uses its copies.
+- `mf-manifest.json` lists chunks that import other chunks as `async`, so `loadRemote()` requests them after `remoteEntry.js`, not alongside it.
+- Not supported with `experimental.renderBuiltUrl` (Vite warns).
+- Ignored in remotes with `experiments.hostProvidesAllShared` (with a warning) and in server builds, because Node.js has no import maps.
+
 ## ⚠️ `codeSplitting` is managed by the plugin
 
 Do not set `build.rollupOptions.output.codeSplitting` or

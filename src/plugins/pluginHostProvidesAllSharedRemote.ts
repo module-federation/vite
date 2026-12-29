@@ -8,6 +8,7 @@ import {
   isRemoteSpecifier,
   sharedKeyOwning,
 } from '../utils/hostProvidesAllShared';
+import { mfWarn } from '../utils/logger';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import { getBuildVersion, resolveTypesMeta } from './pluginMFManifest';
 import type { VitePlugin } from '../utils/viteTypes';
@@ -84,6 +85,14 @@ export function pluginHostProvidesAllSharedRemote(
           },
         },
       };
+    },
+    configEnvironment(_name, config) {
+      if (!config.build?.chunkImportMap) return;
+      mfWarn(
+        '`build.chunkImportMap` is ignored in a remote built with `experiments.hostProvidesAllShared`: ' +
+          'the host loads its exposes directly, before the import map of the remote could be added.'
+      );
+      return { build: { chunkImportMap: false } };
     },
     configResolved(config) {
       // `auto` is a valid manifest value: the host infers it from the manifest URL.
