@@ -1,6 +1,5 @@
 import { stripQueryAndHash, toRelativeImport } from '../utils/pathNormalization';
 import * as fs from 'fs';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { isCSSRequest, type Environment, type Rolldown, type Rollup, type UserConfig } from 'vite';
 import {
@@ -9,7 +8,9 @@ import {
   resolveHashPlaceholderFileName,
 } from '../utils/buildPaths';
 import { findRemoteEntryFile } from '../utils/bundleHelpers';
+import { findChunkImportMap, readStableNamesByFile } from '../utils/chunkImportMap';
 import { findRemoteName } from '../utils/entryScan';
+import { sha256 } from '../utils/hash';
 import {
   insertWithSourcemap,
   mapCodeToCodeWithSourcemap,
@@ -288,12 +289,15 @@ function hoistRemoteEntryImports(bundle: Rollup.OutputBundle, fileName: string) 
 // are cross-origin and cannot preload them; an entry bootstrap needs it when
 // the HTML is rendered by a framework and never gets injectHostInitPreloads.
 // Link-only: nothing is executed early, so load semantics are unchanged.
+// With `stableNamesByFile`, the entry keeps its file name when one of these chunks changes, so it
+// holds their stable names, which the page's import map resolves.
 function appendInitWarmup(
   bundle: Rollup.OutputBundle,
   entryFileName: string,
   isSeed: (chunk: Rollup.OutputChunk) => boolean,
   excludeFromClosure?: (name: string) => boolean,
-  stopAt?: string
+  stopAt?: string,
+  stableNamesByFile: ReadonlyMap<string, string> = new Map()
 ) {
   const chunksByFileName = getChunksByFileName(bundle);
   const entryChunk = chunksByFileName.get(entryFileName);
@@ -324,8 +328,9 @@ function appendInitWarmup(
   const loaded = new Set(collectPreloadChunkFiles(chunksByFileName, [entryChunk]));
   const files = collectPreloadChunkFiles(chunksByFileName, seeds, excludeFromClosure)
     .filter((file) => !loaded.has(file))
-    .map((file) => rebaseImport(file, entryDir));
+    .map((file) => rebaseImport(stableNamesByFile.get(file) ?? file, entryDir));
   if (files.length === 0) return;
+  const url = 'new URL(__mfWarmupPath, import.meta.url).href';
   entryChunk.code += `
 if (typeof document !== 'undefined' && document.head) {
   try {
@@ -333,7 +338,7 @@ if (typeof document !== 'undefined' && document.head) {
       const __mfWarmupLink = document.createElement('link');
       __mfWarmupLink.rel = 'modulepreload';
       __mfWarmupLink.crossOrigin = '';
-      __mfWarmupLink.href = new URL(__mfWarmupPath, import.meta.url).href;
+      __mfWarmupLink.href = ${stableNamesByFile.size ? `import.meta.resolve(${url})` : url};
       document.head.appendChild(__mfWarmupLink);
     }
   } catch (__mfWarmupError) {}
@@ -437,7 +442,7 @@ function renameBundledDevRuntime(
   remoteName: string
 ) {
   if (!req.url || !/\.m?js$/.test(stripQueryAndHash(req.url))) return;
-  const hash = createHash('sha256').update(remoteName).digest('hex');
+  const hash = sha256(remoteName);
   const runtimeGlobal = `__mf_rt_${hash.slice(0, ROLLDOWN_RUNTIME_GLOBAL.length - 10)}__`;
   const end = res.end;
   res.end = function (this: unknown, chunk?: unknown, ...args: unknown[]) {
@@ -516,9 +521,7 @@ const addEntry = ({
   }
 
   function hasEntryBootstrapParam(id: string) {
-    return (
-      id.includes(ENTRY_BOOTSTRAP_PARAM) || decodeURIComponent(id).includes(ENTRY_BOOTSTRAP_PARAM)
-    );
+    return id.includes(ENTRY_BOOTSTRAP_PARAM);
   }
 
   function rewriteSvelteKitInlineStart(html: string, initPath: string) {
@@ -1495,6 +1498,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           _options.format === 'es'
         ) {
           const chunks = Object.values(bundle).filter((o) => o.type === 'chunk');
+          const stableNamesByFile = readStableNamesByFile(this, bundle);
           for (const app of chunks) {
             if (!app.facadeModuleId || !hasEntryBootstrapParam(app.facadeModuleId)) continue;
             for (const bootstrap of chunks) {
@@ -1505,7 +1509,8 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
                 (chunk) =>
                   chunk === app || HOST_INIT_PRELOAD_CHUNKS.some((match) => match(chunk.name)),
                 undefined,
-                app.fileName
+                app.fileName,
+                stableNamesByFile
               );
             }
           }
@@ -1628,7 +1633,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
               // the cache on deploy. Without a hash the file ships as
               // `mf-entry-bootstrap-0.js` and stale caches serve the old
               // bootstrap, breaking app load after a deploy.
-              const hash = createHash('sha256').update(source).digest('hex').slice(0, 8);
+              const hash = sha256(source).slice(0, 8);
               return {
                 fileName: `${bootstrapDir}mf-entry-bootstrap-${index}-${hash}.js`,
                 source,
@@ -1662,6 +1667,14 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           <script type="module" src="${initPath}"></script>
         `;
               htmlContent = htmlContent.replace('<head>', `<head>${scriptContent}`);
+              // Vite puts the import map before the first script of the app, but it has no effect
+              // when a module, such as hostInit, comes before it.
+              if (findChunkImportMap(this, bundle)) {
+                htmlContent = htmlContent.replace(
+                  /(<head>)(.*?)((?:<script\b[^>]*\btype="importmap"[^>]*>.*?<\/script>\s*)+)/s,
+                  '$1$3$2'
+                );
+              }
             }
           }
           if (preloads) {
@@ -1859,7 +1872,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
             entryWrappersByConfig.set(viteConfig, entryWrappers.set(projectId, wrappers));
           }
           // Every wrapping instance adds the param once.
-          const depth = decodeURIComponent(id).split(ENTRY_BOOTSTRAP_PARAM).length - 1;
+          const depth = id.split(ENTRY_BOOTSTRAP_PARAM).length - 1;
           if (wrappers.indexOf(federationOptions) !== depth) return reimported;
           let entrySrc = id.includes('?')
             ? `${id}&${ENTRY_BOOTSTRAP_QUERY.slice(1)}`

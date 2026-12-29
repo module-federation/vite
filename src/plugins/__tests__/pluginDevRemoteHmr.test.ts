@@ -48,12 +48,10 @@ type MockServer = {
   watcher: {
     on: ReturnType<typeof vi.fn<(event: WatcherEvent, handler: (file: string) => void) => void>>;
     off: ReturnType<typeof vi.fn<(event: WatcherEvent, handler: (file: string) => void) => void>>;
+    close: () => Promise<void>;
   };
   ws: {
     send: ReturnType<typeof vi.fn>;
-  };
-  httpServer: {
-    once: ReturnType<typeof vi.fn<(event: string, handler: () => void) => void>>;
   };
 };
 
@@ -113,7 +111,6 @@ class MockWebSocket {
 
 function createServer(overrides: DeepPartial<MockServer> = {}) {
   const watcherHandlers = new Map<WatcherEvent, Set<(file: string) => void>>();
-  const closeHandlers: Array<() => void> = [];
   const middlewares: Middleware[] = [];
 
   const server: MockServer = {
@@ -152,14 +149,10 @@ function createServer(overrides: DeepPartial<MockServer> = {}) {
       off: vi.fn((event: WatcherEvent, handler: (file: string) => void) => {
         watcherHandlers.get(event)?.delete(handler);
       }),
+      close: async () => {},
     },
     ws: {
       send: vi.fn(),
-    },
-    httpServer: {
-      once: vi.fn((event: string, handler: () => void) => {
-        if (event === 'close') closeHandlers.push(handler);
-      }),
     },
   };
 
@@ -170,7 +163,7 @@ function createServer(overrides: DeepPartial<MockServer> = {}) {
       watcherHandlers.get(event)?.forEach((handler) => handler(file));
     },
     close() {
-      closeHandlers.forEach((handler) => handler());
+      void server.watcher.close();
     },
   };
 }

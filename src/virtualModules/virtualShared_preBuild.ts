@@ -1455,6 +1455,8 @@ interface SharedVirtualModuleState {
   warnedMissingImportFalse: Set<string>;
   /** Shares whose wrapper carries no static import of a local share payload. */
   coalescableLoadShares: Set<string>;
+  /** The command of the instance, once it has written a wrapper. */
+  command?: MfCommand;
   ownerKey: string;
 }
 
@@ -2402,7 +2404,12 @@ export function writeLoadShareModule(
   importFalseExportUsage?: TreeShakingExportUsage,
   resolveExtensions?: string[]
 ) {
-  const { loadShareCacheMap, coalescableLoadShares } = getSharedVirtualModuleState(options);
+  const state = getSharedVirtualModuleState(options);
+  const { loadShareCacheMap, coalescableLoadShares } = state;
+  state.command = command;
+  // React Router creates a dev server with the same config during its build. Its route modules
+  // evaluate before host init, so they need the synchronous local fallback of dev (#1621).
+  if (sharedVirtualModuleStatesByOwner.get(state.ownerKey)?.command === 'serve') command = 'serve';
   const edges = createLocalPayloadEdges();
   if (!loadShareCacheMap[pkg]) {
     loadShareCacheMap[pkg] = createScopedSharedVirtualModule(pkg, LOAD_SHARE_TAG, options);

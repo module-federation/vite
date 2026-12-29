@@ -33,3 +33,18 @@ export function watchFileEvents(
     for (const event of FILE_EVENTS) watcher.off(event, listener);
   };
 }
+
+/**
+ * Runs `listener` when `server` closes, which waits for it. Every server closes its watcher, while
+ * the HTTP server is missing in middleware mode and emits no `close` event if it never listened.
+ */
+export function onServerClose(
+  { watcher }: Pick<DevServer, 'watcher'>,
+  listener: () => unknown
+): void {
+  const close = watcher.close.bind(watcher);
+  watcher.close = async () => {
+    watcher.close = close;
+    await Promise.all([listener(), close()]);
+  };
+}

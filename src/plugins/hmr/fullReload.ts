@@ -1,4 +1,8 @@
-import { formatDevServerHostForOrigin, watchFileEvents } from '../../utils/devServerHost';
+import {
+  formatDevServerHostForOrigin,
+  onServerClose,
+  watchFileEvents,
+} from '../../utils/devServerHost';
 import { mfWarn } from '../../utils/logger';
 import type {
   NormalizedModuleFederationOptions,
@@ -152,8 +156,7 @@ export function setupRemoteBroadcast(
     });
   };
 
-  const stopWatching = watchFileEvents(server.watcher, broadcast);
-  server.httpServer?.once('close', stopWatching);
+  onServerClose(server, watchFileEvents(server.watcher, broadcast));
 }
 
 /**
@@ -286,5 +289,5 @@ export function setupHostFullReloadRelay(
 
   watchFileEvents(server.watcher, triggerHostReload);
 
-  server.httpServer?.once('close', teardown);
+  onServerClose(server, teardown);
 }

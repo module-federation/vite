@@ -2,31 +2,46 @@ import { expect, it } from 'vitest';
 import { createFederationTest } from './helpers/federation';
 import { pkg } from './helpers/workspace';
 
-it.each([
+const scenarios = [
   { framework: 'framework', renderer: 'renderer', accepts: '19.0.0', selected: '19.0.0' },
   { framework: 'framework', renderer: 'renderer', accepts: '^19.0.0', selected: '19.1.0' },
   { framework: 'framework', renderer: 'renderer', accepts: '^18.0.0', selected: '19.1.0' },
+  { framework: 'framework/client', renderer: 'renderer', accepts: '19.0.0', selected: '19.0.0' },
+  {
+    framework: 'framework',
+    renderer: 'workspace-renderer',
+    accepts: '19.0.0',
+    selected: '19.0.0',
+    directory: 'packages',
+  },
   { framework: 'react', renderer: 'react-dom', accepts: '^19.0.0', selected: '19.0.0' },
-])(
-  'shares $framework $selected when the host bundles $renderer, which accepts $accepts',
-  async ({ framework, renderer, accepts, selected }) => {
-    const { app, open } = await createFederationTest();
+];
+
+it.each(
+  (['app', 'devApp'] as const).flatMap((serve) =>
+    scenarios.map((scenario) => ({ ...scenario, serve }))
+  )
+)(
+  'shares $framework $selected when the host bundles $renderer, which accepts $accepts ($serve)',
+  async ({ framework, renderer, accepts, selected, directory, serve }) => {
+    const { open, ...test } = await createFederationTest();
     const shared = { [framework]: { singleton: true } };
+    const [frameworkPackage] = framework.split('/');
     const createFramework = (version: string) =>
       pkg(
-        framework,
-        { version, type: 'module', main: 'index.js' },
+        frameworkPackage,
+        { version, type: 'module', exports: { '.': './index.js', './client': './index.js' } },
         { 'index.js': `export const version = '${version}';` }
       );
 
-    const remote = await app({
+    const remote = await test[serve]({
       files: {
         ...createFramework('19.1.0'),
         'main.js': `export { version } from '${framework}';`,
       },
       federation: { name: 'remote', exposes: { './version': './main.js' }, shared },
     });
-    const host = await app({
+    const host = await test[serve]({
       files: {
         ...createFramework('19.0.0'),
         ...pkg(
@@ -35,9 +50,10 @@ it.each([
             version: '19.0.0',
             type: 'module',
             main: 'index.js',
-            peerDependencies: { [framework]: accepts },
+            peerDependencies: { [frameworkPackage]: accepts },
           },
-          { 'index.js': `export { version as rendererVersion } from '${framework}';` }
+          { 'index.js': `export { version as rendererVersion } from '${framework}';` },
+          directory
         ),
         'main.js': `
           import { version } from '${framework}';
@@ -47,6 +63,7 @@ it.each([
           window.versions = [version, rendererVersion, remote.version];
         `,
       },
+      links: directory ? { [renderer]: `${directory}/${renderer}` } : {},
       federation: { name: 'host', shared },
       remotes: { remote },
       viteConfig: { build: { target: 'esnext' } },

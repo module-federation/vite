@@ -5,7 +5,6 @@ import {
   build,
   createBuilder,
   createServer,
-  resolveConfig,
   version as viteVersion,
   type InlineConfig,
 } from 'vite';
@@ -192,16 +191,20 @@ describe.each<Layout>(['direct', 'transitive'])(
       }
     );
 
-    // React Router loads the Vite config a second time for its child compiler.
-    it.skipIf(viteMajor < 6)(
-      'bundles the entry of each environment when the config is loaded twice',
-      async () => {
+    // React Router's child compiler is a dev server with the same config.
+    it.skipIf(viteMajor < 6).each([
+      ['eager', { singleton: true, eager: true }],
+      ['lazy', { singleton: true, eager: false }],
+    ])(
+      'bundles the entry of each environment while a dev server has the same config: %s',
+      async (_name, share) => {
         const root = await createWorkspace(layout);
         const createConfig = (): InlineConfig => ({
           root,
           configFile: false,
           logLevel: 'silent',
-          plugins: createFederation({ singleton: true, eager: true }),
+          css: { postcss: {} },
+          plugins: createFederation(share),
           builder: { sharedConfigBuild: true, sharedPlugins: true },
           environments: {
             client: { build: clientBuild(root) },
@@ -209,11 +212,27 @@ describe.each<Layout>(['direct', 'transitive'])(
           },
         });
         const builder = await createBuilder(createConfig());
-        await resolveConfig(createConfig(), 'build');
-        const client = await builder.build(builder.environments.client);
-        const server = await builder.build(builder.environments.ssr);
+        const devServer = await createServer({
+          ...createConfig(),
+          appType: 'custom',
+          server: { middlewareMode: true, watch: null, ws: false },
+          optimizeDeps: { noDiscovery: true },
+        });
+        try {
+          const client = await builder.build(builder.environments.client);
+          const server = await builder.build(builder.environments.ssr);
 
-        expectEnvironmentEntries(client, server);
+          expectEnvironmentEntries(client, server);
+          if (!share.eager) {
+            // React Router's route modules read the share before host init, so the wrapper has to
+            // fall back to the local copy synchronously (#1621).
+            expect(getAllChunkCode(getBuildOutput(client))).toMatch(
+              /typeof \w+ !== ["']undefined["']\) \{\s*exportModule = __mfNormalizeShareModule\(/
+            );
+          }
+        } finally {
+          await devServer.close();
+        }
       }
     );
 
@@ -223,7 +242,12 @@ describe.each<Layout>(['direct', 'transitive'])(
       ['tree-shaken', { singleton: true, treeShaking: { mode: 'runtime-infer' } }],
     ])('bundles the entry of each concurrent build: %s', async (_name, share) => {
       const root = await createWorkspace(layout);
-      const config = { root, configFile: false, logLevel: 'silent' } as const;
+      const config = {
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        css: { postcss: {} },
+      } as const;
       const [client, server] = await Promise.all([
         build({ ...config, plugins: createFederation(share), build: clientBuild(root) }),
         build({
@@ -235,6 +259,44 @@ describe.each<Layout>(['direct', 'transitive'])(
       ]);
 
       expectEnvironmentEntries(client, server);
+    });
+
+    it('chunks the wrappers of each build when they reuse the output options', async () => {
+      const root = await createWorkspace(layout);
+      const buildServer = async (output: object) => {
+        const { [bundlerOptionsKey]: bundlerOptions, ...options } = serverBuild(root);
+        const result = await build({
+          root,
+          configFile: false,
+          logLevel: 'silent',
+          css: { postcss: {} },
+          plugins: createFederation({ singleton: true }),
+          ssr: { noExternal: true },
+          build: {
+            ...options,
+            ssr: true,
+            [bundlerOptionsKey]: { ...Object(bundlerOptions), output },
+          },
+        });
+        return getBuildOutput(result).output.map(({ fileName }) =>
+          fileName.replace(/__mf_owner__\d+|-[\w-]{8}(?=\.)/g, '')
+        );
+      };
+      const output = {};
+      await build({
+        root,
+        configFile: false,
+        logLevel: 'silent',
+        css: { postcss: {} },
+        plugins: createFederation({ singleton: true }),
+        build: {
+          ...clientBuild(root),
+          [bundlerOptionsKey]: { input: join(root, 'client.js'), output },
+        },
+      });
+
+      const reused = await buildServer(output);
+      expect(reused.sort()).toEqual((await buildServer({})).sort());
     });
 
     it('evaluates the server entry in dev', async () => {

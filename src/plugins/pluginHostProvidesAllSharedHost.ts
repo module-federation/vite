@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import type { HtmlTagDescriptor, IndexHtmlTransformContext, ResolveFn } from 'vite';
+import { disableServerChunkImportMap, findChunkImportMap } from '../utils/chunkImportMap';
 import {
   collectRemoteImports,
   isRemoteSpecifier,
@@ -86,6 +87,22 @@ function devShareImports(sharedKeys: string[], base: string): Record<string, str
   return Object.fromEntries(sharedKeys.map((key) => [key, `${prefix}${key}`]));
 }
 
+/**
+ * Adds imports to the import map that Vite writes into the HTML for `build.chunkImportMap`. A
+ * second import map in the page would be ignored by browsers that support only one.
+ */
+function addToChunkImportMap(html: string, imports: Record<string, string>): string {
+  return html.replace(
+    /(<script\b[^>]*\btype="importmap"[^>]*>)(.*?)(<\/script>)/s,
+    (_match, open: string, content: string, close: string) => {
+      // The first import map of the page can also be one of the app, with `scopes` only.
+      const importMap = JSON.parse(content) as { imports?: Record<string, string> };
+      importMap.imports = { ...importMap.imports, ...imports };
+      return open + JSON.stringify(importMap).replaceAll('<', '\\u003c') + close;
+    }
+  );
+}
+
 function importMapTag(imports: Record<string, string>): HtmlTagDescriptor {
   return {
     tag: 'script',
@@ -121,6 +138,7 @@ export function pluginHostProvidesAllSharedHost(
   return {
     name: 'module-federation:host-provides-all-shared-host',
     enforce: 'pre',
+    configEnvironment: disableServerChunkImportMap,
     configResolved(config) {
       isBuild = config.command === 'build';
       base = ensureTrailingSlash(config.base);
@@ -157,10 +175,23 @@ export function pluginHostProvidesAllSharedHost(
     transformIndexHtml: {
       order: 'post',
       handler(html, context) {
+        // `generateBundle` adds to the import map of Vite instead.
+        if (context.bundle && findChunkImportMap(this, context.bundle)) return;
         const shares = context.bundle
           ? bundledShareImports(context.bundle, base)
           : devShareImports(sharedKeys, base);
         return { html, tags: [importMapTag({ ...remoteImports, ...shares })] };
+      },
+    },
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        if (!findChunkImportMap(this, bundle)) return;
+        const imports = { ...remoteImports, ...bundledShareImports(bundle, base) };
+        for (const file of Object.values(bundle)) {
+          if (file.type !== 'asset' || !file.fileName.endsWith('.html')) continue;
+          file.source = addToChunkImportMap(file.source.toString(), imports);
+        }
       },
     },
   };

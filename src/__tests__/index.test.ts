@@ -79,12 +79,7 @@ vi.mock('../utils/logger', async () => {
 import { federation } from '../index';
 import { isPackageExportAvailable, resolveImportPath } from '../utils/packageUtils';
 import VirtualModule from '../utils/VirtualModule';
-import {
-  getPreBuildLibImportId,
-  getRemoteEntryId,
-  LOAD_SHARE_TAG,
-  PREBUILD_TAG,
-} from '../virtualModules';
+import { getPreBuildLibImportId, getRemoteEntryId, LOAD_SHARE_TAG } from '../virtualModules';
 import {
   generateLocalSharedImportMap,
   getLocalSharedImportMapPath,
@@ -688,7 +683,7 @@ describe('module parse wiring', () => {
     expect(resolved).toEqual([true, true]);
   });
 
-  it('does not wait for generated load-share or prebuild modules', async () => {
+  it('does not wait for share wrappers that can wait for it', async () => {
     const previousNoTestEnvCheck = process.env.MFE_VITE_NO_TEST_ENV_CHECK;
     process.env.MFE_VITE_NO_TEST_ENV_CHECK = 'true';
     let plugins: Plugin[];
@@ -697,7 +692,8 @@ describe('module parse wiring', () => {
         name: 'host',
         filename: 'remoteEntry.js',
         shared: {
-          react: {},
+          react: { import: false },
+          vue: {},
         },
       }) as Plugin[];
     } finally {
@@ -725,8 +721,8 @@ describe('module parse wiring', () => {
 
     runConfig(proxyRemoteEntry, {} as ConfigPluginContext, {}, { command: 'build', mode: 'test' });
     callHook(parseStart.buildStart, ctx, undefined as never);
-    callHook(parseStart.load, ctx, `virtual:mf:host${LOAD_SHARE_TAG}react${LOAD_SHARE_TAG}.js`);
-    callHook(parseStart.load, ctx, `virtual:mf:host${PREBUILD_TAG}react${PREBUILD_TAG}.js`);
+    callHook(parseStart.load, ctx, getLoadShareModulePath('react', federationOptions));
+    callHook(parseStart.load, ctx, `virtual:mf:other${LOAD_SHARE_TAG}vue${LOAD_SHARE_TAG}.js`);
     callHook(parseStart.load, ctx, '/src/main.ts');
     const pendingRemoteEntry = callHook(
       proxyRemoteEntry.load,

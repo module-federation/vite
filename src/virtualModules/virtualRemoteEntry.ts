@@ -27,7 +27,7 @@ import { serializeRuntimeOptions, toSafeJsLiteral } from '../utils/serializeRunt
 import { getSharedRequest, getSharedRuntimeKey } from '../utils/sharedKeyMatcher';
 import { SSR_ONLY_RUNTIME_PLUGINS } from '../utils/ssrCapabilities';
 import { getTreeShakingExportUsage } from '../utils/treeShaking';
-import VirtualModule, { MF_OWNER_INFIX } from '../utils/VirtualModule';
+import VirtualModule, { MF_OWNER_INFIX, normalizeVirtualModuleId } from '../utils/VirtualModule';
 import { getVirtualExposesId } from './virtualExposes';
 import { getVirtualModuleScopeKey } from './virtualModuleScope';
 import { getUsedRemotesMap } from './virtualRemotes';
@@ -49,6 +49,7 @@ import {
   getTreeShakingSharedProviderImportId,
   hasTreeShakingSharedProvider,
 } from './virtualShared_preBuild';
+import type * as vite from 'vite';
 import type { MfCommand } from '../utils/ssrCapabilities';
 import type { ShareStrategy } from '@module-federation/runtime/types';
 
@@ -484,7 +485,65 @@ function getOrderedUsedShares(options: NormalizedModuleFederationOptions) {
   return orderSharedDependenciesFirst(sorted, options);
 }
 
-function getSharePackageDependencies(pkg: string): string[] {
+const hostProvidedImportsByOptions = new WeakMap<
+  NormalizedModuleFederationOptions,
+  Map<string, string[]>
+>();
+
+export function collectHostProvidedImports(
+  graph: Pick<vite.Rollup.PluginContext, 'getModuleIds' | 'getModuleInfo'>,
+  options: NormalizedModuleFederationOptions
+) {
+  const hostProvidedImports = new Map<string, string[]>();
+  hostProvidedImportsByOptions.set(options, hostProvidedImports);
+
+  const isHostProvided = (pkg: string) =>
+    getNormalizeShareItem(pkg, options)?.shareConfig.import === false;
+  const usedShares = [...getUsedShares(options)];
+  if (!usedShares.some(isHostProvided)) return;
+
+  const shareByWrapper = new Map(
+    usedShares.map((pkg) => [normalizeVirtualModuleId(getLoadShareModulePath(pkg, options)), pkg])
+  );
+  const wrappers = new Map<string, string>();
+  for (const id of graph.getModuleIds()) {
+    const pkg = shareByWrapper.get(normalizeVirtualModuleId(id));
+    if (pkg !== undefined) wrappers.set(id, pkg);
+  }
+
+  // Shares can reach the same modules, and Rolldown builds `importedIds` again for every read.
+  const importedIds = new Map<string, readonly string[]>();
+  const getImportedIds = (id: string) => {
+    let ids = importedIds.get(id);
+    if (!ids) importedIds.set(id, (ids = graph.getModuleInfo(id)?.importedIds ?? []));
+    return ids;
+  };
+
+  for (const [wrapper, pkg] of wrappers) {
+    if (isHostProvided(pkg)) continue;
+    const info = graph.getModuleInfo(wrapper);
+    const reached = new Set([
+      ...(info?.importedIds ?? []),
+      ...(info?.dynamicallyImportedIds ?? []),
+    ]);
+    const imports = new Set<string>();
+    for (const id of reached) {
+      const imported = wrappers.get(id);
+      if (imported === undefined) {
+        for (const next of getImportedIds(id)) reached.add(next);
+      } else if (isHostProvided(imported)) {
+        imports.add(getPackageName(imported));
+      }
+    }
+    const shareItem = getNormalizeShareItem(pkg, options);
+    hostProvidedImports.set(shareItem ? getCanonicalSharedKey(pkg, shareItem) : pkg, [...imports]);
+  }
+}
+
+function getSharePackageDependencies(
+  pkg: string,
+  options: NormalizedModuleFederationOptions
+): string[] {
   const packageJson = (getInstalledPackageJson(pkg) ?? getInstalledPackageJson(getPackageName(pkg)))
     ?.packageJson;
 
@@ -494,6 +553,9 @@ function getSharePackageDependencies(pkg: string): string[] {
     ...packageJson?.optionalDependencies,
     // Optional peers (e.g. react-query -> react-dom) can still be imported at evaluation.
     ...packageJson?.peerDependenciesMeta,
+    ...Object.fromEntries(
+      (hostProvidedImportsByOptions.get(options)?.get(pkg) ?? []).map((name) => [name, true])
+    ),
   });
 }
 
@@ -538,7 +600,7 @@ function getMaterializedShares(options: NormalizedModuleFederationOptions) {
         pending.push(imported);
       }
     }
-    for (const dependency of getSharePackageDependencies(pkg)) {
+    for (const dependency of getSharePackageDependencies(pkg, options)) {
       for (const sharedDependency of sharedKeysByPackage.get(dependency) ?? []) {
         if (shares.has(sharedDependency)) continue;
         if (isBuild && sharedDependency !== dependency) continue;
@@ -624,7 +686,7 @@ function getSharePrerequisites(ordered: string[], options: NormalizedModuleFeder
       continue;
     }
     const packageName = getPackageName(pkg);
-    const prerequisites = getSharePackageDependencies(pkg).flatMap((dependency) =>
+    const prerequisites = getSharePackageDependencies(pkg, options).flatMap((dependency) =>
       roots.has(dependency) ? [dependency] : (subpaths.get(dependency) ?? [])
     );
     // A subpath imports its package root through the shared copy, while the root keeps imports
@@ -688,7 +750,7 @@ function orderSharedDependenciesFirst(
       ordered.push(pkg);
       return;
     }
-    getSharePackageDependencies(pkg).forEach((dependency) => {
+    getSharePackageDependencies(pkg, options).forEach((dependency) => {
       const sharedDependency = sharedKeyByPackageName.get(dependency);
       if (sharedDependency === dependency) visit(dependency);
       else subpathKeysByPackageName.get(dependency)?.forEach(visit);

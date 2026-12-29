@@ -35,17 +35,23 @@ async function buildClientOfSharedPluginsApp(
 describe.runIf(Number(viteVersion.split('.')[0]) >= 8)(
   'client build of an app that shares plugins with its ssr environment',
   () => {
-    it('warms the remote entry init chunks', async () => {
-      const client = await buildClientOfSharedPluginsApp('basic-remote', {
-        name: 'basicRemote',
-        filename: 'remoteEntry.js',
-        exposes: { './exposed': resolve(FIXTURES, 'basic-remote', 'exposed-module.js') },
-        // Keeps the shared import map in a chunk of its own.
-        shared: { react: { import: false } },
-      });
+    // A chunk needs warming when the shared import map is not part of the remote entry.
+    it.each([
+      { react: { eager: true }, warms: true },
+      { react: { import: false }, warms: true },
+    ] as const)(
+      'remote entry warms its init chunks with $react: $warms',
+      async ({ react, warms }) => {
+        const client = await buildClientOfSharedPluginsApp('basic-remote', {
+          name: 'basicRemote',
+          filename: 'remoteEntry.js',
+          exposes: { './exposed': resolve(FIXTURES, 'basic-remote', 'exposed-module.js') },
+          shared: { react },
+        });
 
-      expect(findChunk(client, 'remoteEntry')?.code).toContain('__mfWarmupPath');
-    });
+        expect(findChunk(client, 'remoteEntry')?.code.includes('__mfWarmupPath')).toBe(warms);
+      }
+    );
 
     it('waits for statically imported remotes under loaded-first', async () => {
       const client = await buildClientOfSharedPluginsApp('loaded-first-static-host', {
