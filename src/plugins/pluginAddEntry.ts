@@ -27,6 +27,7 @@ import {
   rewriteEntryScripts,
   sanitizeDevEntryPath,
 } from '../utils/htmlEntryUtils';
+import { createExposeMatcher } from '../utils/cssModuleHelpers';
 import { mfWarn } from '../utils/logger';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import {
@@ -136,17 +137,6 @@ const HOST_INIT_PRELOAD_CHUNKS = [
   isPreloadableVirtualMfChunk,
 ] as const satisfies ReadonlyArray<(name: string) => boolean>;
 
-// The app entry is the HTML entry chunk, not any chunk named 'index': Rollup
-// also names a lazy chunk 'index' when its facade module is an `index.tsx`
-// file, and preloading those defeats code splitting. MF's own entry chunks
-// are already marked non-entry by `mf:normalize-entry-chunks`. React Router
-// builds every route module as an entry and preloads each document's own
-// routes, so its route entries are not part of host init.
-const isHostInitPreloadSeed = (chunk: Rollup.OutputChunk) =>
-  (chunk.isEntry &&
-    !(chunk.facadeModuleId && isReactRouterClientRouteInput(chunk.facadeModuleId))) ||
-  HOST_INIT_PRELOAD_CHUNKS.some((match) => match(chunk.name));
-
 // Chunks the generated remote entry warms for its consumers as soon as it
 // evaluates: everything its own container init/get path needs. Deliberately
 // narrower than HOST_INIT_PRELOAD_CHUNKS — no 'index' (that can be the
@@ -204,26 +194,26 @@ function getExistingHrefSet(html: string) {
   return new Set(Array.from(html.matchAll(/\bhref\s*=\s*["']([^"']+)["']/gi), (match) => match[1]));
 }
 
-function collectHostInitPreloads(
+function collectHostInitFiles(
   bundle: Rollup.OutputBundle,
-  remoteEntries: string[],
-  remoteManifests: string[],
-  isExtraSeed: (chunk: Rollup.OutputChunk) => boolean = () => false
+  isAppEntry: (chunk: Rollup.OutputChunk) => boolean
 ) {
   const chunksByFileName = getChunksByFileName(bundle);
   const seeds = Array.from(chunksByFileName.values()).filter(
-    (chunk) => isHostInitPreloadSeed(chunk) || isExtraSeed(chunk)
+    (chunk) => isAppEntry(chunk) || HOST_INIT_PRELOAD_CHUNKS.some((matches) => matches(chunk.name))
   );
-  return {
-    hostInit: collectPreloadChunkFiles(chunksByFileName, seeds),
-    remoteEntries,
-    remoteManifests,
-  };
+  return collectPreloadChunkFiles(chunksByFileName, seeds);
+}
+
+interface HostInitPreloads {
+  hostInit: string[];
+  remoteEntries: string[];
+  remoteManifests: string[];
 }
 
 function injectHostInitPreloads(
   html: string,
-  preloads: ReturnType<typeof collectHostInitPreloads>,
+  preloads: HostInitPreloads,
   resolvePath: (fileName: string) => string
 ) {
   const existingHrefs = getExistingHrefSet(html);
@@ -1441,19 +1431,50 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         }
         // Server-rendered documents have no HTML asset to rewrite. Expose the
         // same targets without a base so their renderer can resolve the URLs.
-        const preloads =
+        const isInjectedApp = ({ facadeModuleId }: Rollup.OutputChunk) =>
+          injectEntry() && !!facadeModuleId && hasEntryBootstrapParam(facadeModuleId);
+        // An app entry is not any chunk named 'index': Rollup also names a lazy chunk like that
+        // when its facade module is an `index.tsx` file. MF's own entry chunks are already marked
+        // non-entry by `mf:normalize-entry-chunks`. React Router builds every route module as an
+        // entry and preloads each document's own routes. Exposes are entries that only hosts load.
+        const isExpose = createExposeMatcher(
+          Object.values(federationOptions.exposes).map((expose) => expose.import),
+          viteConfig.root
+        );
+        const isAppEntry = (chunk: Rollup.OutputChunk) =>
+          isInjectedApp(chunk) ||
+          (chunk.isEntry &&
+            !(
+              chunk.facadeModuleId &&
+              (isReactRouterClientRouteInput(chunk.facadeModuleId) ||
+                isExpose(chunk.facadeModuleId))
+            ));
+        const preloads: HostInitPreloads | undefined =
           waitsForInit && !isSsr && buildOptions?.modulePreload !== false
-            ? collectHostInitPreloads(
-                bundle,
-                getRemoteEntryPreloadUrls(isSsr),
-                getRemoteEntryPreloadUrls(isSsr, true),
-                // With entry injection the app is the bootstrap's dynamic import.
-                (chunk) =>
-                  injectEntry() &&
-                  !!chunk.facadeModuleId &&
-                  hasEntryBootstrapParam(chunk.facadeModuleId)
-              )
+            ? {
+                hostInit: collectHostInitFiles(bundle, isAppEntry),
+                remoteEntries: getRemoteEntryPreloadUrls(isSsr),
+                remoteManifests: getRemoteEntryPreloadUrls(isSsr, true),
+              }
             : undefined;
+        // Other pages of a multi-page app have their own entries. With entry injection, the
+        // app is a dynamic import of the entry in the page.
+        const getPagePreloads = (
+          html: string,
+          { remoteEntries, remoteManifests }: HostInitPreloads
+        ) => {
+          const pageChunks = [...getChunksByFileName(bundle).values()].filter(({ fileName }) =>
+            html.includes(fileName)
+          );
+          const hostInit = collectHostInitFiles(
+            bundle,
+            (chunk) =>
+              pageChunks.includes(chunk) ||
+              (isInjectedApp(chunk) &&
+                pageChunks.some(({ dynamicImports }) => dynamicImports.includes(chunk.fileName)))
+          );
+          return { hostInit, remoteEntries, remoteManifests };
+        };
         // Opt in through Vite's own manifest flag: renderers that compute
         // preloads already enable it, other builds get no extra file.
         if (preloads && buildOptions?.manifest) {
@@ -1579,9 +1600,10 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           for (const fileName of htmlFileNames) {
             const htmlAsset = bundle[fileName];
             if (htmlAsset.type === 'chunk') continue;
+            const html = htmlAsset.source.toString();
             htmlAsset.source = injectHostInitPreloads(
-              htmlAsset.source.toString(),
-              preloads!,
+              html,
+              getPagePreloads(html, preloads!),
               (builtFileName) => resolvePath(builtFileName, fileName)
             );
           }
@@ -1598,6 +1620,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           if (htmlAsset.type === 'chunk') continue;
 
           let htmlContent = htmlAsset.source.toString() || '';
+          const pagePreloads = preloads && getPagePreloads(htmlContent, preloads);
           const initPath = resolvePath(file, fileName);
           const scriptRegex =
             /<script\b(?=[^>]*\btype=["']module["'])(?=[^>]*\bsrc=["']([^"']+)["'])[^>]*>\s*<\/script>/gi;
@@ -1664,8 +1687,8 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
               htmlContent = htmlContent.replace('<head>', `<head>${scriptContent}`);
             }
           }
-          if (preloads) {
-            htmlContent = injectHostInitPreloads(htmlContent, preloads, (builtFileName) =>
+          if (pagePreloads) {
+            htmlContent = injectHostInitPreloads(htmlContent, pagePreloads, (builtFileName) =>
               resolvePath(builtFileName, fileName)
             );
           }
