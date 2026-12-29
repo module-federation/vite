@@ -33,7 +33,10 @@ import {
   getExposesCssMapPlaceholder,
 } from '../virtualModules';
 import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
-import { isOwnedHostAutoInitId } from '../virtualModules/virtualRemoteEntry';
+import {
+  collectHostProvidedImports,
+  isOwnedHostAutoInitId,
+} from '../virtualModules/virtualRemoteEntry';
 import type { ParseCompletion } from './pluginModuleParseEnd';
 import type { HookContext, ViteConfig, VitePlugin } from '../utils/viteTypes';
 import type { MfCommand } from '../utils/ssrCapabilities';
@@ -122,16 +125,19 @@ export default function ({
 
   const isSsrBuild = (context: HookContext): boolean => isServerBuildContext(context, viteConfig);
 
-  const loadRemoteEntryCode = (context: HookContext) =>
-    getParsePromise().then((_) =>
-      generateRemoteEntry(
+  const loadRemoteEntryCode = (
+    context: HookContext & Parameters<typeof collectHostProvidedImports>[0]
+  ) =>
+    getParsePromise().then((_) => {
+      if (_command === 'build') collectHostProvidedImports(context, options);
+      return generateRemoteEntry(
         options,
         virtualExposesId,
         _command,
         getEnvironmentConditions(context),
         isSsrBuild(context)
-      )
-    );
+      );
+    });
 
   const loadExposesCode = async (
     context: Parameters<typeof refreshExposeRemoteDependencies>[0]
