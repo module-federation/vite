@@ -77,11 +77,10 @@ function toObject<T>(value: T): Partial<Extract<T, object>> {
 }
 
 /**
- * Vite 5-7 compatibility: esbuild calls these hooks while it scans the dependencies, in the scope
- * of the container that started it.
+ * The bundler that scans the dependencies can call these hooks outside of the async context that
+ * started the scan: esbuild in Vite 5-7, and Rolldown in Vite 8 on Node 24.
  */
 function bindResolveIdHooks(plugins: readonly Plugin[]) {
-  if (viteMajor >= 8) return;
   plugins.forEach((plugin, index) => {
     const { resolveId } = plugin;
     if (!resolveId) return;
