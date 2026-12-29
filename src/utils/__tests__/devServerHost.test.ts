@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
-import { formatDevServerHostForOrigin } from '../devServerHost';
+import { describe, expect, it, vi } from 'vitest';
+import type { DevServer } from '../viteTypes';
+import { formatDevServerHostForOrigin, onServerClose } from '../devServerHost';
 
 describe('formatDevServerHostForOrigin', () => {
   it.each([
@@ -16,5 +17,24 @@ describe('formatDevServerHostForOrigin', () => {
     ['example.local', 'example.local'],
   ])('formats %j as %j', (host, expected) => {
     expect(formatDevServerHostForOrigin(host)).toBe(expected);
+  });
+});
+
+describe('onServerClose', () => {
+  it('runs every listener once and waits for it when the watcher closes', async () => {
+    const calls: string[] = [];
+    const close = vi.fn(async () => {});
+    const watcher = { close } as unknown as DevServer['watcher'];
+    onServerClose({ watcher }, async () => {
+      await Promise.resolve();
+      calls.push('first');
+    });
+    onServerClose({ watcher }, () => calls.push('second'));
+
+    await watcher.close();
+    expect(calls.sort()).toEqual(['first', 'second']);
+    await watcher.close();
+    expect(calls).toHaveLength(2);
+    expect(close).toHaveBeenCalledTimes(2);
   });
 });
