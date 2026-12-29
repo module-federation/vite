@@ -58,7 +58,7 @@ describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
         dev: { localRemotes: { catalog: '../catalog', cart: '../cart' } },
       },
     });
-    // Not the entry: Vite 5 hangs when it restarts while it optimizes the dependencies of one.
+    // Not the entry: Vite 5-7 hang when they restart while they optimize the dependencies of one.
     const getStatus = async (alias: string, file = 'value.js') =>
       (await fetch(`${server.resolvedUrls!.local[0]}__mf_remote__/${alias}/${file}`)).status;
 
@@ -80,7 +80,8 @@ describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
     const createCatalog = (filename: string, plugins: Plugin[] = []) =>
       localRemote({
         files: VALUE,
-        viteConfig: { plugins },
+        // Vite 5-7 hang when they restart before they optimized the dependencies they discovered.
+        viteConfig: { plugins, optimizeDeps: { noDiscovery: true } },
         federation: { name: 'catalog', exposes: EXPOSE, filename },
       });
     await createCatalog('first.js');
