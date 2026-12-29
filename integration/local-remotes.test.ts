@@ -40,7 +40,7 @@ function collectWarnings() {
       .filter((text) => /local remote|localRemotes/i.test(text));
 }
 
-describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
+describe(`experiments.localRemotes (Vite ${viteVersion})`, () => {
   it('closes the servers of local remotes with the host and when the host restarts', async () => {
     const { devApp, localRemote } = await createFederationTest();
     const { servers, plugin } = trackServers();
@@ -55,7 +55,7 @@ describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
       federation: {
         name: 'host',
         remotes: { ...configured('catalog'), ...configured('cart') },
-        dev: { localRemotes: { catalog: '../catalog', cart: '../cart' } },
+        experiments: { localRemotes: { catalog: '../catalog', cart: '../cart' } },
       },
     });
     // Not the entry: Vite 5-7 hang when they restart while they optimize the dependencies of one.
@@ -89,7 +89,7 @@ describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
       federation: {
         name: 'host',
         remotes: configured('catalog'),
-        dev: { localRemotes: { catalog: '../catalog' } },
+        experiments: { localRemotes: { catalog: '../catalog' } },
       },
     });
     const getStatus = async (file: string) =>
@@ -126,7 +126,7 @@ describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
         federation: {
           name: 'host',
           remotes: configured('catalog'),
-          dev: { localRemotes: { catalog: 'catalog' } },
+          experiments: { localRemotes: { catalog: 'catalog' } },
         },
       }),
       configFile: false,
@@ -156,7 +156,7 @@ describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
       federation: {
         name: 'host',
         remotes: configured('catalog'),
-        dev: { localRemotes: { catalog: '../catalog' } },
+        experiments: { localRemotes: { catalog: '../catalog' } },
       },
     });
     expect(servers.map(({ config }) => config.server.hmr)).toEqual([false]);
@@ -177,7 +177,7 @@ describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
       federation: {
         name: 'host',
         remotes: configured('catalog'),
-        dev: { localRemotes: { catalog: '../catalog' } },
+        experiments: { localRemotes: { catalog: '../catalog' } },
       },
     });
     const response = await fetch(`${origin}/__mf_remote__/catalog/broken.ts`);
@@ -212,7 +212,7 @@ describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
       federation: {
         name: 'host',
         remotes: { ...configured('catalog'), ...configured('cart') },
-        dev: { localRemotes: { catalog: '../catalog', cart: '../cart' } },
+        experiments: { localRemotes: { catalog: '../catalog', cart: '../cart' } },
       },
     });
     await vi.waitFor(() => expect(scans.size).toBe(3), 15_000);
@@ -243,7 +243,7 @@ describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
         federation: {
           name: 'host',
           remotes: Object.assign({}, ...Object.keys(localRemotes).map((name) => configured(name))),
-          dev: { localRemotes },
+          experiments: { localRemotes },
         },
       });
 
@@ -266,7 +266,7 @@ describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
         federation: {
           name: 'host',
           remotes: configured('catalog'),
-          dev: { localRemotes: { catalogue: '../catalog' } },
+          experiments: { localRemotes: { catalogue: '../catalog' } },
         },
       })
     ).rejects.toThrow('not in remotes: catalogue. Configured remotes: catalog.');
@@ -284,7 +284,7 @@ describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
     const federation = {
       name: 'host',
       remotes: configured('catalog'),
-      dev: { localRemotes: { catalog: root } },
+      experiments: { localRemotes: { catalog: root } },
     };
 
     const middlewareServer = await createServer({
@@ -319,7 +319,7 @@ describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
         federation: {
           name: 'host',
           remotes: { catalog: { ...configured('catalog').catalog, type: 'var' } },
-          dev: { localRemotes: { catalog: root } },
+          experiments: { localRemotes: { catalog: root } },
         },
       });
 
@@ -359,7 +359,8 @@ describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
         federation: {
           name: 'host',
           remotes: configured('catalog'),
-          dev: { remoteHmr: true, ...(localRemotes ? { localRemotes } : {}) },
+          dev: { remoteHmr: true },
+          ...(localRemotes ? { experiments: { localRemotes } } : {}),
         },
         viteConfig: { build: { write: false } },
       });

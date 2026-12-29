@@ -133,7 +133,7 @@ function createRegistrationTransform(getRemotes: () => readonly LocalRemote[]) {
         if (!isServer || warnedSsrRemotes.has(alias)) continue;
         warnedSsrRemotes.add(alias);
         mfWarn(
-          `dev.localRemotes only applies to the browser: SSR loads "${alias}" from ${configured.entry}.`
+          `experiments.localRemotes only applies to the browser: SSR loads "${alias}" from ${configured.entry}.`
         );
       }
       return result === code ? undefined : result;
@@ -308,7 +308,7 @@ async function startLocalRemote(
   });
 }
 
-/** Runs the dev servers of `dev.localRemotes` inside the host's dev server, under its origin. */
+/** `experiments.localRemotes`: runs their dev servers inside the host's, under its origin. */
 export default function pluginLocalRemotes(
   options: NormalizedModuleFederationOptions,
   localRemotes: Record<string, string> = {}
@@ -334,7 +334,7 @@ export default function pluginLocalRemotes(
             const ignored = aliases.filter((alias) => !options.remotes[alias]?.isLocal);
             if (ignored.length) {
               mfWarn(
-                `"${options.name}" runs as a local remote, so its own dev.localRemotes are ignored. ` +
+                `"${options.name}" runs as a local remote, so its own experiments.localRemotes are ignored. ` +
                   `Add these to the host to run them locally: ${ignored.join(', ')}.`
               );
             }
@@ -344,7 +344,7 @@ export default function pluginLocalRemotes(
           const unknown = aliases.filter((alias) => !configuredRemotes[alias]);
           if (unknown.length) {
             throw createModuleFederationError(
-              `dev.localRemotes has names that are not in remotes: ${unknown.join(', ')}. ` +
+              `experiments.localRemotes has names that are not in remotes: ${unknown.join(', ')}. ` +
                 `Configured remotes: ${Object.keys(configuredRemotes).join(', ') || 'none'}.`
             );
           }
@@ -355,7 +355,9 @@ export default function pluginLocalRemotes(
               ? undefined
               : 'the host runs in middleware mode without `server.middlewareMode.server`';
           if (unsupported) {
-            mfWarn(`Ignoring dev.localRemotes: ${unsupported}. The configured entries are used.`);
+            mfWarn(
+              `Ignoring experiments.localRemotes: ${unsupported}. The configured entries are used.`
+            );
             return;
           }
 

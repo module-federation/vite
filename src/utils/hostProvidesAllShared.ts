@@ -175,6 +175,7 @@ const IGNORED_EXPERIMENTS = [
   'provideExternalRuntime',
   'ssrMode',
   'rolldownNativeScan',
+  'localRemotes',
 ] as const;
 /** Per-share options: version negotiation, aliasing and fallbacks do not exist in this mode. */
 const IGNORED_SHARE_OPTIONS = [
@@ -203,7 +204,6 @@ export function getIgnoredOptionWarning(options: ModuleFederationOptions): strin
     ...IGNORED_EXPERIMENTS.filter((key) => isSet(options.experiments?.[key])).map(
       (key) => `\`experiments.${key}\``
     ),
-    ...(typeof options.dev === 'object' && options.dev?.localRemotes ? ['`dev.localRemotes`'] : []),
     ...(shared && !Array.isArray(shared)
       ? Object.entries(shared).flatMap(([key, config]) =>
           typeof config === 'object' && config !== null

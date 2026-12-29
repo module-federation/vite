@@ -40,7 +40,7 @@ const share = (version: string) =>
     }
   );
 
-describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
+describe(`experiments.localRemotes (Vite ${viteVersion})`, () => {
   it('hot updates two local remotes next to a remote that uses its configured entry', async () => {
     const { devApp, localRemote, open } = await createFederationTest();
     const shared = { react: { singleton: true }, 'react-dom': { singleton: true } };
@@ -92,7 +92,8 @@ describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
         name: 'host',
         remotes: { ...configured('catalog'), ...configured('cart') },
         shared,
-        dev: { remoteHmr: true, localRemotes: { catalog: '../catalog', cart: '../cart' } },
+        dev: { remoteHmr: true },
+        experiments: { localRemotes: { catalog: '../catalog', cart: '../cart' } },
       },
     });
 
@@ -154,7 +155,7 @@ describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
           name: 'host',
           remotes: configured('catalog'),
           ...(hostHasReact ? { shared } : {}),
-          dev: { localRemotes: { catalog: '../catalog' } },
+          experiments: { localRemotes: { catalog: '../catalog' } },
         },
       });
 
@@ -194,7 +195,7 @@ describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
         name: 'host',
         remotes: { ...configured('catalog'), ...configured('cart') },
         shared,
-        dev: { localRemotes: { catalog: '../catalog', cart: '../cart' } },
+        experiments: { localRemotes: { catalog: '../catalog', cart: '../cart' } },
       },
     });
 
@@ -235,7 +236,7 @@ describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
         name: 'host',
         exposes: { './value': './value.js' },
         remotes: { ...configured('catalog'), ...configured('cart') },
-        dev: { localRemotes: { catalog: '../catalog', cart: '../cart' } },
+        experiments: { localRemotes: { catalog: '../catalog', cart: '../cart' } },
       },
     });
     const shell = await devApp({
@@ -268,7 +269,8 @@ describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
         name: 'host',
         // Percent-encoded in URLs.
         remotes: { 카탈로그: configured('catalog').catalog },
-        dev: { remoteHmr: true, localRemotes: { 카탈로그: '../catalog' } },
+        dev: { remoteHmr: true },
+        experiments: { localRemotes: { 카탈로그: '../catalog' } },
       },
     });
 
@@ -304,7 +306,7 @@ describe(`dev.localRemotes (Vite ${viteVersion})`, () => {
       federation: {
         name: 'host',
         remotes: configured('catalog'),
-        dev: { localRemotes: { catalog: '../catalog' } },
+        experiments: { localRemotes: { catalog: '../catalog' } },
       },
     });
     const backend = await serveFiles({

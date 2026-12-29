@@ -24,7 +24,7 @@ import { hasPackageDependency, resolveImportPath } from '../utils/packageUtils';
 import { createModuleFederationError, mfError } from '../utils/logger';
 import type { ViteConfig, VitePlugin } from '../utils/viteTypes';
 
-type DevOptions = Omit<PluginDevOptions, 'remoteHmr' | 'localRemotes'>;
+type DevOptions = Omit<PluginDevOptions, 'remoteHmr'>;
 
 const DEFAULT_DEV_OPTIONS = {
   disableLiveReload: true,

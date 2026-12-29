@@ -66,7 +66,7 @@ function resolveReactRefreshRuntime(root: string): string {
  * A host and its remotes can share one origin, so an equal origin alone does not mean that the
  * remote was opened directly: the page then also has no runtime at another URL, and no preamble
  * that a remote installed. The host publishes that URL only with `remoteHmr`, but the URL of a
- * `dev.localRemotes` remote contains the base of its host.
+ * `experiments.localRemotes` remote contains the base of its host.
  */
 const REACT_REFRESH_PROXY_MODULE = [
   `const __remoteUrl = new URL(import.meta.url);`,

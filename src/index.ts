@@ -2184,10 +2184,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       },
     },
     ...loadPluginDts(options),
-    ...pluginLocalRemotes(
-      options,
-      typeof mfUserOptions.dev === 'object' ? mfUserOptions.dev?.localRemotes : undefined
-    ),
+    ...pluginLocalRemotes(options, mfUserOptions.experiments?.localRemotes),
     pluginDevRemoteHmr(options),
     {
       // Some frameworks (e.g. TanStack Start) assume the bundle has exactly one

@@ -27,7 +27,7 @@ export interface NormalizedShared {
 }
 export type NormalizedRemote = RemoteObjectConfig &
   Required<Pick<RemoteObjectConfig, 'type' | 'entryGlobalName' | 'shareScope'>> & {
-    /** Runs inside this dev server or its host, through `dev.localRemotes`. */
+    /** Runs inside this dev server or its host, through `experiments.localRemotes`. */
     isLocal?: boolean;
   };
 export interface RemoteObjectConfig {
@@ -563,15 +563,6 @@ function normalizeSsrEntryLoader(
   return Object.keys(normalized).length > 0 ? normalized : undefined;
 }
 
-/** `localRemotes` stays out of the options, whose hash names the generated modules of builds too. */
-function normalizeDev(
-  dev: ModuleFederationOptions['dev']
-): NormalizedModuleFederationOptions['dev'] {
-  if (!dev || typeof dev !== 'object') return dev;
-  const { localRemotes: _localRemotes, ...options } = dev;
-  return options;
-}
-
 const VITE_ENVIRONMENT_NAME_RE = /^[\w$]+$/;
 
 function normalizeSsrEnvironment(name: string | undefined): string | undefined {
@@ -755,6 +746,12 @@ export interface PluginExperimentsOptions {
    * scan, which is also the fallback if the native scan fails.
    */
   rolldownNativeScan?: boolean;
+  /**
+   * Remotes to run from source inside this host's dev server, on its port: names from `remotes`
+   * with a directory that has a `vite.config`, relative to the Vite root. Other remotes keep their
+   * configured `entry`. Applies to `vite dev` only.
+   */
+  localRemotes?: Record<string, string>;
 }
 
 export type SsrEntryLoaderStrategy = 'temp-file' | 'vm';
@@ -798,14 +795,16 @@ export type SsrEntryLoaderConfig = {
   fetchMaxBytes?: number;
 };
 
-type NormalizedExperimentsOptions = Required<Omit<PluginExperimentsOptions, 'ssrMode'>> &
+// `localRemotes` is not kept, because the hash of the options names the generated modules of builds.
+type NormalizedExperimentsOptions = Required<
+  Omit<PluginExperimentsOptions, 'ssrMode' | 'localRemotes'>
+> &
   Pick<PluginExperimentsOptions, 'ssrMode'>;
 
 export interface NormalizedModuleFederationOptions extends Omit<
   ModuleFederationOptions,
-  'exposes' | 'remotes' | 'shared' | 'experiments' | 'dev'
+  'exposes' | 'remotes' | 'shared' | 'experiments'
 > {
-  dev?: boolean | Omit<PluginDevOptions, 'localRemotes'>;
   exposes: Record<string, ExposesItem>;
   filename: string;
   ssrEnvironment?: string;
@@ -848,12 +847,6 @@ export interface PluginDevOptions extends moduleFederationPlugin.PluginDevOption
    *   a framework with native cross-federation HMR is detected.
    */
   remoteHmr?: boolean | 'full-reload';
-  /**
-   * Remotes to run from source inside this host's dev server, on its port: names from `remotes`
-   * with a directory that has a `vite.config`, relative to the Vite root. Other remotes keep their
-   * configured `entry`. Applies to `vite dev` only.
-   */
-  localRemotes?: Record<string, string>;
 }
 
 type PluginDtsOptions = Omit<moduleFederationPlugin.PluginDtsOptions, 'generateTypes'> & {
@@ -980,7 +973,7 @@ export function normalizeModuleFederationOptions(
       options.implementation || resolveRuntimeImplementation()
     ),
     manifest: normalizeManifest(options.manifest),
-    dev: normalizeDev(options.dev),
+    dev: options.dev,
     dts: options.dts,
     getPublicPath: options.getPublicPath,
     publicPath: options.publicPath,

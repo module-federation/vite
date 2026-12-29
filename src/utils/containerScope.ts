@@ -17,7 +17,7 @@ export function getContainerScope(): ContainerScope {
   return storage.getStore() ?? processScope;
 }
 
-/** Runs `callback` with its own settings, so that `dev.localRemotes` servers keep the host's intact. */
+/** Runs `callback` with its own settings, so that local remotes keep those of the host intact. */
 export function runInContainerScope<T>(scope: ContainerScope, callback: () => T): T {
   return storage.run(scope, callback);
 }

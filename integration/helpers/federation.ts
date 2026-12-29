@@ -10,9 +10,9 @@
  * - `devApp()` takes the same options as `app()`, but starts a dev server. `writeFiles()` changes the
  *   running app, and `restart()` starts a new server that reuses the optimizer cache.
  * - `localRemote()` takes the same options as `app()` and creates a project with a `vite.config.js`,
- *   for the `dev.localRemotes` of a host, which finds it at `../<federation name>`. The config uses
- *   the plugin instance of the test, as in a monorepo where the host and its remotes share one
- *   installation.
+ *   for the `experiments.localRemotes` of a host, which finds it at `../<federation name>`. The
+ *   config uses the plugin instance of the test, as in a monorepo where the host and its remotes
+ *   share one installation.
  * - `serveFiles()` serves files as they are, for hosts that are not built by Vite.
  * - `open()` opens an app in a new page and collects its errors. Its `prepare` callback runs before
  *   the page navigates, to register routes, listeners or init scripts. The returned `waitFor()`
