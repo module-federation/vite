@@ -9,9 +9,14 @@ import { addBundledPackage, getDependentRanges } from '../shareDependents';
 describe('getDependentRanges', () => {
   const previousCwd = getPackageDetectionCwd();
   let root: string;
+  let options: NormalizedModuleFederationOptions;
 
   beforeEach(() => {
     root = mkdtempSync(path.join(tmpdir(), 'mf-share-dependents-'));
+    setPackageDetectionCwd(path.join(root, 'apps/host'));
+    options = {
+      shared: { framework: {}, react: {}, 'shared-renderer/client': {} },
+    } as unknown as NormalizedModuleFederationOptions;
   });
 
   afterEach(() => {
@@ -20,49 +25,71 @@ describe('getDependentRanges', () => {
   });
 
   function bundle(
-    options: NormalizedModuleFederationOptions,
-    name: string,
-    version: string,
+    packagePath: string,
     peerDependencies: Record<string, string>,
-    parent = 'node_modules'
+    version = '1.0.0'
   ) {
-    const directory = path.join(root, parent, name);
+    const directory = path.join(root, packagePath);
     mkdirSync(directory, { recursive: true });
     writeFileSync(
       path.join(directory, 'package.json'),
-      JSON.stringify({ name, version, peerDependencies })
+      JSON.stringify({ name: path.basename(packagePath), version, peerDependencies })
     );
     addBundledPackage(path.join(directory, 'index.js'), options);
   }
 
-  it('collects the peer ranges of bundled packages that are not shared', () => {
-    const options = {
-      shared: { framework: {}, 'shared-renderer/client': {} },
-    } as unknown as NormalizedModuleFederationOptions;
+  it('collects the peer range of an installed package', () => {
+    bundle('node_modules/renderer', { framework: '1.0.0' });
 
-    bundle(options, 'renderer', '1.0.0', { framework: '1.0.0' });
-    bundle(options, 'shared-renderer', '1.0.0', { framework: '1.0.0 - 1.1.0' });
-    bundle(options, 'unrelated', '1.0.0', { other: '^1.0.0' });
-    bundle(options, 'renderer', '2.0.0', { framework: '2.0.0' }, 'node_modules/ui/node_modules');
-    bundle(options, 'workspace-renderer', '1.0.0', { framework: '1.1.0' }, 'packages');
-    setPackageDetectionCwd(path.join(root, 'apps/host'));
-    bundle(options, 'host', '1.0.0', { framework: '3.0.0' }, 'apps');
-
-    for (const request of ['framework', 'framework/', 'framework/client']) {
-      expect(getDependentRanges(request, options)).toEqual(['1.0.0', '2.0.0', '1.1.0']);
-    }
+    expect(getDependentRanges('framework', options)).toEqual(['1.0.0']);
   });
 
-  it('requires the exact React version for React DOM 19', () => {
-    const react18 = { shared: { react: {} } } as unknown as NormalizedModuleFederationOptions;
-    const react19 = { shared: { react: {} } } as unknown as NormalizedModuleFederationOptions;
+  it('collects the peer range of a linked workspace package', () => {
+    bundle('packages/renderer', { framework: '1.0.0' });
 
-    bundle(react18, 'react-dom', '18.2.0', { react: '^18.2.0' });
-    expect(getDependentRanges('react', react18)).toEqual(['^18.2.0']);
+    expect(getDependentRanges('framework', options)).toEqual(['1.0.0']);
+  });
 
-    rmSync(root, { recursive: true });
-    root = mkdtempSync(path.join(tmpdir(), 'mf-share-dependents-'));
-    bundle(react19, 'react-dom', '19.1.0', { react: '^19.1.0' });
-    expect(getDependentRanges('react', react19)).toEqual(['19.1.0']);
+  it('collects the peer ranges of all copies of a package', () => {
+    bundle('node_modules/renderer', { framework: '1.0.0' });
+    bundle('node_modules/ui/node_modules/renderer', { framework: '2.0.0' });
+
+    expect(getDependentRanges('framework', options)).toEqual(['1.0.0', '2.0.0']);
+  });
+
+  it.each(['framework/', 'framework/client'])(
+    'uses the peer range of the package for %s',
+    (key) => {
+      bundle('node_modules/renderer', { framework: '1.0.0' });
+
+      expect(getDependentRanges(key, options)).toEqual(['1.0.0']);
+    }
+  );
+
+  it('ignores packages without a peer dependency on the shared package', () => {
+    bundle('node_modules/unrelated', { other: '1.0.0' });
+
+    expect(getDependentRanges('framework', options)).toEqual([]);
+  });
+
+  it('ignores packages that are shared themselves', () => {
+    bundle('node_modules/shared-renderer', { framework: '1.0.0' });
+
+    expect(getDependentRanges('framework', options)).toEqual([]);
+  });
+
+  it('ignores the app itself', () => {
+    bundle('apps/host', { framework: '1.0.0' });
+
+    expect(getDependentRanges('framework', options)).toEqual([]);
+  });
+
+  it.each([
+    { version: '18.2.0', accepts: '^18.2.0', required: '^18.2.0' },
+    { version: '19.1.0', accepts: '^19.1.0', required: '19.1.0' },
+  ])('requires React $required for React DOM $version', ({ version, accepts, required }) => {
+    bundle('node_modules/react-dom', { react: accepts }, version);
+
+    expect(getDependentRanges('react', options)).toEqual([required]);
   });
 });
