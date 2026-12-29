@@ -1,7 +1,7 @@
 import { mkdirSync, symlinkSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createTempProject } from '../../utils/__tests__/tempProject';
+import { createTempProject, writeFiles } from '../../utils/__tests__/tempProject';
 import { getPackageDetectionCwd, setPackageDetectionCwd } from '../../utils/packageUtils';
 import { isSharedPackageRuntimeDependency } from '../pluginProxySharedModule_preBuild';
 
@@ -36,5 +36,13 @@ describe('isSharedPackageRuntimeDependency', () => {
     // `bridge` is declared by the package but imported only by the card entry.
     expect(isSharedPackageRuntimeDependency('ui/button', 'bridge')).toBe(false);
     expect(isSharedPackageRuntimeDependency('ui/card', 'bridge')).toBe(true);
+  });
+
+  it('does not scan an installed package that does not declare the dependency', () => {
+    writeFiles(root, {
+      'node_modules/lib/package.json': { name: 'lib', main: 'index.js' },
+      'node_modules/lib/index.js': "import 'app';",
+    });
+    expect(isSharedPackageRuntimeDependency('lib', 'app')).toBe(false);
   });
 });
