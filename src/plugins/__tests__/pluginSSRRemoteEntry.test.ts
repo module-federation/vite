@@ -983,6 +983,54 @@ describe('pluginSSRRemoteEntry', () => {
       expect(res.statusCode).toBe(200);
     });
 
+    describe('file names with a space or percent sign', () => {
+      function fetchModule(id: string, root: string) {
+        const handleInvoke = vi.fn(async () => ({ result: { code: '' } }));
+        const payload = {
+          type: 'custom',
+          event: 'vite:invoke',
+          data: { id: 'send', name: 'fetchModule', data: [id] },
+        };
+        return invokeRunnerMiddleware(
+          payload,
+          { fetchModule: vi.fn(), hot: { handleInvoke } },
+          undefined,
+          { root }
+        ).then((res) => ({
+          status: res.statusCode,
+          forwarded: handleInvoke.mock.calls.length > 0,
+        }));
+      }
+
+      it.each(['my file.js', '100%.js', 'a%zz.js', 'a%20b.js', '50%20%.js'])(
+        'allows %j',
+        async (file) => {
+          const root = createTempProject({ [file]: '' });
+
+          for (const id of [`/${file}`, `/@fs/${path.join(root, file)}`]) {
+            expect(await fetchModule(id, root)).toEqual({ status: 200, forwarded: true });
+          }
+        }
+      );
+
+      it.each(['100%.js', 'a%20b.js', '50%20%.js'])('rejects %j outside the root', async (file) => {
+        const outside = path.join(createTempProject({ [file]: '' }), file);
+        const root = createTempProject();
+
+        for (const id of [outside, `/@fs/${outside}`]) {
+          expect(await fetchModule(id, root)).toEqual({ status: 400, forwarded: false });
+        }
+      });
+
+      it.each(['../%.js', '/%2e%2e/%.js', '..%2F%.js', '/%ff%2F%2E%2E%5c%.js'])(
+        'rejects traversal in %j',
+        async (id) => {
+          const root = createTempProject();
+          expect(await fetchModule(id, root)).toEqual({ status: 400, forwarded: false });
+        }
+      );
+    });
+
     it('returns 400 for malformed encoded /@fs/ ids before calling Vite', async () => {
       const handleInvoke = vi.fn();
 

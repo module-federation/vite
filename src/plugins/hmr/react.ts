@@ -61,12 +61,18 @@ function resolveReactRefreshRuntime(root: string): string {
  * falls back to this remote's local runtime when the remote is opened directly
  * or the host has no React Refresh. In the latter case the first remote's
  * runtime becomes the page's.
+ *
+ * A host and its remotes can share one origin, so an equal origin alone does not mean that the
+ * remote was opened directly: the page then also has no runtime at another URL, and no preamble
+ * that a remote installed.
  */
 const REACT_REFRESH_PROXY_MODULE = [
   `const __remoteUrl = new URL(import.meta.url);`,
-  `const __isHost = window.location.origin !== __remoteUrl.origin;`,
-  `const __noHostRefresh = __isHost && !!window.$RefreshReg$?.__mfRemote && !globalThis.${HOST_REACT_REFRESH_URL};`,
-  `const __target = __isHost && !__noHostRefresh ? globalThis.${HOST_REACT_REFRESH_URL} || window.location.origin + '${REACT_REFRESH_PATH}' : new URL('.${LOCAL_REACT_REFRESH_PATH}', __remoteUrl).href;`,
+  `const __isRemotePreamble = !!window.$RefreshReg$?.__mfRemote;`,
+  `const __hostRefreshUrl = globalThis.${HOST_REACT_REFRESH_URL};`,
+  `const __isHost = window.location.origin !== __remoteUrl.origin || __isRemotePreamble || (!!__hostRefreshUrl && __hostRefreshUrl !== __remoteUrl.origin + __remoteUrl.pathname);`,
+  `const __noHostRefresh = __isRemotePreamble && !__hostRefreshUrl;`,
+  `const __target = __isHost && !__noHostRefresh ? __hostRefreshUrl || window.location.origin + '${REACT_REFRESH_PATH}' : new URL('.${LOCAL_REACT_REFRESH_PATH}', __remoteUrl).href;`,
   `const __loaded = (__isHost && globalThis.${HOST_REACT_REFRESH_RUNTIME}) || await import(__target);`,
   `if (__noHostRefresh && !globalThis.${HOST_REACT_REFRESH_RUNTIME}) {`,
   `  globalThis.${HOST_REACT_REFRESH_RUNTIME} = __loaded;`,

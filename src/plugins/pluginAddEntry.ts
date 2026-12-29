@@ -521,9 +521,7 @@ const addEntry = ({
   }
 
   function hasEntryBootstrapParam(id: string) {
-    return (
-      id.includes(ENTRY_BOOTSTRAP_PARAM) || decodeURIComponent(id).includes(ENTRY_BOOTSTRAP_PARAM)
-    );
+    return id.includes(ENTRY_BOOTSTRAP_PARAM);
   }
 
   function rewriteSvelteKitInlineStart(html: string, initPath: string) {
@@ -1874,7 +1872,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
             entryWrappersByConfig.set(viteConfig, entryWrappers.set(projectId, wrappers));
           }
           // Every wrapping instance adds the param once.
-          const depth = decodeURIComponent(id).split(ENTRY_BOOTSTRAP_PARAM).length - 1;
+          const depth = id.split(ENTRY_BOOTSTRAP_PARAM).length - 1;
           if (wrappers.indexOf(federationOptions) !== depth) return reimported;
           let entrySrc = id.includes('?')
             ? `${id}&${ENTRY_BOOTSTRAP_QUERY.slice(1)}`

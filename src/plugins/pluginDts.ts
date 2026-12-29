@@ -14,7 +14,7 @@ import { rpc, type DTSManagerOptions } from '@module-federation/dts-plugin/core'
 import * as path from 'node:path';
 import { normalizePathForImport } from '../utils/buildPaths';
 import { getBasePathname } from '../utils/pathNormalization';
-import { watchFileEvents } from '../utils/devServerHost';
+import { onServerClose, watchFileEvents } from '../utils/devServerHost';
 import { DEFAULT_PUBLIC_TYPES_FOLDER } from '../utils/dtsConstants';
 import type {
   NormalizedModuleFederationOptions,
@@ -330,7 +330,6 @@ export default function pluginDts(options: NormalizedModuleFederationOptions): V
     dts: resolveDtsPluginOptions(options.dts, options, context),
   });
   let resolvedConfig: ViteConfig | undefined;
-  let devWorker: DevWorker | undefined;
   let normalizedDevOptions: DevOptions | false | undefined;
   let hasGeneratedBundle = false;
 
@@ -449,6 +448,17 @@ export default function pluginDts(options: NormalizedModuleFederationOptions): V
         return;
       }
 
+      let isClosed = false;
+      let devWorker: DevWorker | undefined;
+      let updateTimer: ReturnType<typeof setTimeout> | undefined;
+      let stopWatching: (() => void) | undefined;
+      onServerClose(server, () => {
+        isClosed = true;
+        clearTimeout(updateTimer);
+        devWorker?.exit();
+        stopWatching?.();
+      });
+
       const startDevWorker = async () => {
         let remoteTypeUrls: moduleFederationPlugin.RemoteTypeUrls | undefined;
         if (host) {
@@ -464,6 +474,7 @@ export default function pluginDts(options: NormalizedModuleFederationOptions): V
           });
         }
 
+        if (isClosed) return;
         devWorker = new DevWorker({
           name: options.name,
           remote,
@@ -478,18 +489,11 @@ export default function pluginDts(options: NormalizedModuleFederationOptions): V
           disableHotTypesReload: devOptions.disableHotTypesReload,
         });
 
-        let updateTimer: ReturnType<typeof setTimeout> | undefined;
         const update = () => {
           clearTimeout(updateTimer);
           updateTimer = setTimeout(() => devWorker?.update(), UPDATE_DEBOUNCE_MS);
         };
-        const stopWatching = watchFileEvents(server.watcher, update);
-
-        server.httpServer?.once('close', () => {
-          clearTimeout(updateTimer);
-          devWorker?.exit();
-          stopWatching();
-        });
+        stopWatching = watchFileEvents(server.watcher, update);
       };
 
       startDevWorker().catch((error) => {

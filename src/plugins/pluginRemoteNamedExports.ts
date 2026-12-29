@@ -29,6 +29,7 @@ import { findModuleImportDescriptors } from '../utils/htmlEntryUtils';
 import { isRemoteSpecifier } from '../utils/hostProvidesAllShared';
 import { getInstalledPackageEntry } from '../utils/packageUtils';
 import { isNodeModulePath } from '../utils/pathNormalization';
+import { escapeRegExp } from '../utils/regexEscape';
 import { isServerBuildContext } from '../utils/remoteConsumerTarget';
 import {
   collectRemoteDependencies,
@@ -618,6 +619,10 @@ function collectFromRegex(
 
 export function pluginRemoteNamedExports(options: NormalizedModuleFederationOptions): VitePlugin {
   const remoteNames = Object.keys(options.remotes);
+  // A name such as `cart` is also part of ordinary identifiers, so match whole specifiers.
+  const remoteSpecifiers = remoteNames.map(
+    (name) => new RegExp(`['"\`]${escapeRegExp(name)}['"\`/]|${LOAD_REMOTE_TAG}`)
+  );
   const waitsAtDynamicImports = options.shareStrategy === 'loaded-first';
   let remoteDependencyCache: RemoteDependencyCache = new Map();
   let root = process.cwd();
@@ -652,7 +657,7 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
     transform: {
       filter: {
         id: JS_EXTENSIONS_RE,
-        code: waitsAtDynamicImports ? [...remoteNames, DYNAMIC_IMPORT_RE] : remoteNames,
+        code: waitsAtDynamicImports ? [...remoteSpecifiers, DYNAMIC_IMPORT_RE] : remoteSpecifiers,
       },
       async handler(code, id) {
         if (remoteNames.length === 0) return;
@@ -662,8 +667,8 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
         if (!JS_EXTENSIONS_RE.test(id)) return;
         const collectLocalDynamic =
           waitsAtDynamicImports && !isNodeModulePath(id) && DYNAMIC_IMPORT_RE.test(code);
-        // Quick bail-out: does the source mention any remote name?
-        if (!collectLocalDynamic && !remoteNames.some((name) => code.includes(name))) return;
+        // Quick bail-out: does the source mention any remote specifier?
+        if (!collectLocalDynamic && !remoteSpecifiers.some((re) => re.test(code))) return;
         const descriptors = findModuleImportDescriptors(code);
         // Leave specifiers another plugin resolved elsewhere (e.g. a `pre` stub) untouched.
         const resolvedElsewhere = new Set<string>();
