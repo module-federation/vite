@@ -1429,8 +1429,6 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
             }
           }
         }
-        // Server-rendered documents have no HTML asset to rewrite. Expose the
-        // same targets without a base so their renderer can resolve the URLs.
         const isInjectedApp = ({ facadeModuleId }: Rollup.OutputChunk) =>
           injectEntry() && !!facadeModuleId && hasEntryBootstrapParam(facadeModuleId);
         // An app entry is not any chunk named 'index': Rollup also names a lazy chunk like that
@@ -1449,6 +1447,8 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
               (isReactRouterClientRouteInput(chunk.facadeModuleId) ||
                 isExpose(chunk.facadeModuleId))
             ));
+        // Server-rendered documents have no HTML asset to rewrite. Expose the
+        // same targets without a base so their renderer can resolve the URLs.
         const preloads: HostInitPreloads | undefined =
           waitsForInit && !isSsr && buildOptions?.modulePreload !== false
             ? {
@@ -1466,12 +1466,13 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           const pageChunks = [...getChunksByFileName(bundle).values()].filter(({ fileName }) =>
             html.includes(fileName)
           );
+          const pageFiles = new Set(pageChunks.map(({ fileName }) => fileName));
+          const pageImports = new Set(pageChunks.flatMap(({ dynamicImports }) => dynamicImports));
           const hostInit = collectHostInitFiles(
             bundle,
             (chunk) =>
-              pageChunks.includes(chunk) ||
-              (isInjectedApp(chunk) &&
-                pageChunks.some(({ dynamicImports }) => dynamicImports.includes(chunk.fileName)))
+              pageFiles.has(chunk.fileName) ||
+              (isInjectedApp(chunk) && pageImports.has(chunk.fileName))
           );
           return { hostInit, remoteEntries, remoteManifests };
         };
