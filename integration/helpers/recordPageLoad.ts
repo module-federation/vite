@@ -4,9 +4,10 @@
  *
  * `recordPageLoad()` takes apps with the options of `app()` (see federation.ts). It builds and serves
  * the `remotes`, then the `host`, and opens the host. When the page shows the text `result`, it
- * returns the requests of the page. `entry` is the file through which remotes are loaded. A remote
- * can load earlier remotes too: list their names in `uses`. Pass a `test` to record several page loads
- * in one browser. A response with an error status fails the test.
+ * returns the requests of the page. `serve: 'devApp'` starts dev servers instead of building the apps.
+ * `entry` is the file through which remotes are loaded. A remote can load earlier remotes too: list their
+ * names in `uses`. Pass a `test` to record several page loads in one browser. A response with an error
+ * status fails the test.
  *
  * All requests are held until the page is idle, and then their responses are delivered one by one.
  * What the page requests after a response is listed as requested `after` it, and is part of the next
@@ -15,8 +16,10 @@
  * is no limit of six connections per server as with HTTP/1.1.
  *
  * `file` is the name without its hash and the generated prefix of virtual modules. `preloaded` tells
- * whether the page has a preload link for the request. `formatRequests()` turns the requests into a
- * tree for a snapshot, and `countRequests()` into the first line of it.
+ * whether the page has a preload link for the request. `preloadedLate` tells whether the page only adds
+ * one after the file has loaded. Chrome ignores such a link, but WebKit downloads the file again.
+ * `unused` tells whether a script was downloaded but never ran. `formatRequests()` turns the requests
+ * into a tree for a snapshot, and `countRequests()` into the first line of it.
  *
  * `widget` is a remote without shares. `sharingRemote` and `sharingHost()` share packages that import
  * each other: `gamma` imports `beta`, and `beta` imports `alpha`. `chainedShares()` configures all
@@ -35,7 +38,14 @@ export type PageApp = Omit<AppOptions, 'federation' | 'remotes'> & {
   federation?: Partial<AppOptions['federation']>;
 };
 
+declare global {
+  interface Window {
+    preloads: string[];
+  }
+}
+
 interface PageLoad {
+  serve?: 'app' | 'devApp';
   entry?: 'remoteEntry.js' | 'mf-manifest.json';
   remotes?: Record<string, PageApp & { uses?: string[] }>;
   host: PageApp;
@@ -50,6 +60,8 @@ interface RecordedRequest {
   type: string;
   status: number;
   preloaded: boolean;
+  preloadedLate: boolean;
+  unused: boolean;
   after?: RecordedRequest;
   round: number;
 }
@@ -57,20 +69,27 @@ interface RecordedRequest {
 const getFile = (pathname: string) =>
   (path.posix.basename(pathname) || 'index.html')
     .replace(/-[\w-]{8}(?=\.(js|css)$)/, '')
-    .replace(/_?virtual_mf-?|_*mfe_internal__.*?__mf_owner__\d+/g, '');
+    .replace(/__x00__|_?virtual_mf-?|_*mfe_internal__.*?__mf_owner__\d+/g, '');
 
 const getName = ({ app, file }: RecordedRequest) => `${app}/${file}`;
 
 const byName = (a: RecordedRequest, b: RecordedRequest) => getName(a).localeCompare(getName(b));
 
+// Links are recorded when they are added, because the runtime removes its own once they have loaded.
+function recordPreloads() {
+  window.preloads = [];
+
+  new MutationObserver((records) => {
+    for (const node of records.flatMap(({ addedNodes }) => [...addedNodes]))
+      if (node instanceof HTMLLinkElement && /^(module)?preload$/.test(node.rel))
+        window.preloads.push(node.href);
+  }).observe(document, { childList: true, subtree: true });
+}
+
 async function getPreloadsWhenIdle() {
   await new Promise((resolve) => requestIdleCallback(resolve, { timeout: 1000 }));
 
-  const links = document.querySelectorAll<HTMLLinkElement>(
-    '[rel="preload"], [rel="modulepreload"]'
-  );
-
-  return [...links].map(({ href }) => href);
+  return window.preloads;
 }
 
 async function recordRequests(page: Page, appNames: Map<string, string>) {
@@ -102,10 +121,17 @@ async function recordRequests(page: Page, appNames: Map<string, string>) {
       for (const request of round) request.preloaded = preloads.includes(request.url);
 
       for (const request of round) {
+        const known = preloads.length;
+
         delivered = request;
         await held.get(request)!();
         held.delete(request);
         preloads = await waitUntilIdle();
+
+        const added = preloads.slice(known);
+        for (const loaded of requests)
+          if (!loaded.preloaded && !held.has(loaded) && added.includes(loaded.url))
+            loaded.preloadedLate = true;
       }
     }
 
@@ -128,6 +154,8 @@ async function recordRequests(page: Page, appNames: Map<string, string>) {
       type: route.request().resourceType(),
       status: response.status(),
       preloaded: false,
+      preloadedLate: false,
+      unused: false,
       after,
       round: after ? after.round + 1 : 1,
     };
@@ -143,6 +171,7 @@ async function recordRequests(page: Page, appNames: Map<string, string>) {
     }
   }
 
+  await page.addInitScript(recordPreloads);
   await page.route('**/*', hold);
 
   return {
@@ -155,15 +184,15 @@ async function recordRequests(page: Page, appNames: Map<string, string>) {
 }
 
 export async function recordPageLoad(
-  { entry = 'remoteEntry.js', remotes = {}, host, result }: PageLoad,
+  { serve = 'app', entry = 'remoteEntry.js', remotes = {}, host, result }: PageLoad,
   test = createFederationTest()
 ) {
-  const { app, open } = await test;
+  const { open, [serve]: start } = await test;
   const served: NonNullable<AppOptions['remotes']> = {};
   const appNames = new Map<string, string>();
 
   for (const [name, { uses = [], ...remote }] of Object.entries(remotes)) {
-    const { origin } = await app({
+    const { origin } = await start({
       ...remote,
       federation: { name, manifest: entry === 'mf-manifest.json', ...remote.federation },
       remotes: Object.fromEntries(uses.map((used) => [used, served[used]])),
@@ -173,7 +202,7 @@ export async function recordPageLoad(
     appNames.set(origin, name);
   }
 
-  const servedHost = await app({
+  const servedHost = await start({
     ...host,
     federation: { name: 'host', ...host.federation },
     remotes: served,
@@ -182,6 +211,7 @@ export async function recordPageLoad(
 
   let recorder!: Awaited<ReturnType<typeof recordRequests>>;
   const { page, waitFor } = await open(servedHost, async (page) => {
+    await page.coverage.startJSCoverage();
     recorder = await recordRequests(page, appNames);
   });
 
@@ -192,6 +222,10 @@ export async function recordPageLoad(
   const { requests } = recorder;
   const failed = requests.filter(({ status }) => status >= 400);
   expect(failed.map(({ status, url }) => `${status} ${url}`)).toEqual([]);
+
+  const executed = new Set((await page.coverage.stopJSCoverage()).map(({ url }) => url));
+  for (const request of requests)
+    request.unused = request.type === 'script' && !executed.has(request.url);
 
   return requests;
 }
@@ -206,9 +240,14 @@ export function formatRequests(requests: RecordedRequest[]) {
       .sort(byName)
       .flatMap((request) => {
         const preloaded = request.preloaded ? ' (preloaded)' : '';
+        const preloadedLate = request.preloadedLate ? ' (preloaded after loading)' : '';
+        const unused = request.unused ? ' (never used)' : '';
         const indent = '  '.repeat(request.round - 1);
 
-        return [indent + getName(request) + preloaded, ...formatAfter(request)];
+        return [
+          indent + getName(request) + preloaded + preloadedLate + unused,
+          ...formatAfter(request),
+        ];
       });
 
   return [countRequests(requests), ...formatAfter()].join('\n');

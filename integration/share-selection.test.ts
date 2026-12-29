@@ -169,6 +169,51 @@ describe('a share with import: false', () => {
     });
   });
 
+  it.each(strategies)(
+    'that a lazily imported share needs uses the copy of the host (%s)',
+    async (strategy) => {
+      const { result, warnings } = await runFederation({
+        target: 'browser',
+        remotes: {
+          remote: {
+            files: {
+              ...kit('remote 1.1.0'),
+              ...pkg(
+                'panel',
+                { version: '1.0.0', type: 'module', exports: './index.js' },
+                {
+                  'index.js': `import { copy } from 'kit'; export const getPanel = () => 'panel with ' + copy;`,
+                }
+              ),
+              'App.js': `export const load = () => import('./lazy.js');`,
+              'lazy.js': `export { getPanel } from 'panel';`,
+            },
+            federation: {
+              exposes: { './App': './App.js' },
+              shareStrategy: strategy,
+              shared: {
+                kit: { singleton: true, import: false, requiredVersion: '*' },
+                panel: { singleton: true },
+              },
+            },
+          },
+        },
+        host: {
+          ...host('host 1.0.0', strategy),
+          run: `export default async () => {
+            const { load } = await import('remote/App');
+            const { getPanel } = await load();
+
+            return getPanel();
+          };`,
+        },
+      });
+
+      expect(result).toBe('panel with host 1.0.0');
+      expect(warnings).toEqual([]);
+    }
+  );
+
   it.each(strategies)('in the host leaves the remote its own copy (%s)', async (strategy) => {
     const { result, warnings } = await runFederation({
       target: 'browser',
