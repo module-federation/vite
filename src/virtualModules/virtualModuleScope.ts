@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256 } from '../utils/hash';
 import { MF_OWNER_INFIX } from '../utils/VirtualModule';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 
@@ -49,7 +49,7 @@ function stableConfigValue(value: unknown, ancestors = new WeakSet<object>()): u
 
 function hashConfig(value: unknown): bigint {
   const identity = JSON.stringify(stableConfigValue(value));
-  return BigInt(`0x${createHash('sha256').update(identity).digest('hex').slice(0, 12)}`);
+  return BigInt(`0x${sha256(identity).slice(0, 12)}`);
 }
 
 // The `filename` of the first instance in this process that got each owner id.

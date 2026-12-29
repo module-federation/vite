@@ -1,6 +1,7 @@
 import * as path from 'node:path';
 import { fileURLToPath } from 'url';
 import { normalizePathForImport, resolveExposeImport } from '../utils/buildPaths';
+import { readStableNamesByFile } from '../utils/chunkImportMap';
 import {
   collectCssAssets,
   collectStaticChunks,
@@ -57,7 +58,8 @@ const MAP_DEPS_LOOKUP =
 function dropCssPreloadDeps(
   bundle: Record<string, any>,
   manualExposeChunks: string[],
-  headExposeChunks: string[]
+  headExposeChunks: string[],
+  stableNamesByFile: ReadonlyMap<string, string>
 ) {
   const isRemoteEntry = (file: string) => bundle[file]?.name === 'remoteEntry';
   const reach = (starts: string[], stop = isRemoteEntry) => {
@@ -72,10 +74,13 @@ function dropCssPreloadDeps(
     }
     return seen;
   };
+  // The preload deps hold the stable name of a file that has one.
   const cssOf = (chunks: Set<string>) =>
     new Set(
       [...chunks].flatMap((file) =>
-        [...(bundle[file].viteMetadata?.importedCss ?? [])].map((css) => path.posix.basename(css))
+        [...(bundle[file].viteMetadata?.importedCss ?? [])].map((css) =>
+          path.posix.basename(stableNamesByFile.get(css) ?? css)
+        )
       )
     );
   // Expose chunks are entries too; only entries the remote entry does not load are the app's.
@@ -333,7 +338,12 @@ export default function ({
             .flatMap(([, expose]) => filesMap[expose.import]?.js.sync ?? []);
         const manualExposeChunks = exposeChunks('manual');
         if (manualExposeChunks.length) {
-          dropCssPreloadDeps(bundle, manualExposeChunks, exposeChunks('head'));
+          dropCssPreloadDeps(
+            bundle,
+            manualExposeChunks,
+            exposeChunks('head'),
+            readStableNamesByFile(this, bundle)
+          );
         }
 
         const ensureRelativeImportPath = (fromFile: string, toFile: string) => {

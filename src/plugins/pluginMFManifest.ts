@@ -18,6 +18,7 @@ import {
 } from '../virtualModules';
 
 import { findRemoteEntryFile } from '../utils/bundleHelpers';
+import { findFilesWithMappedImports } from '../utils/chunkImportMap';
 import {
   addCssAssetsToAllExports,
   ASSET_TYPES,
@@ -516,6 +517,15 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
 
           // Final deduplication of all assets
           filesMap = deduplicateAssets(filesMap);
+
+          // Consumers preload sync chunks as modules before the remote entry adds its import map.
+          // That resolves their imports, and a name that was resolved can no longer be mapped.
+          const entryFiles = foundRemoteEntryFile ? [foundRemoteEntryFile] : [];
+          const mappedFiles = findFilesWithMappedImports(this, bundle, entryFiles);
+          for (const { js } of mappedFiles.size ? Object.values(filesMap) : []) {
+            js.async.push(...js.sync.filter((file) => mappedFiles.has(file)));
+            js.sync = js.sync.filter((file) => !mappedFiles.has(file));
+          }
         }
 
         const manifest = await applyManifestAdditionalData(
