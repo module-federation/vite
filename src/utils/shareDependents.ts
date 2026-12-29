@@ -50,8 +50,11 @@ export function getWorkspacePackageNameFromFile(file: string): string | undefine
   return name;
 }
 
-/** The package names by directory, as several copies of a package can be bundled. */
-const bundledPackages = new WeakMap<NormalizedModuleFederationOptions, Map<string, string>>();
+/** One file of every bundled package, by the `node_modules` it is in and its name. */
+const bundledPackages = new WeakMap<
+  NormalizedModuleFederationOptions,
+  Map<string, { packageName: string; file: string }>
+>();
 
 /** Records the package that `file` belongs to as part of this container's client code. */
 export function addBundledPackage(
@@ -62,9 +65,10 @@ export function addBundledPackage(
     file && (getPackageNameFromNodeModulePath(file) ?? getWorkspacePackageNameFromFile(file));
   if (!packageName) return;
 
-  let directories = bundledPackages.get(options);
-  if (!directories) bundledPackages.set(options, (directories = new Map()));
-  directories.set(path.dirname(file), packageName);
+  let files = bundledPackages.get(options);
+  if (!files) bundledPackages.set(options, (files = new Map()));
+  const nodeModules = file.slice(0, file.lastIndexOf('node_modules') + 1);
+  files.set(nodeModules + packageName, { packageName, file });
 }
 
 /**
@@ -82,12 +86,10 @@ export function getDependentRanges(
   ]);
   const ranges = new Set<string>();
 
-  for (const [directory, packageName] of bundledPackages.get(options) ?? []) {
+  for (const { packageName, file } of bundledPackages.get(options)?.values() ?? []) {
     if (ignoredPackages.has(packageName)) continue;
 
-    const manifest = getInstalledPackageJson(packageName, {
-      fromResolvedEntry: path.join(directory, 'package.json'),
-    })?.packageJson;
+    const manifest = getInstalledPackageJson(packageName, { fromResolvedEntry: file })?.packageJson;
     const range = manifest?.peerDependencies?.[getPackageName(sharedPackage)];
     if (range) ranges.add(getRequiredReactVersion(packageName, manifest.version) ?? range);
   }
@@ -129,7 +131,7 @@ export function generateKeptPackagesCode(
             }
           };
           for (const share of Object.values(usedShared)) {
-            if (!share.dependentRanges || share.treeShaking || __mfKeepsLocalShare(share.name)) continue;
+            if (!share.dependentRanges || share.treeShaking) continue;
             const version = __mfSelectShareVersion(
               share.shareConfig?.singleton ? { ...share, shareConfig: { singleton: true, requiredVersion: '*' } } : share
             );
