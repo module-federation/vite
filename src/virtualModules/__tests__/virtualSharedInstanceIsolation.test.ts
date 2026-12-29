@@ -14,6 +14,7 @@ import {
   getOwnedCachedLoadSharePkg,
   getPreBuildLibImportId,
   getTreeShakingSharedProviderImportId,
+  isCoalescableLoadShareWrapper,
   writeLoadShareModule,
   writePreBuildLibPath,
 } from '../virtualShared_preBuild';
@@ -86,6 +87,26 @@ describe('shared virtual module instance isolation', () => {
     expect(VirtualModule.findById(loadShareA)?.code).toBe(loadShareCodeA);
     expect(loadShareCodeA).toContain('was imported before federation bootstrap finished');
     expect(VirtualModule.findById(loadShareB)?.code).toContain('import * as __mfLocalShare');
+  });
+
+  it('keeps wrapper chunking of a build when an equivalent dev instance is created later', () => {
+    const makeContainer = () =>
+      normalizeModuleFederationOptions({
+        name: 'config-loaded-twice',
+        exposes: { './Module': './module.js' },
+        shared: {},
+      });
+    const buildOptions = makeContainer();
+    const devOptions = makeContainer();
+    const share = shareItem('vue', { singleton: true });
+
+    writeLoadShareModule('vue', share, 'build', buildOptions);
+    const id = getLoadShareModulePath('vue', buildOptions);
+    expect(isCoalescableLoadShareWrapper('vue', buildOptions, id)).toBe(true);
+
+    writeLoadShareModule('vue', share, 'serve', devOptions);
+    expect(getLoadShareModulePath('vue', devOptions)).toBe(id);
+    expect(isCoalescableLoadShareWrapper('vue', buildOptions, id)).toBe(true);
   });
 
   it('uses a distinct build init barrier for each federation instance', () => {

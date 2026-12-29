@@ -1489,10 +1489,33 @@ function getSharedVirtualModuleStateForId(
   id: string | undefined,
   options: NormalizedModuleFederationOptions
 ): SharedVirtualModuleState {
+  const ownState = getSharedVirtualModuleState(options);
   const ownerKey = id === undefined ? undefined : VirtualModule.findById(id)?.getScopeName();
+  if (ownerKey === undefined || ownerKey === ownState.ownerKey) return ownState;
+  return sharedVirtualModuleStatesByOwner.get(ownerKey) ?? ownState;
+}
+
+/**
+ * The module this instance created for `id`. Instances with the same config share ids, so
+ * `VirtualModule.findById` can return the module of another one, written for a different
+ * environment or command.
+ */
+export function findOwnSharedModule(
+  id: string,
+  options: NormalizedModuleFederationOptions
+): VirtualModule | undefined {
+  const { loadShareCacheMap, preBuildCacheMap, treeShakingProviderCacheMap } =
+    getSharedVirtualModuleState(options);
+  const importId = normalizeVirtualModuleId(id);
+  const findIn = (tag: VirtualModuleTag, modules: Record<string, VirtualModule>) => {
+    const pkg = getCachedSharedVirtualPkg(id, tag);
+    const module = pkg ? modules[pkg] : undefined;
+    return module?.getImportId() === importId ? module : undefined;
+  };
   return (
-    (ownerKey !== undefined ? sharedVirtualModuleStatesByOwner.get(ownerKey) : undefined) ??
-    getSharedVirtualModuleState(options)
+    findIn(LOAD_SHARE_TAG, loadShareCacheMap) ??
+    findIn(PREBUILD_TAG, preBuildCacheMap) ??
+    findIn(TREE_SHAKING_PROVIDER_TAG, treeShakingProviderCacheMap)
   );
 }
 

@@ -5,6 +5,7 @@ import {
   build,
   createBuilder,
   createServer,
+  resolveConfig,
   version as viteVersion,
   type InlineConfig,
 } from 'vite';
@@ -190,6 +191,51 @@ describe.each<Layout>(['direct', 'transitive'])(
         expectEnvironmentEntries(client, server);
       }
     );
+
+    // React Router loads the Vite config a second time for its child compiler.
+    it.skipIf(viteMajor < 6)(
+      'bundles the entry of each environment when the config is loaded twice',
+      async () => {
+        const root = await createWorkspace(layout);
+        const createConfig = (): InlineConfig => ({
+          root,
+          configFile: false,
+          logLevel: 'silent',
+          plugins: createFederation({ singleton: true, eager: true }),
+          builder: { sharedConfigBuild: true, sharedPlugins: true },
+          environments: {
+            client: { build: clientBuild(root) },
+            ssr: { resolve: { noExternal: true }, build: serverBuild(root) },
+          },
+        });
+        const builder = await createBuilder(createConfig());
+        await resolveConfig(createConfig(), 'build');
+        const client = await builder.build(builder.environments.client);
+        const server = await builder.build(builder.environments.ssr);
+
+        expectEnvironmentEntries(client, server);
+      }
+    );
+
+    it.each([
+      ['eager', { singleton: true, eager: true }],
+      ['lazy', { singleton: true }],
+      ['tree-shaken', { singleton: true, treeShaking: { mode: 'runtime-infer' } }],
+    ])('bundles the entry of each concurrent build: %s', async (_name, share) => {
+      const root = await createWorkspace(layout);
+      const config = { root, configFile: false, logLevel: 'silent' } as const;
+      const [client, server] = await Promise.all([
+        build({ ...config, plugins: createFederation(share), build: clientBuild(root) }),
+        build({
+          ...config,
+          plugins: createFederation(share),
+          ssr: { noExternal: true },
+          build: { ...serverBuild(root), ssr: true },
+        }),
+      ]);
+
+      expectEnvironmentEntries(client, server);
+    });
 
     it('evaluates the server entry in dev', async () => {
       const root = await createWorkspace(layout);

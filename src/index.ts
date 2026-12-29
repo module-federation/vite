@@ -157,6 +157,7 @@ import {
 } from './virtualModules/loadShareSharedChunk';
 import {
   findCurrentLoadShareForStaleOwnerId,
+  findOwnSharedModule,
   getCachedLoadSharePkg,
   getCachedPreBuildPkg,
   getLoadShareModulePath,
@@ -2050,7 +2051,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
             refreshHostAutoInit(options, getLoadHookExportConditions(this, loadOptions));
           }
           if (id.includes(PENDING_SHARES_TAG) && isOwnedPendingSharesId(id, options)) return '';
-          const virtualModule = VirtualModule.findById(id);
+          const virtualModule = findOwnSharedModule(id, options) ?? VirtualModule.findById(id);
           if (!virtualModule) return;
           if (
             command === 'build' &&
@@ -2399,7 +2400,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
             ) {
               return;
             }
-            const virtualModule = VirtualModule.findById(id);
+            const virtualModule = findOwnSharedModule(id, options) ?? VirtualModule.findById(id);
             if (!virtualModule?.code) return null;
             let code = virtualModule.code;
 
