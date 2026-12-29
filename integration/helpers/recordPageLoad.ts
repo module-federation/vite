@@ -4,9 +4,10 @@
  *
  * `recordPageLoad()` takes apps with the options of `app()` (see federation.ts). It builds and serves
  * the `remotes`, then the `host`, and opens the host. When the page shows the text `result`, it
- * returns the requests of the page. `entry` is the file through which remotes are loaded. A remote
- * can load earlier remotes too: list their names in `uses`. Pass a `test` to record several page loads
- * in one browser. A response with an error status fails the test.
+ * returns the requests of the page. `serve: 'devApp'` starts dev servers instead of building the apps.
+ * `entry` is the file through which remotes are loaded. A remote can load earlier remotes too: list their
+ * names in `uses`. Pass a `test` to record several page loads in one browser. A response with an error
+ * status fails the test.
  *
  * All requests are held until the page is idle, and then their responses are delivered one by one.
  * What the page requests after a response is listed as requested `after` it, and is part of the next
@@ -44,6 +45,7 @@ declare global {
 }
 
 interface PageLoad {
+  serve?: 'app' | 'devApp';
   entry?: 'remoteEntry.js' | 'mf-manifest.json';
   remotes?: Record<string, PageApp & { uses?: string[] }>;
   host: PageApp;
@@ -67,7 +69,7 @@ interface RecordedRequest {
 const getFile = (pathname: string) =>
   (path.posix.basename(pathname) || 'index.html')
     .replace(/-[\w-]{8}(?=\.(js|css)$)/, '')
-    .replace(/_?virtual_mf-?|_*mfe_internal__.*?__mf_owner__\d+/g, '');
+    .replace(/__x00__|_?virtual_mf-?|_*mfe_internal__.*?__mf_owner__\d+/g, '');
 
 const getName = ({ app, file }: RecordedRequest) => `${app}/${file}`;
 
@@ -182,15 +184,15 @@ async function recordRequests(page: Page, appNames: Map<string, string>) {
 }
 
 export async function recordPageLoad(
-  { entry = 'remoteEntry.js', remotes = {}, host, result }: PageLoad,
+  { serve = 'app', entry = 'remoteEntry.js', remotes = {}, host, result }: PageLoad,
   test = createFederationTest()
 ) {
-  const { app, open } = await test;
+  const { open, [serve]: start } = await test;
   const served: NonNullable<AppOptions['remotes']> = {};
   const appNames = new Map<string, string>();
 
   for (const [name, { uses = [], ...remote }] of Object.entries(remotes)) {
-    const { origin } = await app({
+    const { origin } = await start({
       ...remote,
       federation: { name, manifest: entry === 'mf-manifest.json', ...remote.federation },
       remotes: Object.fromEntries(uses.map((used) => [used, served[used]])),
@@ -200,7 +202,7 @@ export async function recordPageLoad(
     appNames.set(origin, name);
   }
 
-  const servedHost = await app({
+  const servedHost = await start({
     ...host,
     federation: { name: 'host', ...host.federation },
     remotes: served,

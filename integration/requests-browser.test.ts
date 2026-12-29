@@ -90,6 +90,37 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     `);
   });
 
+  it('a dynamically imported remote in dev (#1779)', async () => {
+    const requests = await recordPageLoad({
+      serve: 'devApp',
+      remotes: { remote: widget },
+      host: { files: { 'main.js': showWidget } },
+      result: 'widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "18 requests in 11 round trips
+      host/index.html
+        host/client
+          host/env.mjs
+            host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+              host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+                host/@module-federation_runtime.js
+                host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+                  host/virtual:mf-localSharedImportMap:
+            remote/remoteEntry.js
+              remote/@module-federation_runtime.js
+                remote/client
+                  remote/env.mjs
+                    remote/virtual:mf-localSharedImportMap:
+                      remote/widget.js
+                        host/main.js
+                          host/virtual:mf:__loadRemote__.js
+              remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+        host/virtual:mf-html-entry-proxy"
+    `);
+  });
+
   it('two remotes imported at the same time (#1701)', async () => {
     const requests = await recordPageLoad({
       remotes: { one: widget, two: widget },
