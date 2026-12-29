@@ -1,15 +1,6 @@
-import { createRequire } from 'node:module';
-import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { version as viteVersion } from 'vite';
 import { expect, it } from 'vitest';
 import { createFederationTest } from './helpers/federation';
-
-// plugin-react 6 needs Vite 8, plugin-react 5 supports the older ones.
-const REACT_APP =
-  Number.parseInt(viteVersion, 10) >= 8
-    ? 'examples/vite-webpack-rspack/dynamic-remote'
-    : 'examples/vite-vite/vite-remote';
+import { nodeModules, react } from './helpers/react';
 
 const app = (label: string) => `
   import { useState } from 'react';
@@ -22,15 +13,13 @@ const app = (label: string) => `
 
 it('hot updates a component that statically imports a remote', async () => {
   const { app: buildApp, devApp, open } = await createFederationTest();
-  const { resolve } = createRequire(path.resolve(REACT_APP, 'package.json'));
-  const { default: react } = await import(pathToFileURL(resolve('@vitejs/plugin-react')).href);
 
   const remote = await buildApp({
     files: { 'main.js': '', 'suffix.js': `export const suffix = '!';` },
     federation: { name: 'remote', exposes: { './suffix': './suffix.js' } },
   });
   const host = await devApp({
-    nodeModules: `${REACT_APP}/node_modules`,
+    nodeModules,
     files: {
       'index.html': '<div id="root"></div><script type="module" src="/main.jsx"></script>',
       'main.jsx': `import { createRoot } from 'react-dom/client'; import App from './App.jsx';
@@ -38,7 +27,7 @@ it('hot updates a component that statically imports a remote', async () => {
       'App.jsx': app('before'),
     },
     remotes: { remote },
-    viteConfig: { plugins: [react()] },
+    viteConfig: { plugins: [await react()] },
     federation: { name: 'host', shared: { react: { singleton: true } } },
   });
 
