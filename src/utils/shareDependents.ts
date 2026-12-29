@@ -1,42 +1,96 @@
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import type { NormalizedModuleFederationOptions } from './normalizeModuleFederationOptions';
 import {
   getInstalledPackageJson,
+  getPackageDetectionCwd,
   getPackageName,
   getPackageNameFromNodeModulePath,
 } from './packageUtils';
+import { isNodeModulePath } from './pathNormalization';
 import { getRequiredReactVersion } from './reactShares';
 
-const bundledPackages = new WeakMap<NormalizedModuleFederationOptions, Map<string, string>>();
+export const workspacePackageNameCache = new Map<string, string | undefined>();
 
-/** Records the installed package that `file` belongs to as part of this container's client code. */
+/** Name from the nearest `package.json` above `file`, for files outside `node_modules`. */
+export function getWorkspacePackageNameFromFile(file: string): string | undefined {
+  const filePath = file.split('?')[0];
+  if (!path.isAbsolute(filePath) || isNodeModulePath(filePath)) return;
+  const visited: string[] = [];
+  let dir = path.dirname(filePath);
+  let name: string | undefined;
+  while (true) {
+    if (workspacePackageNameCache.has(dir)) {
+      name = workspacePackageNameCache.get(dir);
+      break;
+    }
+    visited.push(dir);
+    const manifestPath = path.join(dir, 'package.json');
+    if (existsSync(manifestPath)) {
+      try {
+        const manifestName = (JSON.parse(readFileSync(manifestPath, 'utf-8')) as { name?: unknown })
+          .name;
+        if (typeof manifestName !== 'string') {
+          const parent = path.dirname(dir);
+          if (parent === dir) break;
+          dir = parent;
+          continue;
+        }
+        name = manifestName;
+      } catch {
+        name = undefined;
+      }
+      break;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+  for (const visitedDir of visited) workspacePackageNameCache.set(visitedDir, name);
+  return name;
+}
+
+/** One file of every bundled package, by the `node_modules` it is in and its name. */
+const bundledPackages = new WeakMap<
+  NormalizedModuleFederationOptions,
+  Map<string, { packageName: string; file: string }>
+>();
+
+/** Records the package that `file` belongs to as part of this container's client code. */
 export function addBundledPackage(
   file: string | undefined,
   options: NormalizedModuleFederationOptions
 ): void {
-  const packageName = file && getPackageNameFromNodeModulePath(file);
+  const packageName =
+    file && (getPackageNameFromNodeModulePath(file) ?? getWorkspacePackageNameFromFile(file));
   if (!packageName) return;
 
   let files = bundledPackages.get(options);
   if (!files) bundledPackages.set(options, (files = new Map()));
-  files.set(packageName, file);
+  const nodeModules = file.slice(0, file.lastIndexOf('node_modules') + 1);
+  files.set(nodeModules + packageName, { packageName, file });
 }
 
 /**
  * The versions of `sharedPackage` that its bundled dependents accept. A dependent that is not shared
  * itself always runs against the selected version, e.g. `react-dom` when only `react` is shared.
+ * The app itself is not a dependent: its share config states what it accepts.
  */
 export function getDependentRanges(
   sharedPackage: string,
   options: NormalizedModuleFederationOptions
 ): string[] {
-  const sharedPackages = new Set(Object.keys(options.shared).map(getPackageName));
+  const ignoredPackages = new Set([
+    ...Object.keys(options.shared).map(getPackageName),
+    getWorkspacePackageNameFromFile(path.resolve(getPackageDetectionCwd(), 'package.json')),
+  ]);
   const ranges = new Set<string>();
 
-  for (const [packageName, file] of bundledPackages.get(options) ?? []) {
-    if (sharedPackages.has(packageName)) continue;
+  for (const { packageName, file } of bundledPackages.get(options)?.values() ?? []) {
+    if (ignoredPackages.has(packageName)) continue;
 
     const manifest = getInstalledPackageJson(packageName, { fromResolvedEntry: file })?.packageJson;
-    const range = manifest?.peerDependencies?.[sharedPackage];
+    const range = manifest?.peerDependencies?.[getPackageName(sharedPackage)];
     if (range) ranges.add(getRequiredReactVersion(packageName, manifest.version) ?? range);
   }
   return [...ranges];
