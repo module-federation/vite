@@ -1652,7 +1652,8 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       if (!completion.complete) {
         // The fallback is safe but invisible: without this the build silently
         // pays the barrier's timeout and emits the complete export surface.
-        if (!moduleParseController.discardWarned) {
+        // A failed build has no output to warn about, and reports its own error.
+        if (completion.reason !== 'build-failed' && !moduleParseController.discardWarned) {
           moduleParseController.discardWarned = true;
           mfWarn(
             `import: false shared export analysis was discarded (reason: ${completion.reason})` +
