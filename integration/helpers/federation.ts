@@ -5,6 +5,8 @@
  *
  * - `app()` creates a project (see workspace.ts), builds it with the plugin and serves the result.
  *   Pass a served app in `remotes` to make a host load it, by the name the host registers it under.
+ *   It is loaded through `remoteEntry.js`, or the file given as its `entry`.
+ *   `ssr` is the entry of an additional SSR build into the same directory.
  * - `devApp()` takes the same options as `app()`, but starts a dev server. `writeFiles()` changes the
  *   running app, and `restart()` starts a new server that reuses the optimizer cache.
  * - `serveFiles()` serves files as they are, for hosts that are not built by Vite.
@@ -12,8 +14,8 @@
  *   the page navigates, to register routes, listeners or init scripts. The returned `waitFor()`
  *   reports the collected errors and the HTML when its condition is never met.
  *
- * When the test finishes, the browser closes before the servers, because servers wait for open
- * connections.
+ * The browser starts when a test opens its first app. When the test finishes, it closes before the
+ * servers, because servers wait for open connections.
  *
  * `createViteConfig()` is the config that `app()` and `devApp()` use, for tests that call Vite
  * themselves. Paths in `alias` are relative to `root`.
@@ -42,8 +44,9 @@ interface ViteConfigOptions {
   viteConfig?: UserConfig;
 }
 
-interface AppOptions extends ProjectOptions, Omit<ViteConfigOptions, 'root'> {
-  remotes?: Record<string, Pick<StaticServer, 'origin'>>;
+export interface AppOptions extends ProjectOptions, Omit<ViteConfigOptions, 'root'> {
+  remotes?: Record<string, Pick<StaticServer, 'origin'> & { entry?: string }>;
+  ssr?: string;
 }
 
 interface App extends StaticServer {
@@ -84,11 +87,12 @@ export function createViteConfig({
 
 export async function createFederationTest() {
   const { createProject } = await createWorkspace();
-  const browser = await createBrowser();
+  let browser: ReturnType<typeof createBrowser> | undefined;
   const servers = new Set<Pick<StaticServer, 'close'>>();
+  let projects = 0;
 
   onTestFinished(async () => {
-    await browser.close();
+    await (await browser)?.close();
     await Promise.all([...servers].map((server) => server.close()));
   }, 60_000);
 
@@ -109,12 +113,14 @@ export async function createFederationTest() {
     viteConfig,
     ...project
   }: AppOptions): Promise<ViteConfigOptions> {
-    const servedRemotes = Object.entries(remotes).map(([name, { origin }]) => [
-      name,
-      { name, type: 'module', entry: `${origin}/remoteEntry.js` },
-    ]);
+    const servedRemotes = Object.entries(remotes).map(
+      ([name, { origin, entry = 'remoteEntry.js' }]) => [
+        name,
+        { name, type: 'module', entry: `${origin}/${entry}` },
+      ]
+    );
     return {
-      root: await createProject(options.name, project),
+      root: await createProject(`${++projects}-${options.name}`, project),
       federation: {
         ...options,
         remotes: { ...options.remotes, ...Object.fromEntries(servedRemotes) },
@@ -124,9 +130,14 @@ export async function createFederationTest() {
     };
   }
 
-  async function app(options: AppOptions): Promise<App> {
+  async function app({ ssr, ...options }: AppOptions): Promise<App> {
     const config = await createApp(options);
     const { output } = getBuildOutput(await build(createViteConfig(config)));
+
+    if (ssr) {
+      const ssrConfig = { build: { ssr, emptyOutDir: false } };
+      await build(mergeConfig(createViteConfig(config), ssrConfig));
+    }
 
     const outDir = path.join(config.root, 'dist');
     return { ...(await serve(outDir)), outDir, output };
@@ -154,7 +165,8 @@ export async function createFederationTest() {
   }
 
   async function open({ origin }: Pick<StaticServer, 'origin'>, prepare?: (page: Page) => unknown) {
-    const page = await browser.newPage();
+    browser ??= createBrowser();
+    const page = await (await browser).newPage();
     const pageErrors: string[] = [];
     const consoleErrors: string[] = [];
     const failedRequests: string[] = [];

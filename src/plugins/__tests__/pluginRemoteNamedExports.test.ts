@@ -81,6 +81,13 @@ describe('pluginRemoteNamedExports', () => {
       expect(result).toBeUndefined();
     });
 
+    it('does not parse a module with a remote name only in an identifier', async () => {
+      const ctx = { ...createContext(), parse: vi.fn() };
+      const code = 'import x from "./x"; export const remoteAppTotal = x;';
+      await callTransform(pluginRemoteNamedExports(OPTIONS), ctx, code, '/src/app.js');
+      expect(ctx.parse).not.toHaveBeenCalled();
+    });
+
     it('skips when no remotes configured', async () => {
       const result = await transform(
         'import { foo } from "remoteApp/utils"',

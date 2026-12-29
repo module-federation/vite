@@ -559,18 +559,21 @@ export function isSharedPackageRuntimeDependency(
   conditions?: readonly string[]
 ): boolean {
   const sharedPackage = getPackageName(sharedKey);
+  const installed = getInstalledPackageJson(sharedPackage, { packageName: sharedPackage });
+  // An installed package imports a workspace package only if a manifest declares it.
+  if (
+    installed &&
+    isNodeModulePath(installed.dir) &&
+    !isSharedPackageDependency(sharedKey, dependency)
+  )
+    return false;
   const cacheKey = `${sharedKey}\0${JSON.stringify(conditions ?? null)}`;
   let result = sharedRuntimeDependencyCache.get(cacheKey);
   if (!result) {
     const reachable = new Set<string>();
     let complete = true;
     const visited = new Set<string>();
-    const queue = [
-      {
-        request: sharedKey,
-        installed: getInstalledPackageJson(sharedPackage, { packageName: sharedPackage }),
-      },
-    ];
+    const queue = [{ request: sharedKey, installed }];
     while (queue.length) {
       const { request, installed } = queue.shift()!;
       if (!installed) {
@@ -692,7 +695,6 @@ export function proxySharedModule(options: {
     }
     addUsedShares(shareSource, federationOptions);
     writeLocalSharedImportMap(federationOptions);
-    refreshHostAutoInit(federationOptions);
   };
   const observeSharedImport: SharedImportObserver = (shareSource, aliasedImport) => {
     const key = findSharedKey(shareSource, shared);

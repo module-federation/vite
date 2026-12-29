@@ -212,7 +212,6 @@ describe('shared dependencies', () => {
           './exposed': resolve(FIXTURES, 'shared-remote', 'exposed-with-external.js'),
         },
         shared: { 'mock-shared-dep': { import: false, singleton: true } },
-        moduleParseIdleTimeout: 1,
       },
       viteConfig: {
         build: { rollupOptions: { external: ['mock-external-dep'] } },

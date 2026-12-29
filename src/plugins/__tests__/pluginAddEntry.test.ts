@@ -284,9 +284,7 @@ describe('pluginAddEntry', () => {
 
     const code = await (await request(getEntryProxy(html))).text();
 
-    expect(code).toMatch(
-      /import\("\/subpath\/@id\/(?:__x00__)?virtual:mf:[^"]*hostAutoInit[^"]*"\)/
-    );
+    expect(code).toMatch(/import\("\/subpath\/@id\/__x00__virtual:mf:[^"]*hostAutoInit[^"]*"\)/);
     expect(code).toContain('import("/subpath/src/main.ts")');
   });
 
@@ -984,7 +982,7 @@ describe('pluginAddEntry', () => {
       );
 
       const query = new URL(getEntryProxy(html), 'http://localhost').searchParams;
-      expect(query.get('init')).toMatch(/^\/@id\/virtual:mf:.*hostAutoInit/);
+      expect(query.get('init')).toMatch(/^\/@id\/__x00__virtual:mf:.*hostAutoInit/);
       expect(query.get('entry')).toBe('/_nuxt/entry.async.js');
     });
 
@@ -1681,6 +1679,9 @@ describe('pluginAddEntry', () => {
       // standalone app entry, and the entry itself stay out of the warmup.
       expect(warmed.join()).not.toMatch(/__loadShare__|__prebuild__|__loadRemote__|other/);
       expect(warmed).not.toContain('mf/remoteEntry.js');
+      // So do its static imports: WebKit would download them a second time.
+      expect(remoteEntry.imports.length).toBeGreaterThan(0);
+      expect(warmed.filter((file) => remoteEntry.imports.includes(file))).toEqual([]);
       const app = output.find((file) => file.type === 'chunk' && file.name === 'index');
       expect(warmed).not.toContain(app!.fileName);
     });
