@@ -315,7 +315,8 @@ function getDependencyManifest(dep: string, fromDir: string): InstalledPackageJs
 /** Whether `dependency` is reachable through the shared package's manifest dependencies. */
 export function isSharedPackageDependency(sharedKey: string, dependency: string) {
   const sharedPackage = getPackageName(sharedKey);
-  let reachable = sharedDependencyCache.get(sharedPackage);
+  const cacheKey = `${getPackageDetectionCwd()}\0${sharedPackage}`;
+  let reachable = sharedDependencyCache.get(cacheKey);
   if (!reachable) {
     reachable = new Set<string>();
     const visited = new Set<string>();
@@ -335,7 +336,7 @@ export function isSharedPackageDependency(sharedKey: string, dependency: string)
         queue.push(getDependencyManifest(dep, installed.dir));
       }
     }
-    sharedDependencyCache.set(sharedPackage, reachable);
+    sharedDependencyCache.set(cacheKey, reachable);
   }
   return reachable.has(dependency);
 }
@@ -531,7 +532,7 @@ export function isSharedPackageRuntimeDependency(
     !isSharedPackageDependency(sharedKey, dependency)
   )
     return false;
-  const cacheKey = `${sharedKey}\0${JSON.stringify(conditions ?? null)}`;
+  const cacheKey = `${getPackageDetectionCwd()}\0${sharedKey}\0${JSON.stringify(conditions ?? null)}`;
   let result = sharedRuntimeDependencyCache.get(cacheKey);
   if (!result) {
     const reachable = new Set<string>();

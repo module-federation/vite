@@ -14,6 +14,7 @@ import { createRequire } from 'module';
 import * as path from 'node:path';
 import { pathToFileURL } from 'url';
 import { createCodePositionMap } from '../utils/codePositionMap';
+import { getContainerScope } from '../utils/containerScope';
 import {
   isValidJsIdentifier,
   JS_IDENTIFIER_CONTINUE,
@@ -112,16 +113,18 @@ function resolvePackageEntryFromProjectRoot(pkg: string): string | undefined {
 
 // Client conditions for installed entry lookups, including the user's
 // `resolve.conditions` so a workspace source condition wins like in Vite.
-let workspaceEntryConditions = ['browser', 'import', 'module', 'default'];
-
 export function setWorkspaceEntryConditions(conditions: string[]) {
-  workspaceEntryConditions = conditions;
+  getContainerScope().workspaceEntryConditions = conditions;
+}
+
+function getWorkspaceEntryConditions() {
+  return getContainerScope().workspaceEntryConditions ?? DEFAULT_SHARED_EXPORT_CONDITIONS;
 }
 
 function getPackageEsmEntryPath(pkg: string): string | undefined {
   return (
     getInstalledPackageEntry(pkg, {
-      conditions: workspaceEntryConditions,
+      conditions: getWorkspaceEntryConditions(),
       resolveSubpathWithRequire: false,
     }) || resolvePackageEntryFromProjectRoot(pkg)
   );
@@ -1085,7 +1088,7 @@ export function getSharedNamedExports(
 
 export function getLocalProviderImportPath(
   pkg: string,
-  exportConditions = workspaceEntryConditions
+  exportConditions = getWorkspaceEntryConditions()
 ): string | undefined {
   try {
     const resolved = resolveWorkspaceEsmEntry(
@@ -1142,7 +1145,7 @@ function resolveWorkspaceEsmEntry(
   pkg: string,
   resolved: string,
   cwd = getPackageDetectionCwd(),
-  exportConditions = workspaceEntryConditions
+  exportConditions = getWorkspaceEntryConditions()
 ): string {
   if (!isWorkspaceFilePath(resolved)) return resolved;
   const esmEntry = getInstalledPackageEntry(pkg, {
@@ -1397,7 +1400,7 @@ export function resetConcreteSharedImportSourceCache() {
 export function getConcreteSharedImportSource(
   pkg: string,
   shareItem?: ShareItem,
-  exportConditions = workspaceEntryConditions
+  exportConditions = getWorkspaceEntryConditions()
 ): string | undefined {
   const configuredImport = shareItem?.shareConfig.import;
   if (typeof configuredImport === 'string') return configuredImport;
