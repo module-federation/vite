@@ -1260,7 +1260,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       );
 
       if (expected === 'loadShare') {
-        expect(resolution).toEqual({ id: '/resolved/mock-import-id' });
+        expect(resolution).toEqual({ id: '\0mock-import-id' });
         expect(writeLoadShareModuleMock).toHaveBeenCalled();
       } else {
         expect(resolution).toBe('/repo/apps/remote/node_modules/react/index.js');
@@ -1321,7 +1321,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       { isEntry: false }
     );
 
-    expect(resolution).toEqual({ id: '/resolved/mock-import-id' });
+    expect(resolution).toEqual({ id: '\0mock-import-id' });
     expect(resolution).not.toBe('/repo/apps/remote/node_modules/react/index.js');
     expect(writeLoadShareModuleMock).toHaveBeenCalled();
   });
@@ -1651,7 +1651,7 @@ describe('pluginProxySharedModule_preBuild', () => {
         p === '/repo/packages/bridge/package.json'
     );
     readFileSyncMock.mockImplementation((p: string) => {
-      if (p.endsWith('/react/package.json')) return '{}';
+      if (p.endsWith('/react/package.json')) return '{"dependencies":{"bridge":"*"}}';
       if (p.endsWith('/react/jsx-runtime.node.js'))
         return "import { title } from 'bridge';\nexport const jsx = title;";
       if (p.endsWith('/react/jsx-runtime.browser.js')) return 'export const jsx = true;';
@@ -1816,7 +1816,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       { isEntry: false }
     );
 
-    expect(resolution).toEqual({ id: '/resolved/mock-import-id' });
+    expect(resolution).toEqual({ id: '\0mock-import-id' });
     expect(writeLoadShareModuleMock).toHaveBeenCalled();
     existsSyncMock.mockReset().mockReturnValue(false);
     readFileSyncMock.mockReset().mockReturnValue('{}');
@@ -1931,6 +1931,7 @@ describe('pluginProxySharedModule_preBuild', () => {
     );
     readFileSyncMock.mockImplementation((p: string) => {
       if (p === '/repo/apps/remote/node_modules/vue/index.js') return "import 'bridge';";
+      if (p.endsWith('/vue/package.json')) return '{"dependencies":{"bridge":"*"}}';
       if (p === '/repo/packages/bridge/package.json') return '{"name":"bridge"}';
       return '{}';
     });
@@ -2302,7 +2303,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       { isEntry: false }
     );
 
-    expect(resolution).toEqual({ id: '/resolved/mock-import-id' });
+    expect(resolution).toEqual({ id: '\0mock-import-id' });
   });
 
   it('keeps imports of its own package except root imports from a public subpath', () => {
@@ -2488,8 +2489,8 @@ describe('pluginProxySharedModule_preBuild', () => {
     expect(writePreBuildLibPathMock).toHaveBeenCalledTimes(1);
     expect(addUsedSharesMock).toHaveBeenCalledTimes(1);
     expect(writeLocalSharedImportMapMock).toHaveBeenCalledTimes(1);
-    expect(refreshHostAutoInitMock).toHaveBeenCalledTimes(1);
-    expect(resolveMock).toHaveBeenCalledTimes(2);
+    expect(refreshHostAutoInitMock).not.toHaveBeenCalled();
+    expect(resolveMock).not.toHaveBeenCalled();
   });
 
   it('skips prebuild for import: false shared deps in configResolved', () => {

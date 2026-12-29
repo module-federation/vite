@@ -1034,6 +1034,38 @@ describe('pluginAddEntry', () => {
     });
   });
 
+  it('builds an app that imports a file with a percent sign in its name', async () => {
+    const output = await buildApp({
+      files: {
+        'index.html': '<script type="module" src="/main.js"></script>',
+        'main.js': `import('./100%.js');`,
+        '100%.js': 'console.log("percent");',
+      },
+      federation: { name: 'host' },
+    });
+
+    expect(
+      output.some((file) => file.type === 'chunk' && file.facadeModuleId?.endsWith('/100%.js'))
+    ).toBe(true);
+  });
+
+  it('wraps an entry with a percent sign in its name once', async () => {
+    const output = await buildApp({
+      files: { '100%.js': 'console.log("percent");' },
+      federation: { name: 'host', hostInitInjectLocation: 'entry' },
+      vite: { build: { rollupOptions: { input: '100%.js' } } },
+    });
+
+    const wrapped = output.filter(
+      (file) => file.type === 'chunk' && file.facadeModuleId?.includes('mf-entry-bootstrap')
+    );
+    expect(wrapped).toHaveLength(1);
+    expect(wrapped[0]).toMatchObject({
+      facadeModuleId: expect.stringMatching(/\/100%\.js\?mf-entry-bootstrap$/),
+      code: expect.stringContaining('console.log("percent")'),
+    });
+  });
+
   it('skips entry emission and bootstrap transforms during SvelteKit SSR builds', async () => {
     const output = await buildApp({
       files: {

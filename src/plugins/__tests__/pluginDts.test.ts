@@ -17,6 +17,7 @@ import { callHook } from '../../utils/__tests__/viteHookHelpers';
 
 const hasPackageDependency = vi.hoisted(() => vi.fn(() => false));
 const networkInterfaces = vi.hoisted(() => vi.fn());
+const consumeTypesAPI = vi.hoisted(() => vi.fn());
 const devWorker = vi.hoisted(() => ({
   connect: vi.fn(),
   process: { send: vi.fn() },
@@ -37,6 +38,11 @@ vi.mock('os', async (importOriginal) => {
   const mockedOs = { ...actual, networkInterfaces };
   return { ...mockedOs, default: mockedOs };
 });
+
+vi.mock('@module-federation/dts-plugin', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@module-federation/dts-plugin')>()),
+  consumeTypesAPI,
+}));
 
 vi.mock('@module-federation/dts-plugin/core', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@module-federation/dts-plugin/core')>();
@@ -310,11 +316,11 @@ describe('pluginDts dev updates', () => {
     vi.useRealTimers();
   });
 
-  it('debounces watcher events and clears the pending update on close', () => {
+  function startDevServer(dts: { generateTypes: boolean; consumeTypes: boolean }) {
     const normalized = normalizeModuleFederationOptions({
       name: 'remote',
       exposes: { './button': './src/button.ts' },
-      dts: { generateTypes: true, consumeTypes: false },
+      dts,
     });
     const devPlugin = pluginDts(normalized).find(
       (plugin) => plugin.name === 'module-federation-dts-dev'
@@ -328,17 +334,29 @@ describe('pluginDts dev updates', () => {
       build: { outDir: 'dist' },
     } as ResolvedConfig);
 
-    const watcher = new EventEmitter();
-    const httpServer = new EventEmitter();
+    const watcher = Object.assign(new EventEmitter(), { close: vi.fn(async () => {}) });
     callHook(
       devPlugin.configureServer,
       {} as MinimalPluginContextWithoutEnvironment,
       {
         watcher,
-        httpServer,
         middlewares: { use: vi.fn() },
       } as unknown as ViteDevServer
     );
+    return watcher;
+  }
+
+  it('starts no worker when the server closes while it fetches types', async () => {
+    const watcher = startDevServer({ generateTypes: true, consumeTypes: true });
+    await watcher.close();
+    const [, resolveTypes] = consumeTypesAPI.mock.lastCall!;
+    resolveTypes({});
+    await vi.runAllTimersAsync();
+    expect(devWorker.connect).not.toHaveBeenCalled();
+  });
+
+  it('debounces watcher events and clears the pending update on close', async () => {
+    const watcher = startDevServer({ generateTypes: true, consumeTypes: false });
 
     watcher.emit('change', 'one.ts');
     watcher.emit('add', 'two.ts');
@@ -349,7 +367,7 @@ describe('pluginDts dev updates', () => {
     expect(devWorker.process.send).toHaveBeenCalledTimes(1);
 
     watcher.emit('change', 'four.ts');
-    httpServer.emit('close');
+    await watcher.close();
     vi.advanceTimersByTime(300);
     expect(devWorker.process.send).toHaveBeenCalledTimes(1);
     expect(devWorker.terminate).toHaveBeenCalledTimes(1);

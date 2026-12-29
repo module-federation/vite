@@ -85,11 +85,12 @@ function isSafeRunnerFetchModuleOptions(value: unknown): boolean {
   return true;
 }
 
-function decodeRunnerFilePath(filePath: string): string | undefined {
+function decodeRunnerFilePath(filePath: string): string {
   try {
     return decodeURIComponent(filePath);
   } catch {
-    return undefined;
+    // A file name such as `100%.js`. Path traversal only needs ASCII characters.
+    return filePath.replace(/%[0-7][\da-f]/gi, (encoded) => decodeURIComponent(encoded));
   }
 }
 
@@ -144,7 +145,13 @@ function isSafeRunnerFetchModuleId(id: unknown, config: RunnerValidationConfig):
   if (/^(?:https?|data|blob|javascript):/i.test(decoded) || decoded.startsWith('//')) return false;
 
   const rawCleanId = stripQueryAndHash(decoded);
-  const cleanId = decodeRunnerFilePath(rawCleanId);
+  // Vite reads the id as it is, without decoding it.
+  return [rawCleanId, decodeRunnerFilePath(rawCleanId)].every((cleanId) =>
+    isSafeRunnerFilePath(cleanId, config)
+  );
+}
+
+function isSafeRunnerFilePath(cleanId: string, config: RunnerValidationConfig): boolean {
   if (!cleanId || hasRelativeTraversal(cleanId)) return false;
 
   const allowedDirectories = getRunnerAllowedDirectories(config);

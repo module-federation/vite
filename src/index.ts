@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'module';
@@ -8,6 +7,7 @@ import type { AliasOptions, Rolldown, UserConfig, SSRTarget, ViteBuilder } from 
 import { version as viteVersion } from 'vite';
 import addEntry, { getBuildInput } from './plugins/pluginAddEntry';
 import { checkAliasConflicts } from './plugins/pluginCheckAliasConflicts';
+import pluginChunkImportMap from './plugins/pluginChunkImportMap';
 import pluginDevRemoteHmr, { shouldIgnoreFile } from './plugins/pluginDevRemoteHmr';
 import pluginExternalRuntimeCore from './plugins/pluginExternalRuntimeCore';
 import pluginLazyConsumeOnlyShares from './plugins/pluginLazyConsumeOnlyShares';
@@ -45,7 +45,9 @@ import {
   rewriteSystemProxyConsumers,
 } from './utils/bundleHelpers';
 import { normalizePathForImport } from './utils/buildPaths';
+import { readStableNames } from './utils/chunkImportMap';
 import { inlineDeferredPrebuildNamespaceHelper } from './utils/deferredPrebuildHelper';
+import { sha256 } from './utils/hash';
 import { pluginHostProvidesAllSharedHost } from './plugins/pluginHostProvidesAllSharedHost';
 import { pluginHostProvidesAllSharedRemote } from './plugins/pluginHostProvidesAllSharedRemote';
 import { getIgnoredOptionWarning, isRemoteSpecifier } from './utils/hostProvidesAllShared';
@@ -250,7 +252,7 @@ function isFederationFallbackDynamicImporter(importer: string): boolean {
 }
 
 function hashChunkKey(key: string): string {
-  return createHash('sha256').update(key).digest('hex').slice(0, 8);
+  return sha256(key).slice(0, 8);
 }
 
 function getFederationReachability(
@@ -1515,6 +1517,14 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
   const remoteEntryId = getRemoteEntryId(options);
   const virtualExposesId = getVirtualExposesId(options);
 
+  // These lead to the share's package. The wrappers of import: false shares wait for the
+  // barrier themselves, and those of another instance can wait for a barrier that waits for this one.
+  const isLocalShareWrapper = (id: string) => {
+    const pkg = getOwnedCachedLoadSharePkg(id, options);
+    const key = pkg && findSharedKey(pkg, shared);
+    return !!key && shared[key].shareConfig.import !== false;
+  };
+
   const moduleParseController = createModuleParseController();
   const moduleParsePlugins = pluginModuleParseEnd(
     (id: string) => {
@@ -1524,8 +1534,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         id.includes(REMOTE_ENTRY_ID) ||
         id.includes(virtualExposesId) ||
         id.includes(LOCAL_SHARED_IMPORT_MAP_ID) ||
-        id.includes(LOAD_SHARE_TAG) ||
-        id.includes(PREBUILD_TAG) ||
+        (id.includes(LOAD_SHARE_TAG) && !isLocalShareWrapper(id)) ||
         id.includes(TREE_SHAKING_PROVIDER_TAG) ||
         id.includes(TREE_SHAKING_GRAPH_QUERY)
       );
@@ -2477,7 +2486,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         },
       },
       generateBundle(_outputOptions, bundle, _isWrite) {
-        inlineDeferredPrebuildNamespaceHelper(bundle);
+        inlineDeferredPrebuildNamespaceHelper(bundle, readStableNames(this, bundle));
         for (const chunk of Object.values(bundle)) {
           if (
             isOutputChunk(chunk) &&
@@ -2771,6 +2780,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
           ]
         : [];
     })(),
+    ...pluginChunkImportMap(options),
   ] satisfies Array<
     Promise<VitePlugin[]> | (VitePlugin & { _options?: NormalizedModuleFederationOptions })
   >;
