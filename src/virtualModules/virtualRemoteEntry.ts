@@ -1538,13 +1538,11 @@ export function generateRemoteEntry(
   );
   const hasMultipleShareScopes = Array.isArray(options.shareScope);
   // The map holds metadata and dynamic imports, so the entry can carry it and save a
-  // serial request. Kept apart where it imports providers (eager, treeShaking) or where
-  // pluginLazyConsumeOnlyShares treats its chunk differently (import: false).
+  // serial request. Kept apart where it imports providers (eager, treeShaking).
   const bundleSharedImportMap =
     command === 'build' &&
     !Object.values(options.shared).some(
-      ({ shareConfig }) =>
-        shareConfig.eager || shareConfig.treeShaking || shareConfig.import === false
+      ({ shareConfig }) => shareConfig.eager || shareConfig.treeShaking
     );
   const guardHostAutoInit =
     command === 'build' && isRemoteContainer(options) && hasRemotes(options);

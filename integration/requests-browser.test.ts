@@ -625,7 +625,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "16 requests in 6 round trips
+      "15 requests in 5 round trips
       host/index.html
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
@@ -635,13 +635,12 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
         host/remoteEntry.js (preloaded)
         remote/remoteEntry.js (preloaded)
           remote/mf-runtime.js
-            remote/localSharedImportMap.js (preloaded)
-              host/__loadShare__shared.js (preloaded)
-              host/__prebuild__alpha__prebuild__.js (preloaded)
-              host/__prebuild__beta__prebuild__.js (preloaded)
-              host/__prebuild__gamma__prebuild__.js (preloaded)
-              host/rolldown-runtime.js (preloaded)
-                remote/exposed-module.js (preloaded)"
+            host/__loadShare__shared.js (preloaded)
+            host/__prebuild__alpha__prebuild__.js (preloaded)
+            host/__prebuild__beta__prebuild__.js (preloaded)
+            host/__prebuild__gamma__prebuild__.js (preloaded)
+            host/rolldown-runtime.js (preloaded)
+              remote/exposed-module.js (preloaded)"
     `);
   });
 

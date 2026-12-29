@@ -10,7 +10,7 @@ import {
 import { isServerBuildContext } from '../utils/remoteConsumerTarget';
 import { normalizeVirtualModuleId } from '../utils/VirtualModule';
 import {
-  getLocalSharedImportMapPath,
+  getResolvedLocalSharedImportMapId,
   getUsedShares,
   LAZY_CONSUME_ONLY_SHARES_PLACEHOLDER,
 } from '../virtualModules/virtualRemoteEntry';
@@ -145,10 +145,8 @@ export default function pluginLazyConsumeOnlyShares(
 
       const rewriter = new CodeRewriter(code);
       let edited = false;
-      const importMapId = normalizeVirtualModuleId(getLocalSharedImportMapPath(options));
-      const isImportMapChunk = chunkModuleIds(renderedChunk).some(
-        (id) => normalizeVirtualModuleId(id) === importMapId
-      );
+      const importMapId = getResolvedLocalSharedImportMapId(options);
+      const isImportMapChunk = chunkModuleIds(renderedChunk).some((id) => id === importMapId);
       if (isImportMapChunk) {
         for (const quote of QUOTES) {
           const literal = `${quote}${LAZY_CONSUME_ONLY_SHARES_PLACEHOLDER}${quote}`;
@@ -171,12 +169,16 @@ export default function pluginLazyConsumeOnlyShares(
       // container's own copies, before initPromise can resolve: waiting on it there
       // deadlocks the seed. Consume-only wrappers in those chunks bridge themselves
       // after init through the pendingShareLoads barrier instead.
-      for (const match of isImportMapChunk ? [] : code.matchAll(DYNAMIC_IMPORT_REGEX)) {
+      const importMapImports = isImportMapChunk
+        ? (this.getModuleInfo(importMapId)?.dynamicallyImportedIds ?? [])
+        : [];
+      for (const match of code.matchAll(DYNAMIC_IMPORT_REGEX)) {
         const [expression, , specifier] = match;
         const start = match.index;
         const target = path.posix.normalize(path.posix.join(chunkDir, specifier));
         const shares = graph.sharesByChunk.get(target);
         if (!shares || !renderedChunk.dynamicImports.includes(target)) continue;
+        if (chunkModuleIds(chunks[target]).some((id) => importMapImports.includes(id))) continue;
         // Built only for a candidate rewrite: it is linear in the chunk size.
         codePositions ??= createCodePositionMap(code);
         if (!codePositions[start]) continue;
