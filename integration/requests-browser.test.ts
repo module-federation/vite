@@ -903,7 +903,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
       "14 requests in 3 round trips
       host/index.html
         host/__loadShare__shared.js (preloaded)
-        host/exposed-module.js (preloaded)
+        host/exposed-module.js (preloaded) (never used)
         host/exposed-module.js (preloaded)
         host/hostInit.js (preloaded)
         host/index.js (preloaded)

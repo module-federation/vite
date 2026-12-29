@@ -17,7 +17,7 @@
  * `file` is the name without its hash and the generated prefix of virtual modules. `preloaded` tells
  * whether the page has a preload link for the request. `preloadedLate` tells whether the page only adds
  * one after the file has loaded. Chrome ignores such a link, but WebKit downloads the file again.
- * `formatRequests()` turns the requests into a tree for a snapshot, and `countRequests()` into the first
+ * `unused` tells whether a script was downloaded but never ran. `formatRequests()` turns the requests into a tree for a snapshot, and `countRequests()` into the first
  * line of it.
  *
  * `widget` is a remote without shares. `sharingRemote` and `sharingHost()` share packages that import
@@ -59,6 +59,7 @@ interface RecordedRequest {
   status: number;
   preloaded: boolean;
   preloadedLate: boolean;
+  unused: boolean;
   after?: RecordedRequest;
   round: number;
 }
@@ -152,6 +153,7 @@ async function recordRequests(page: Page, appNames: Map<string, string>) {
       status: response.status(),
       preloaded: false,
       preloadedLate: false,
+      unused: false,
       after,
       round: after ? after.round + 1 : 1,
     };
@@ -207,6 +209,7 @@ export async function recordPageLoad(
 
   let recorder!: Awaited<ReturnType<typeof recordRequests>>;
   const { page, waitFor } = await open(servedHost, async (page) => {
+    await page.coverage.startJSCoverage();
     recorder = await recordRequests(page, appNames);
   });
 
@@ -217,6 +220,10 @@ export async function recordPageLoad(
   const { requests } = recorder;
   const failed = requests.filter(({ status }) => status >= 400);
   expect(failed.map(({ status, url }) => `${status} ${url}`)).toEqual([]);
+
+  const executed = new Set((await page.coverage.stopJSCoverage()).map(({ url }) => url));
+  for (const request of requests)
+    request.unused = request.type === 'script' && !executed.has(request.url);
 
   return requests;
 }
@@ -232,9 +239,13 @@ export function formatRequests(requests: RecordedRequest[]) {
       .flatMap((request) => {
         const preloaded = request.preloaded ? ' (preloaded)' : '';
         const preloadedLate = request.preloadedLate ? ' (preloaded after loading)' : '';
+        const unused = request.unused ? ' (never used)' : '';
         const indent = '  '.repeat(request.round - 1);
 
-        return [indent + getName(request) + preloaded + preloadedLate, ...formatAfter(request)];
+        return [
+          indent + getName(request) + preloaded + preloadedLate + unused,
+          ...formatAfter(request),
+        ];
       });
 
   return [countRequests(requests), ...formatAfter()].join('\n');
