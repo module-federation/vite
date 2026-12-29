@@ -5,7 +5,8 @@
  * ignores. Projects are inside the repository so that they can import its dependencies. Each
  * `createProject()` call copies a fixture from integration/fixtures into the directory
  * (`minimal-app` by default), deletes the paths in `remove` and writes `files` over the copy.
- * `pkg()` returns the files of a package in `node_modules`, to be spread into `files`.
+ * `pkg()` returns the files of a package in `node_modules`, or in `directory`, to be spread into
+ * `files`.
  * `nodeModules` links the packages of another `node_modules` directory, given relative to the
  * repository. Packages that the project already has are not replaced.
  *
@@ -32,13 +33,18 @@ export interface ProjectOptions {
   links?: Record<string, string>;
 }
 
-export function pkg(name: string, manifest: Record<string, unknown>, files: Files = {}): Files {
+export function pkg(
+  name: string,
+  manifest: Record<string, unknown>,
+  files: Files = {},
+  directory = 'node_modules'
+): Files {
   const entries = Object.entries({
     'package.json': JSON.stringify({ name, ...manifest }),
     ...files,
   });
   return Object.fromEntries(
-    entries.map(([file, content]) => [`node_modules/${name}/${file}`, content])
+    entries.map(([file, content]) => [`${directory}/${name}/${file}`, content])
   );
 }
 

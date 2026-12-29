@@ -3,24 +3,30 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { NormalizedModuleFederationOptions } from '../normalizeModuleFederationOptions';
+import { getPackageDetectionCwd, setPackageDetectionCwd } from '../packageUtils';
 import { addBundledPackage, getDependentRanges } from '../shareDependents';
 
 describe('getDependentRanges', () => {
+  const previousCwd = getPackageDetectionCwd();
   let root: string;
 
   beforeEach(() => {
     root = mkdtempSync(path.join(tmpdir(), 'mf-share-dependents-'));
   });
 
-  afterEach(() => rmSync(root, { recursive: true, force: true }));
+  afterEach(() => {
+    setPackageDetectionCwd(previousCwd);
+    rmSync(root, { recursive: true, force: true });
+  });
 
   function bundle(
     options: NormalizedModuleFederationOptions,
     name: string,
     version: string,
-    peerDependencies: Record<string, string>
+    peerDependencies: Record<string, string>,
+    parent = 'node_modules'
   ) {
-    const directory = path.join(root, 'node_modules', name);
+    const directory = path.join(root, parent, name);
     mkdirSync(directory, { recursive: true });
     writeFileSync(
       path.join(directory, 'package.json'),
@@ -37,9 +43,14 @@ describe('getDependentRanges', () => {
     bundle(options, 'renderer', '1.0.0', { framework: '1.0.0' });
     bundle(options, 'shared-renderer', '1.0.0', { framework: '1.0.0 - 1.1.0' });
     bundle(options, 'unrelated', '1.0.0', { other: '^1.0.0' });
-    addBundledPackage(path.join(root, 'src/main.js'), options);
+    bundle(options, 'renderer', '2.0.0', { framework: '2.0.0' }, 'node_modules/ui/node_modules');
+    bundle(options, 'workspace-renderer', '1.0.0', { framework: '1.1.0' }, 'packages');
+    setPackageDetectionCwd(path.join(root, 'apps/host'));
+    bundle(options, 'host', '1.0.0', { framework: '3.0.0' }, 'apps');
 
-    expect(getDependentRanges('framework', options)).toEqual(['1.0.0']);
+    for (const request of ['framework', 'framework/', 'framework/client']) {
+      expect(getDependentRanges(request, options)).toEqual(['1.0.0', '2.0.0', '1.1.0']);
+    }
   });
 
   it('requires the exact React version for React DOM 19', () => {

@@ -1,42 +1,53 @@
+import path from 'node:path';
 import type { NormalizedModuleFederationOptions } from './normalizeModuleFederationOptions';
 import {
   getInstalledPackageJson,
+  getPackageDetectionCwd,
   getPackageName,
   getPackageNameFromNodeModulePath,
 } from './packageUtils';
 import { getRequiredReactVersion } from './reactShares';
+import { getWorkspacePackageNameFromFile } from './workspacePackage';
 
+/** The package names by directory, as several copies of a package can be bundled. */
 const bundledPackages = new WeakMap<NormalizedModuleFederationOptions, Map<string, string>>();
 
-/** Records the installed package that `file` belongs to as part of this container's client code. */
+/** Records the package that `file` belongs to as part of this container's client code. */
 export function addBundledPackage(
   file: string | undefined,
   options: NormalizedModuleFederationOptions
 ): void {
-  const packageName = file && getPackageNameFromNodeModulePath(file);
+  const packageName =
+    file && (getPackageNameFromNodeModulePath(file) ?? getWorkspacePackageNameFromFile(file));
   if (!packageName) return;
 
-  let files = bundledPackages.get(options);
-  if (!files) bundledPackages.set(options, (files = new Map()));
-  files.set(packageName, file);
+  let directories = bundledPackages.get(options);
+  if (!directories) bundledPackages.set(options, (directories = new Map()));
+  directories.set(path.dirname(file), packageName);
 }
 
 /**
  * The versions of `sharedPackage` that its bundled dependents accept. A dependent that is not shared
  * itself always runs against the selected version, e.g. `react-dom` when only `react` is shared.
+ * The app itself is not a dependent: its share config states what it accepts.
  */
 export function getDependentRanges(
   sharedPackage: string,
   options: NormalizedModuleFederationOptions
 ): string[] {
-  const sharedPackages = new Set(Object.keys(options.shared).map(getPackageName));
+  const ignoredPackages = new Set([
+    ...Object.keys(options.shared).map(getPackageName),
+    getWorkspacePackageNameFromFile(path.resolve(getPackageDetectionCwd(), 'package.json')),
+  ]);
   const ranges = new Set<string>();
 
-  for (const [packageName, file] of bundledPackages.get(options) ?? []) {
-    if (sharedPackages.has(packageName)) continue;
+  for (const [directory, packageName] of bundledPackages.get(options) ?? []) {
+    if (ignoredPackages.has(packageName)) continue;
 
-    const manifest = getInstalledPackageJson(packageName, { fromResolvedEntry: file })?.packageJson;
-    const range = manifest?.peerDependencies?.[sharedPackage];
+    const manifest = getInstalledPackageJson(packageName, {
+      fromResolvedEntry: path.join(directory, 'package.json'),
+    })?.packageJson;
+    const range = manifest?.peerDependencies?.[getPackageName(sharedPackage)];
     if (range) ranges.add(getRequiredReactVersion(packageName, manifest.version) ?? range);
   }
   return [...ranges];
@@ -77,7 +88,7 @@ export function generateKeptPackagesCode(
             }
           };
           for (const share of Object.values(usedShared)) {
-            if (!share.dependentRanges || share.treeShaking) continue;
+            if (!share.dependentRanges || share.treeShaking || __mfKeepsLocalShare(share.name)) continue;
             const version = __mfSelectShareVersion(
               share.shareConfig?.singleton ? { ...share, shareConfig: { singleton: true, requiredVersion: '*' } } : share
             );
