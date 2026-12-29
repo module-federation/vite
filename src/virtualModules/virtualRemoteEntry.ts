@@ -511,6 +511,14 @@ export function collectHostProvidedImports(
     if (pkg !== undefined) wrappers.set(id, pkg);
   }
 
+  // Shares can reach the same modules, and Rolldown builds `importedIds` again for every read.
+  const importedIds = new Map<string, readonly string[]>();
+  const getImportedIds = (id: string) => {
+    let ids = importedIds.get(id);
+    if (!ids) importedIds.set(id, (ids = graph.getModuleInfo(id)?.importedIds ?? []));
+    return ids;
+  };
+
   for (const [wrapper, pkg] of wrappers) {
     if (isHostProvided(pkg)) continue;
     const info = graph.getModuleInfo(wrapper);
@@ -522,7 +530,7 @@ export function collectHostProvidedImports(
     for (const id of reached) {
       const imported = wrappers.get(id);
       if (imported === undefined) {
-        for (const next of graph.getModuleInfo(id)?.importedIds ?? []) reached.add(next);
+        for (const next of getImportedIds(id)) reached.add(next);
       } else if (isHostProvided(imported)) {
         imports.add(getPackageName(imported));
       }
