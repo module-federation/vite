@@ -17,8 +17,8 @@
  * `file` is the name without its hash and the generated prefix of virtual modules. `preloaded` tells
  * whether the page has a preload link for the request. `preloadedLate` tells whether the page only adds
  * one after the file has loaded. Chrome ignores such a link, but WebKit downloads the file again.
- * `unused` tells whether a script was downloaded but never ran. `formatRequests()` turns the requests into a tree for a snapshot, and `countRequests()` into the first
- * line of it.
+ * `unused` tells whether a script was downloaded but never ran. `formatRequests()` turns the requests
+ * into a tree for a snapshot, and `countRequests()` into the first line of it.
  *
  * `widget` is a remote without shares. `sharingRemote` and `sharingHost()` share packages that import
  * each other: `gamma` imports `beta`, and `beta` imports `alpha`. `chainedShares()` configures all
