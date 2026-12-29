@@ -163,6 +163,7 @@ describe('ignored option warning', () => {
         manifest: true,
         ignoreOrigin: false,
         experiments: { hostProvidesAllShared: true, provideExternalRuntime: true },
+        dev: { localRemotes: { catalog: '../catalog' } },
         shared: {
           react: { eager: true, singleton: true },
           rxjs: { requiredVersion: '^7', import: false },
@@ -172,7 +173,7 @@ describe('ignored option warning', () => {
       })
     ).toBe(
       'experiments.hostProvidesAllShared: `filename`, `shareStrategy`, `runtimePlugins`, ' +
-        '`experiments.provideExternalRuntime`, `shared.react.eager`, `shared.rxjs.requiredVersion`, ' +
+        '`experiments.provideExternalRuntime`, `dev.localRemotes`, `shared.react.eager`, `shared.rxjs.requiredVersion`, ' +
         '`shared.rxjs.import`, `shared.vue.strictVersion`, `shared.vue.shareKey` ignored. ' +
         'The Module Federation runtime is not used and the host provides the only copy of every shared key.'
     );

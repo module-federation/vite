@@ -279,7 +279,8 @@ export function setupHostFullReloadRelay(
   };
 
   for (const [remoteName, remote] of Object.entries(options.remotes)) {
-    void connectRemote(remoteName, remote);
+    // pluginLocalRemotes reloads the page for these, without a socket.
+    if (!remote.isLocal) void connectRemote(remoteName, remote);
   }
 
   const triggerHostReload = (file: string) => {

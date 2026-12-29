@@ -9,6 +9,10 @@
  *   `ssr` is the entry of an additional SSR build into the same directory.
  * - `devApp()` takes the same options as `app()`, but starts a dev server. `writeFiles()` changes the
  *   running app, and `restart()` starts a new server that reuses the optimizer cache.
+ * - `localRemote()` takes the same options as `app()` and creates a project with a `vite.config.js`,
+ *   for the `dev.localRemotes` of a host, which finds it at `../<federation name>`. The config uses
+ *   the plugin instance of the test, as in a monorepo where the host and its remotes share one
+ *   installation.
  * - `serveFiles()` serves files as they are, for hosts that are not built by Vite.
  * - `open()` opens an app in a new page and collects its errors. Its `prepare` callback runs before
  *   the page navigates, to register routes, listeners or init scripts. The returned `waitFor()`
@@ -60,6 +64,15 @@ interface DevApp extends Pick<StaticServer, 'origin'> {
   restart: () => Promise<DevApp>;
 }
 
+interface LocalRemote {
+  root: string;
+  writeFiles: (files: Files) => Promise<void>;
+}
+
+// Read by the generated `vite.config.js` files, by project root.
+const localRemoteConfigs = new Map<string, () => InlineConfig>();
+Reflect.set(globalThis, '__MF_TEST_LOCAL_REMOTE_CONFIGS__', localRemoteConfigs);
+
 export function createViteConfig({
   root,
   federation: options,
@@ -106,13 +119,10 @@ export async function createFederationTest() {
     return serve(await createProject('static', { files }));
   }
 
-  async function createApp({
-    federation: options,
-    remotes = {},
-    alias,
-    viteConfig,
-    ...project
-  }: AppOptions): Promise<ViteConfigOptions> {
+  async function createApp(
+    { federation: options, remotes = {}, alias, viteConfig, ...project }: AppOptions,
+    directory = `${++projects}-${options.name}`
+  ): Promise<ViteConfigOptions> {
     const servedRemotes = Object.entries(remotes).map(
       ([name, { origin, entry = 'remoteEntry.js' }]) => [
         name,
@@ -120,7 +130,7 @@ export async function createFederationTest() {
       ]
     );
     return {
-      root: await createProject(`${++projects}-${options.name}`, project),
+      root: await createProject(directory, project),
       federation: {
         ...options,
         remotes: { ...options.remotes, ...Object.fromEntries(servedRemotes) },
@@ -164,6 +174,20 @@ export async function createFederationTest() {
     return startDevServer(await createApp(options));
   }
 
+  async function localRemote(options: AppOptions): Promise<LocalRemote> {
+    const config = await createApp(options, options.federation.name);
+    const { root } = config;
+    localRemoteConfigs.set(root, () => {
+      const { root: _root, ...viteConfig } = createViteConfig(config);
+      return viteConfig;
+    });
+    onTestFinished(() => void localRemoteConfigs.delete(root));
+    await writeFiles(root, {
+      'vite.config.js': `export default () => globalThis.__MF_TEST_LOCAL_REMOTE_CONFIGS__.get(${JSON.stringify(root)})();\n`,
+    });
+    return { root, writeFiles: (files) => writeFiles(root, files) };
+  }
+
   async function open({ origin }: Pick<StaticServer, 'origin'>, prepare?: (page: Page) => unknown) {
     browser ??= createBrowser();
     const page = await (await browser).newPage();
@@ -195,5 +219,5 @@ export async function createFederationTest() {
     return { page, pageErrors, consoleErrors, waitFor };
   }
 
-  return { app, devApp, open, serveFiles };
+  return { app, devApp, localRemote, open, serveFiles };
 }

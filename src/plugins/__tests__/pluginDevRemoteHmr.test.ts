@@ -477,24 +477,29 @@ describe('pluginDevRemoteHmr', () => {
       },
     });
 
-    const plugin = pluginDevRemoteHmr(
-      normalizeModuleFederationOptions({
-        name: 'host-app',
-        dev: { remoteHmr: true },
-        exposes: {},
-        remotes: {
-          remoteApp: 'remoteApp@http://remote.example/assets/remoteEntry.js?x=1#hash',
-        },
-        virtualModuleDir: '__mf__virtual',
-      })
-    );
+    const options = normalizeModuleFederationOptions({
+      name: 'host-app',
+      dev: { remoteHmr: true },
+      exposes: {},
+      remotes: {
+        remoteApp: 'remoteApp@http://remote.example/assets/remoteEntry.js?x=1#hash',
+        // Runs in another host, so this one has to connect to it.
+        otherHostApp: 'otherHostApp@http://other.example/__mf_remote__/app/remoteEntry.js',
+        localApp: 'localApp@http://local.example/remoteEntry.js',
+      },
+      virtualModuleDir: '__mf__virtual',
+    });
+    options.remotes.localApp.isLocal = true;
+    const plugin = pluginDevRemoteHmr(options);
 
     runConfigureServer(plugin, server);
 
     await vi.waitFor(() =>
       expect(fetchMock).toHaveBeenCalledWith('http://remote.example/assets/__mf_hmr')
     );
-    await vi.waitFor(() => expect(MockWebSocket.instances).toHaveLength(1));
+    await vi.waitFor(() => expect(MockWebSocket.instances).toHaveLength(2));
+    expect(fetchMock).toHaveBeenCalledWith('http://other.example/__mf_remote__/app/__mf_hmr');
+    expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining('local.example'));
 
     const socket = MockWebSocket.instances[0];
     expect(socket.url).toBe('ws://remote.example:4174/app?token=abc');

@@ -11,6 +11,7 @@ import pluginChunkImportMap from './plugins/pluginChunkImportMap';
 import pluginDevRemoteHmr, { shouldIgnoreFile } from './plugins/pluginDevRemoteHmr';
 import pluginExternalRuntimeCore from './plugins/pluginExternalRuntimeCore';
 import pluginLazyConsumeOnlyShares from './plugins/pluginLazyConsumeOnlyShares';
+import pluginLocalRemotes from './plugins/pluginLocalRemotes';
 import pluginManifest from './plugins/pluginMFManifest';
 import pluginModuleParseEnd, {
   createModuleParseController,
@@ -2183,6 +2184,10 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       },
     },
     ...loadPluginDts(options),
+    ...pluginLocalRemotes(
+      options,
+      typeof mfUserOptions.dev === 'object' ? mfUserOptions.dev?.localRemotes : undefined
+    ),
     pluginDevRemoteHmr(options),
     {
       // Some frameworks (e.g. TanStack Start) assume the bundle has exactly one

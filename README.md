@@ -297,6 +297,33 @@ In build and dev manifests, each detected remote module's `remotes[].entry` cont
 
 The manifest lists remote modules Vite detects through imports. When an app only loads a remote through a runtime wrapper such as `myLoader('catalog/Product')` calling `loadRemote`, that dependency can be absent from `remotes` even when `catalog` is configured.
 
+### Local remotes in the host's dev server
+
+`dev.localRemotes` runs the Vite dev servers of remotes inside the host's, on the same port:
+
+```ts
+federation({
+  name: "host",
+  remotes: {
+    catalog: { type: "module", name: "catalog", entry: "https://cdn.example.com/catalog/remoteEntry.js" },
+    cart: { type: "module", name: "cart", entry: "https://cdn.example.com/cart/remoteEntry.js" },
+  },
+  dev: {
+    remoteHmr: true,
+    // Directories with a `vite.config`, relative to the Vite root of the host.
+    localRemotes: { catalog: "../catalog" },
+  },
+});
+```
+
+`vite dev` loads `catalog` from source and `cart` from its `entry`. Build and preview ignore the option. Local remotes need no CORS, `server.origin` or port settings.
+
+- The host's Vite runs all local remotes, with the host's `mode`, `process.cwd()` and `process.env`.
+- `base` and the address, `cors`, `allowedHosts` and `proxy` settings of a remote's `server` do not apply. Add its proxies to the host.
+- A local remote that other local remotes use is local for them too, when the host lists it. Their own `localRemotes` are ignored.
+- SSR and types (`dts`) use the configured `entry`.
+- `experimental.bundledDev`, `experiments.hostProvidesAllShared` and a host in middleware mode without `server.middlewareMode.server` are not supported.
+
 ## Preload hints with server-rendered documents
 
 Client builds with Vite's `build.manifest` enabled (`true` or a custom path)

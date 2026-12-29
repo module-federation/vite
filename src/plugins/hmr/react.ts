@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { LOCAL_REMOTE_PATH } from '../../utils/localRemoteUrl';
 import type { HmrAdapter } from '../pluginDevRemoteHmr';
 
 const REACT_REFRESH_PATH = '/@react-refresh';
@@ -64,12 +65,15 @@ function resolveReactRefreshRuntime(root: string): string {
  *
  * A host and its remotes can share one origin, so an equal origin alone does not mean that the
  * remote was opened directly: the page then also has no runtime at another URL, and no preamble
- * that a remote installed.
+ * that a remote installed. The host publishes that URL only with `remoteHmr`, but the URL of a
+ * `dev.localRemotes` remote contains the base of its host.
  */
 const REACT_REFRESH_PROXY_MODULE = [
   `const __remoteUrl = new URL(import.meta.url);`,
   `const __isRemotePreamble = !!window.$RefreshReg$?.__mfRemote;`,
-  `const __hostRefreshUrl = globalThis.${HOST_REACT_REFRESH_URL};`,
+  `const [__hostBase, __localRemote] = __remoteUrl.href.split('/${LOCAL_REMOTE_PATH}/');`,
+  `const __isLocalRemote = !!__localRemote && window.location.origin === __remoteUrl.origin;`,
+  `const __hostRefreshUrl = globalThis.${HOST_REACT_REFRESH_URL} || (__isLocalRemote && !__isRemotePreamble ? __hostBase + '${REACT_REFRESH_PATH}' : undefined);`,
   `const __isHost = window.location.origin !== __remoteUrl.origin || __isRemotePreamble || (!!__hostRefreshUrl && __hostRefreshUrl !== __remoteUrl.origin + __remoteUrl.pathname);`,
   `const __noHostRefresh = __isRemotePreamble && !__hostRefreshUrl;`,
   `const __target = __isHost && !__noHostRefresh ? __hostRefreshUrl || window.location.origin + '${REACT_REFRESH_PATH}' : new URL('.${LOCAL_REACT_REFRESH_PATH}', __remoteUrl).href;`,
