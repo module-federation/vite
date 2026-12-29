@@ -169,9 +169,27 @@ describe('a share with import: false', () => {
     });
   });
 
-  it.each(strategies)(
-    'that a lazily imported share needs uses the copy of the host (%s)',
-    async (strategy) => {
+  describe('that a lazily imported share needs', () => {
+    const readings = {
+      'while it starts': `const text = 'panel with ' + copy; export const getPanel = () => text;`,
+      later: `export const getPanel = () => 'panel with ' + copy;`,
+    };
+    const dependencies = {
+      declared: { manifest: { peerDependencies: { kit: '*' } }, from: 'kit' },
+      undeclared: { manifest: {}, from: 'kit' },
+      transitive: { manifest: { dependencies: { helper: '*' } }, from: 'helper' },
+    };
+
+    it.each(
+      strategies.flatMap((strategy) =>
+        (['while it starts', 'later'] as const).flatMap((reading) =>
+          (['declared', 'undeclared', 'transitive'] as const).map(
+            (dependency) => [reading, dependency, strategy] as const
+          )
+        )
+      )
+    )('and reads %s uses the copy of the host (%s, %s)', async (reading, dependency, strategy) => {
+      const { manifest, from } = dependencies[dependency];
       const { result, warnings } = await runFederation({
         target: 'browser',
         remotes: {
@@ -179,11 +197,19 @@ describe('a share with import: false', () => {
             files: {
               ...kit('remote 1.1.0'),
               ...pkg(
+                'helper',
+                { type: 'module', exports: './index.js', peerDependencies: { kit: '*' } },
+                { 'index.js': `export { copy } from 'kit';` }
+              ),
+              ...pkg(
                 'panel',
-                { version: '1.0.0', type: 'module', exports: './index.js' },
                 {
-                  'index.js': `import { copy } from 'kit'; export const getPanel = () => 'panel with ' + copy;`,
-                }
+                  version: '1.0.0',
+                  type: 'module',
+                  exports: './index.js',
+                  ...manifest,
+                },
+                { 'index.js': `import { copy } from '${from}'; ${readings[reading]}` }
               ),
               'App.js': `export const load = () => import('./lazy.js');`,
               'lazy.js': `export { getPanel } from 'panel';`,
@@ -211,8 +237,8 @@ describe('a share with import: false', () => {
 
       expect(result).toBe('panel with host 1.0.0');
       expect(warnings).toEqual([]);
-    }
-  );
+    });
+  });
 
   it.each(strategies)('in the host leaves the remote its own copy (%s)', async (strategy) => {
     const { result, warnings } = await runFederation({

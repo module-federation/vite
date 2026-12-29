@@ -43,7 +43,8 @@ const chunkModuleIds = (chunk: OutputChunk) => [
 function buildLazyShareGraph(
   chunks: RenderedChunks,
   wrapperShares: Map<string, string>,
-  exposeModules: Set<string>
+  exposeModules: Set<string>,
+  importMapId: string
 ): LazyShareGraph {
   const sharesInChunk = new Map<string, Set<string>>();
   const startupRoots: string[] = [];
@@ -61,6 +62,9 @@ function buildLazyShareGraph(
     // The startup graph: every build entry plus every exposed module, followed statically.
     if (chunk.isEntry || moduleIds.some((id) => exposeModules.has(stripKnownJsExtension(id)))) {
       startupRoots.push(fileName);
+    }
+    if (moduleIds.some((id) => normalizeVirtualModuleId(id) === importMapId)) {
+      startupRoots.push(...chunk.dynamicImports);
     }
   }
   const sharesInClosure = (roots: string[]) =>
@@ -120,6 +124,7 @@ export default function pluginLazyConsumeOnlyShares(
       if (!chunks || !isRemoteContainer(options)) return null;
       if (isServerBuildContext(this, viteConfig)) return null;
 
+      const importMapId = normalizeVirtualModuleId(getLocalSharedImportMapPath(options));
       let graph = graphs.get(chunks);
       if (!graph) {
         const wrapperShares = new Map<string, string>();
@@ -138,14 +143,13 @@ export default function pluginLazyConsumeOnlyShares(
             stripKnownJsExtension(path.resolve(root, expose.import))
           )
         );
-        graph = buildLazyShareGraph(chunks, wrapperShares, exposeModules);
+        graph = buildLazyShareGraph(chunks, wrapperShares, exposeModules, importMapId);
         graphs.set(chunks, graph);
       }
       if (graph.lazyShares.size === 0) return null;
 
       const rewriter = new CodeRewriter(code);
       let edited = false;
-      const importMapId = normalizeVirtualModuleId(getLocalSharedImportMapPath(options));
       const isImportMapChunk = chunkModuleIds(renderedChunk).some(
         (id) => normalizeVirtualModuleId(id) === importMapId
       );
@@ -167,11 +171,7 @@ export default function pluginLazyConsumeOnlyShares(
       const chunkDir = path.posix.dirname(renderedChunk.fileName);
       let codePositions: Uint8Array | undefined;
       let usesHelper = false;
-      // The import map's get() importers run inside init() while it seeds this
-      // container's own copies, before initPromise can resolve: waiting on it there
-      // deadlocks the seed. Consume-only wrappers in those chunks bridge themselves
-      // after init through the pendingShareLoads barrier instead.
-      for (const match of isImportMapChunk ? [] : code.matchAll(DYNAMIC_IMPORT_REGEX)) {
+      for (const match of code.matchAll(DYNAMIC_IMPORT_REGEX)) {
         const [expression, , specifier] = match;
         const start = match.index;
         const target = path.posix.normalize(path.posix.join(chunkDir, specifier));
