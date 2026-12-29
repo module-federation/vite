@@ -1455,6 +1455,8 @@ interface SharedVirtualModuleState {
   warnedMissingImportFalse: Set<string>;
   /** Shares whose wrapper carries no static import of a local share payload. */
   coalescableLoadShares: Set<string>;
+  /** The command of the instance, once it has written a wrapper. */
+  command?: MfCommand;
   ownerKey: string;
 }
 
@@ -1489,10 +1491,33 @@ function getSharedVirtualModuleStateForId(
   id: string | undefined,
   options: NormalizedModuleFederationOptions
 ): SharedVirtualModuleState {
+  const ownState = getSharedVirtualModuleState(options);
   const ownerKey = id === undefined ? undefined : VirtualModule.findById(id)?.getScopeName();
+  if (ownerKey === undefined || ownerKey === ownState.ownerKey) return ownState;
+  return sharedVirtualModuleStatesByOwner.get(ownerKey) ?? ownState;
+}
+
+/**
+ * The module this instance created for `id`. Instances with the same config share ids, so
+ * `VirtualModule.findById` can return the module of another one, written for a different
+ * environment or command.
+ */
+export function findOwnSharedModule(
+  id: string,
+  options: NormalizedModuleFederationOptions
+): VirtualModule | undefined {
+  const { loadShareCacheMap, preBuildCacheMap, treeShakingProviderCacheMap } =
+    getSharedVirtualModuleState(options);
+  const importId = normalizeVirtualModuleId(id);
+  const findIn = (tag: VirtualModuleTag, modules: Record<string, VirtualModule>) => {
+    const pkg = getCachedSharedVirtualPkg(id, tag);
+    const module = pkg ? modules[pkg] : undefined;
+    return module?.getImportId() === importId ? module : undefined;
+  };
   return (
-    (ownerKey !== undefined ? sharedVirtualModuleStatesByOwner.get(ownerKey) : undefined) ??
-    getSharedVirtualModuleState(options)
+    findIn(LOAD_SHARE_TAG, loadShareCacheMap) ??
+    findIn(PREBUILD_TAG, preBuildCacheMap) ??
+    findIn(TREE_SHAKING_PROVIDER_TAG, treeShakingProviderCacheMap)
   );
 }
 
@@ -2379,7 +2404,12 @@ export function writeLoadShareModule(
   importFalseExportUsage?: TreeShakingExportUsage,
   resolveExtensions?: string[]
 ) {
-  const { loadShareCacheMap, coalescableLoadShares } = getSharedVirtualModuleState(options);
+  const state = getSharedVirtualModuleState(options);
+  const { loadShareCacheMap, coalescableLoadShares } = state;
+  state.command = command;
+  // React Router creates a dev server with the same config during its build. Its route modules
+  // evaluate before host init, so they need the synchronous local fallback of dev (#1621).
+  if (sharedVirtualModuleStatesByOwner.get(state.ownerKey)?.command === 'serve') command = 'serve';
   const edges = createLocalPayloadEdges();
   if (!loadShareCacheMap[pkg]) {
     loadShareCacheMap[pkg] = createScopedSharedVirtualModule(pkg, LOAD_SHARE_TAG, options);

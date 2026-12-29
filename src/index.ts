@@ -159,6 +159,7 @@ import {
 } from './virtualModules/loadShareSharedChunk';
 import {
   findCurrentLoadShareForStaleOwnerId,
+  findOwnSharedModule,
   getCachedLoadSharePkg,
   getCachedPreBuildPkg,
   getLoadShareModulePath,
@@ -173,6 +174,7 @@ import {
   writeLoadShareModule,
   writePreBuildLibPath,
 } from './virtualModules/virtualShared_preBuild';
+import { getFederationScopeKey } from './virtualModules/virtualModuleScope';
 import type {
   ChunkingContext,
   CodeBundle,
@@ -191,7 +193,7 @@ import type { EntryAlias } from './utils/entryScan';
 import type { DefineConfig } from './utils/runtimeCapabilityOptimization';
 import type { RuntimePluginEntry } from './utils/runtimePluginSpecifier';
 
-const patchedManualChunks = new WeakSet<Function>();
+const patchedManualChunks = new WeakMap<Function, { options: NormalizedModuleFederationOptions }>();
 // Plugin-created codeSplitting groups, tracked by object identity so a user group
 // that happens to share a federation group's name (e.g. `vite-preload-helper`)
 // isn't mistaken for one of ours and dropped.
@@ -1733,8 +1735,11 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         | [output: Vite7OutputOptions, useCodeSplitting: false]
     ) => void = (output, useCodeSplitting) => {
       ensureCodeSplitting(output);
-      const isPatchedByPlugin =
-        typeof output.manualChunks === 'function' && patchedManualChunks.has(output.manualChunks);
+      const patchedBy =
+        typeof output.manualChunks === 'function'
+          ? patchedManualChunks.get(output.manualChunks)
+          : undefined;
+      const instance = { options };
       const mfChunkName = function (id: string): string | null {
         // Keep runtimeInitStatus in its own chunk to break init deadlock
         if (id.includes(runtimeInitId) || id.includes('__mf_v__runtimeInit__mf_v__')) {
@@ -1757,7 +1762,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
           if (
             pkg &&
             !id.includes('commonjs-proxy') &&
-            isCoalescableLoadShareWrapper(pkg, options, id)
+            isCoalescableLoadShareWrapper(pkg, instance.options, id)
           ) {
             return getSharedChunkName(id);
           }
@@ -1767,7 +1772,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         }
         return null;
       };
-      patchedManualChunks.add(mfChunkName);
+      patchedManualChunks.set(mfChunkName, instance);
 
       if (!useCodeSplitting) {
         // Rollup (Vite 5–7): `codeSplitting` is rejected as an unknown output
@@ -1775,7 +1780,13 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         // `manualChunks`. A user-provided manualChunks function is composed in as
         // a fallback: federation modules are claimed first, everything else falls
         // through to the user's function.
-        if (isPatchedByPlugin) return;
+        if (patchedBy) {
+          // A later build with the same config can reuse the output object, e.g. SSR after client.
+          if (getFederationScopeKey(patchedBy.options) === getFederationScopeKey(options)) {
+            patchedBy.options = options;
+          }
+          return;
+        }
         const userManualChunks = output.manualChunks;
         if (
           userManualChunks &&
@@ -1825,7 +1836,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
           }
           return undefined;
         } satisfies Vite8OutputOptions['manualChunks'];
-        patchedManualChunks.add(mfManualChunks);
+        patchedManualChunks.set(mfManualChunks, instance);
         output.manualChunks = mfManualChunks;
         return;
       }
@@ -1837,7 +1848,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       // chunk (the helper is only matched by `test`, never the `name()` fn).
       // User groups are kept, clamped below the federation priorities, so they
       // can only claim modules the federation groups leave behind.
-      if (output.manualChunks && !isPatchedByPlugin && !warnedAboutManualChunks) {
+      if (output.manualChunks && !patchedBy && !warnedAboutManualChunks) {
         warnedAboutManualChunks = true;
         mfWarn(
           'Ignoring `output.manualChunks` for the Rolldown build because module federation manages ' +
@@ -2059,7 +2070,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
             refreshHostAutoInit(options, getLoadHookExportConditions(this, loadOptions));
           }
           if (id.includes(PENDING_SHARES_TAG) && isOwnedPendingSharesId(id, options)) return '';
-          const virtualModule = VirtualModule.findById(id);
+          const virtualModule = findOwnSharedModule(id, options) ?? VirtualModule.findById(id);
           if (!virtualModule) return;
           if (
             command === 'build' &&
@@ -2408,7 +2419,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
             ) {
               return;
             }
-            const virtualModule = VirtualModule.findById(id);
+            const virtualModule = findOwnSharedModule(id, options) ?? VirtualModule.findById(id);
             if (!virtualModule?.code) return null;
             let code = virtualModule.code;
 
