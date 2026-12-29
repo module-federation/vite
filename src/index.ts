@@ -1515,6 +1515,14 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
   const remoteEntryId = getRemoteEntryId(options);
   const virtualExposesId = getVirtualExposesId(options);
 
+  // These lead to the share's package. The wrappers of import: false shares wait for the
+  // barrier themselves, and those of another instance can wait for a barrier that waits for this one.
+  const isLocalShareWrapper = (id: string) => {
+    const pkg = getOwnedCachedLoadSharePkg(id, options);
+    const key = pkg && findSharedKey(pkg, shared);
+    return !!key && shared[key].shareConfig.import !== false;
+  };
+
   const moduleParseController = createModuleParseController();
   const moduleParsePlugins = pluginModuleParseEnd(
     (id: string) => {
@@ -1524,8 +1532,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
         id.includes(REMOTE_ENTRY_ID) ||
         id.includes(virtualExposesId) ||
         id.includes(LOCAL_SHARED_IMPORT_MAP_ID) ||
-        id.includes(LOAD_SHARE_TAG) ||
-        id.includes(PREBUILD_TAG) ||
+        (id.includes(LOAD_SHARE_TAG) && !isLocalShareWrapper(id)) ||
         id.includes(TREE_SHAKING_PROVIDER_TAG) ||
         id.includes(TREE_SHAKING_GRAPH_QUERY)
       );

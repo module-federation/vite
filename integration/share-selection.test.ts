@@ -1,3 +1,6 @@
+import path from 'node:path';
+import { setTimeout } from 'node:timers/promises';
+import type { Plugin } from 'vite';
 import { describe, expect, it, vi } from 'vitest';
 import { runFederation, type FederatedApp } from './helpers/runFederation';
 import { pkg } from './helpers/workspace';
@@ -174,22 +177,34 @@ describe('a share with import: false', () => {
       'while it starts': `const text = 'panel with ' + copy; export const getPanel = () => text;`,
       later: `export const getPanel = () => 'panel with ' + copy;`,
     };
-    const dependencies = {
+
+    // The build must wait for the modules that the plugin generates for a share.
+    const slowGeneratedModules: Plugin = {
+      name: 'slow-generated-modules',
+      async transform(_code, id) {
+        if (id.includes('panel') && !path.isAbsolute(id)) await setTimeout(100);
+      },
+    };
+
+    const dependencies: Record<string, { manifest: object; from: string; plugins?: Plugin[] }> = {
       declared: { manifest: { peerDependencies: { kit: '*' } }, from: 'kit' },
       undeclared: { manifest: {}, from: 'kit' },
       transitive: { manifest: { dependencies: { helper: '*' } }, from: 'helper' },
+      'undeclared in a slow build': {
+        manifest: {},
+        from: 'kit',
+        plugins: [slowGeneratedModules],
+      },
     };
 
     it.each(
       strategies.flatMap((strategy) =>
         (['while it starts', 'later'] as const).flatMap((reading) =>
-          (['declared', 'undeclared', 'transitive'] as const).map(
-            (dependency) => [reading, dependency, strategy] as const
-          )
+          Object.keys(dependencies).map((dependency) => [reading, dependency, strategy] as const)
         )
       )
     )('and reads %s uses the copy of the host (%s, %s)', async (reading, dependency, strategy) => {
-      const { manifest, from } = dependencies[dependency];
+      const { manifest, from, plugins } = dependencies[dependency];
       const { result, warnings } = await runFederation({
         target: 'browser',
         remotes: {
@@ -222,6 +237,7 @@ describe('a share with import: false', () => {
                 panel: { singleton: true },
               },
             },
+            viteConfig: { plugins },
           },
         },
         host: {
