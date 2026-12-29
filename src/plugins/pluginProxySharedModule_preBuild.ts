@@ -51,13 +51,13 @@ import {
 } from '../utils/sharedSource';
 import { PromiseStore } from '../utils/PromiseStore';
 import { getSharedExportConditions } from '../utils/sharedExportConditions';
-import { addBundledPackage } from '../utils/shareDependents';
-import { isServerContext } from '../utils/remoteConsumerTarget';
-import { isServerEnvironment } from '../utils/ssrCapabilities';
 import {
+  addBundledPackage,
   getWorkspacePackageNameFromFile,
   workspacePackageNameCache,
-} from '../utils/workspacePackage';
+} from '../utils/shareDependents';
+import { isServerContext } from '../utils/remoteConsumerTarget';
+import { isServerEnvironment } from '../utils/ssrCapabilities';
 import VirtualModule, { assertModuleFound, type VirtualModuleTag } from '../utils/VirtualModule';
 import {
   collectTreeShakingImports,
