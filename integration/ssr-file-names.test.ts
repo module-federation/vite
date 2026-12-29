@@ -16,9 +16,10 @@ async function createRemote(name: string) {
     files: {
       'package.json': '{ "type": "module" }',
       'index.html': '<!doctype html>',
-      'app.js': `export { value } from './100%.js'; export { other } from './a%20b.js';`,
+      'app.js': `export { value } from './100%.js'; export { other } from './a%20b.js'; export { space } from './my file.js';`,
       '100%.js': `export const value = 'percent';`,
       'a%20b.js': `export const other = 'encoded';`,
+      'my file.js': `export const space = 'space';`,
     },
   });
   return createViteConfig({
@@ -43,7 +44,7 @@ function loadInNode(name: string, origin: string) {
   return host.loadRemote(`${name}/App`);
 }
 
-describe('SSR of a remote with percent signs in its file names', () => {
+describe('SSR of a remote with spaces and percent signs in its file names', () => {
   it('loads from a build', async () => {
     const config = await createRemote('percent-build');
     await build(config);
@@ -54,6 +55,7 @@ describe('SSR of a remote with percent signs in its file names', () => {
     expect(await loadInNode('percent-build', server.origin)).toMatchObject({
       value: 'percent',
       other: 'encoded',
+      space: 'space',
     });
   }, 45_000);
 
@@ -73,6 +75,7 @@ describe('SSR of a remote with percent signs in its file names', () => {
       expect(await loadInNode('percent-dev', `http://127.0.0.1:${address.port}`)).toMatchObject({
         value: 'percent',
         other: 'encoded',
+        space: 'space',
       });
     },
     45_000

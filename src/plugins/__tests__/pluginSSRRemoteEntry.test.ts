@@ -983,7 +983,7 @@ describe('pluginSSRRemoteEntry', () => {
       expect(res.statusCode).toBe(200);
     });
 
-    describe('file names with a percent sign', () => {
+    describe('file names with a space or percent sign', () => {
       function fetchModule(id: string, root: string) {
         const handleInvoke = vi.fn(async () => ({ result: { code: '' } }));
         const payload = {
@@ -1002,13 +1002,16 @@ describe('pluginSSRRemoteEntry', () => {
         }));
       }
 
-      it.each(['100%.js', 'a%zz.js', 'a%20b.js', '50%20%.js'])('allows %j', async (file) => {
-        const root = createTempProject({ [file]: '' });
+      it.each(['my file.js', '100%.js', 'a%zz.js', 'a%20b.js', '50%20%.js'])(
+        'allows %j',
+        async (file) => {
+          const root = createTempProject({ [file]: '' });
 
-        for (const id of [`/${file}`, `/@fs/${path.join(root, file)}`]) {
-          expect(await fetchModule(id, root)).toEqual({ status: 200, forwarded: true });
+          for (const id of [`/${file}`, `/@fs/${path.join(root, file)}`]) {
+            expect(await fetchModule(id, root)).toEqual({ status: 200, forwarded: true });
+          }
         }
-      });
+      );
 
       it.each(['100%.js', 'a%20b.js', '50%20%.js'])('rejects %j outside the root', async (file) => {
         const outside = path.join(createTempProject({ [file]: '' }), file);
