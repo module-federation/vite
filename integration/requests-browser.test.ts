@@ -625,7 +625,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "16 requests in 6 round trips
+      "15 requests in 5 round trips
       host/index.html
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
@@ -635,13 +635,12 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
         host/remoteEntry.js (preloaded)
         remote/remoteEntry.js (preloaded)
           remote/mf-runtime.js
-            remote/localSharedImportMap.js (preloaded)
-              host/__loadShare__shared.js (preloaded)
-              host/__prebuild__alpha__prebuild__.js (preloaded)
-              host/__prebuild__beta__prebuild__.js (preloaded)
-              host/__prebuild__gamma__prebuild__.js (preloaded)
-              host/rolldown-runtime.js (preloaded)
-                remote/exposed-module.js (preloaded)"
+            host/__loadShare__shared.js (preloaded)
+            host/__prebuild__alpha__prebuild__.js (preloaded)
+            host/__prebuild__beta__prebuild__.js (preloaded)
+            host/__prebuild__gamma__prebuild__.js (preloaded)
+            host/rolldown-runtime.js (preloaded)
+              remote/exposed-module.js (preloaded)"
     `);
   });
 
@@ -940,10 +939,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "14 requests in 3 round trips
+      "13 requests in 3 round trips
       host/index.html
         host/__loadShare__shared.js (preloaded)
-        host/exposed-module.js (preloaded) (never used)
         host/exposed-module.js (preloaded)
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
@@ -968,14 +966,13 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "7 requests in 2 round trips
+      "6 requests in 2 round trips
       host/index.html
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
         host/mf-entry-bootstrap-0.js
         host/mf-runtime.js (preloaded)
-        host/remoteEntry.js (preloaded)
-        host/widget.js (preloaded) (never used)"
+        host/remoteEntry.js (preloaded)"
     `);
   });
 
@@ -987,9 +984,8 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "11 requests in 4 round trips
+      "10 requests in 4 round trips
       host/index.html
-        host/admin.js (preloaded) (never used)
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
         host/mf-entry-bootstrap-1.js
@@ -1010,9 +1006,8 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "11 requests in 4 round trips
+      "10 requests in 4 round trips
       host/index.html
-        host/admin.js (preloaded) (never used)
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
         host/main.js (preloaded)

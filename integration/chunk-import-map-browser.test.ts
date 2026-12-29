@@ -469,6 +469,27 @@ describe.runIf(isSupported)('build.chunkImportMap', () => {
     }
   });
 
+  it.each(['html', 'entry'] as const)(
+    'leaves lazy chunks out of the preloads of the page with %s injection',
+    async (hostInitInjectLocation) => {
+      const test = await createFederationTest();
+      const host = await test.app({
+        files: remoteFiles(),
+        viteConfig: chunkImportMap,
+        federation: {
+          name: 'host',
+          hostInitInjectLocation,
+          remotes: { remote: 'https://remote.test/remoteEntry.js' },
+        },
+      });
+      const html = await readFile(path.join(host.outDir, 'index.html'), 'utf8');
+      const preloads = html.match(/<link\b[^>]*rel="modulepreload"[^>]*>/g)?.join('\n');
+      expect(html).toMatch(/"[^"]*\/lazy-[^"]+\.js"/);
+      expect(preloads).toContain('/hostInit-');
+      expect(preloads).not.toMatch(/\/(?:App|lazy)-/);
+    }
+  );
+
   it('puts the import map before the modules in a page that only has external scripts', async () => {
     const { app } = await createFederationTest();
     const { outDir } = await app({

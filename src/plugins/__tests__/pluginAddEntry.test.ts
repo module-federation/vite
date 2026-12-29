@@ -1270,12 +1270,14 @@ describe('pluginAddEntry', () => {
         build = {},
         environmentBuild = {},
         routes = [],
+        exposes = {},
       }: {
         inject?: 'html' | 'entry';
         html?: boolean;
         build?: UserConfig['build'];
         environmentBuild?: UserConfig['build'];
         routes?: string[];
+        exposes?: Record<string, string>;
       } = {}) {
         const output = await buildApp({
           files: {
@@ -1288,6 +1290,7 @@ describe('pluginAddEntry', () => {
             name: 'host',
             hostInitInjectLocation: inject,
             remotes: { remote: remote('remote', { entry: '/cdn/remoteEntry.js' }) },
+            exposes,
           },
           vite: {
             base: '/app/',
@@ -1322,6 +1325,15 @@ describe('pluginAddEntry', () => {
           }
         }
       );
+
+      it('leaves out exposes, which only hosts load', async () => {
+        const { output, preloads } = await buildPreloads({
+          exposes: { './Root': './src/root.ts' },
+        });
+
+        expect(preloads.hostInit).toContain(getChunk(output, 'main').fileName);
+        expect(preloads.hostInit).not.toContain(getChunk(output, 'root').fileName);
+      });
 
       it.each(['html', 'entry'] as const)(
         'emits without HTML with %s injection',

@@ -37,8 +37,10 @@ describe.runIf(Number(viteVersion.split('.')[0]) >= 8)(
   () => {
     // A chunk needs warming when the shared import map is not part of the remote entry.
     it.each([
+      { react: { eager: false }, warms: false },
+      { react: { eager: false, import: false }, warms: false },
       { react: { eager: true }, warms: true },
-      { react: { import: false }, warms: true },
+      { react: { eager: true, import: false }, warms: true },
     ] as const)(
       'remote entry warms its init chunks with $react: $warms',
       async ({ react, warms }) => {

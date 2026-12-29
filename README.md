@@ -327,9 +327,10 @@ Read this file from the **client build** when rendering your document and emit
 contains bundle-relative chunk filenames: prepend your public asset base or CDN
 URL. `remoteEntries` contains remote entry URLs as configured (including
 root-relative URLs); use these unchanged. The lists use the same targets as the
-plugin's HTML hints and include transitive static imports, excluding lazy share
-providers. They do not include remote chunks whose hashes are only known to the
-remote build, nor React Router route modules, which React Router already
+plugin's HTML hints, but contain the entries of all pages instead of a single
+one. They include transitive static imports, excluding lazy share providers.
+They do not include exposed modules, remote chunks whose hashes are only known
+to the remote build, nor React Router route modules, which React Router already
 preloads for each document. If you use `experimental.renderBuiltUrl`, apply the
 corresponding URL mapping in your renderer as well.
 
