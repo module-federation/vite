@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'fs';
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'module';
@@ -48,6 +47,7 @@ import {
 import { normalizePathForImport } from './utils/buildPaths';
 import { readStableNames } from './utils/chunkImportMap';
 import { inlineDeferredPrebuildNamespaceHelper } from './utils/deferredPrebuildHelper';
+import { sha256 } from './utils/hash';
 import { pluginHostProvidesAllSharedHost } from './plugins/pluginHostProvidesAllSharedHost';
 import { pluginHostProvidesAllSharedRemote } from './plugins/pluginHostProvidesAllSharedRemote';
 import { getIgnoredOptionWarning, isRemoteSpecifier } from './utils/hostProvidesAllShared';
@@ -252,7 +252,7 @@ function isFederationFallbackDynamicImporter(importer: string): boolean {
 }
 
 function hashChunkKey(key: string): string {
-  return createHash('sha256').update(key).digest('hex').slice(0, 8);
+  return sha256(key).slice(0, 8);
 }
 
 function getFederationReachability(

@@ -1,6 +1,5 @@
 import { stripQueryAndHash, toRelativeImport } from '../utils/pathNormalization';
 import * as fs from 'fs';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { isCSSRequest, type Environment, type Rolldown, type Rollup, type UserConfig } from 'vite';
 import {
@@ -9,8 +8,9 @@ import {
   resolveHashPlaceholderFileName,
 } from '../utils/buildPaths';
 import { findRemoteEntryFile } from '../utils/bundleHelpers';
-import { findChunkImportMap, readStableNames, type StableNames } from '../utils/chunkImportMap';
+import { findChunkImportMap, readStableNamesByFile } from '../utils/chunkImportMap';
 import { findRemoteName } from '../utils/entryScan';
+import { sha256 } from '../utils/hash';
 import {
   insertWithSourcemap,
   mapCodeToCodeWithSourcemap,
@@ -289,15 +289,15 @@ function hoistRemoteEntryImports(bundle: Rollup.OutputBundle, fileName: string) 
 // are cross-origin and cannot preload them; an entry bootstrap needs it when
 // the HTML is rendered by a framework and never gets injectHostInitPreloads.
 // Link-only: nothing is executed early, so load semantics are unchanged.
-// With `stableNames`, the entry keeps its file name when one of these chunks changes, so it holds
-// their stable names, which the page's import map resolves.
+// With `stableNamesByFile`, the entry keeps its file name when one of these chunks changes, so it
+// holds their stable names, which the page's import map resolves.
 function appendInitWarmup(
   bundle: Rollup.OutputBundle,
   entryFileName: string,
   isSeed: (chunk: Rollup.OutputChunk) => boolean,
   excludeFromClosure?: (name: string) => boolean,
   stopAt?: string,
-  stableNames: StableNames = new Map()
+  stableNamesByFile: ReadonlyMap<string, string> = new Map()
 ) {
   const chunksByFileName = getChunksByFileName(bundle);
   const entryChunk = chunksByFileName.get(entryFileName);
@@ -326,7 +326,6 @@ function appendInitWarmup(
   // The entry's static imports are loaded before this code runs. Chromium ignores a
   // preload for them, but WebKit downloads them again and warns that they are unused.
   const loaded = new Set(collectPreloadChunkFiles(chunksByFileName, [entryChunk]));
-  const stableNamesByFile = new Map([...stableNames].map(([stable, file]) => [file, stable]));
   const files = collectPreloadChunkFiles(chunksByFileName, seeds, excludeFromClosure)
     .filter((file) => !loaded.has(file))
     .map((file) => rebaseImport(stableNamesByFile.get(file) ?? file, entryDir));
@@ -339,7 +338,7 @@ if (typeof document !== 'undefined' && document.head) {
       const __mfWarmupLink = document.createElement('link');
       __mfWarmupLink.rel = 'modulepreload';
       __mfWarmupLink.crossOrigin = '';
-      __mfWarmupLink.href = ${stableNames.size ? `import.meta.resolve(${url})` : url};
+      __mfWarmupLink.href = ${stableNamesByFile.size ? `import.meta.resolve(${url})` : url};
       document.head.appendChild(__mfWarmupLink);
     }
   } catch (__mfWarmupError) {}
@@ -443,7 +442,7 @@ function renameBundledDevRuntime(
   remoteName: string
 ) {
   if (!req.url || !/\.m?js$/.test(stripQueryAndHash(req.url))) return;
-  const hash = createHash('sha256').update(remoteName).digest('hex');
+  const hash = sha256(remoteName);
   const runtimeGlobal = `__mf_rt_${hash.slice(0, ROLLDOWN_RUNTIME_GLOBAL.length - 10)}__`;
   const end = res.end;
   res.end = function (this: unknown, chunk?: unknown, ...args: unknown[]) {
@@ -1501,7 +1500,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           _options.format === 'es'
         ) {
           const chunks = Object.values(bundle).filter((o) => o.type === 'chunk');
-          const stableNames = readStableNames(this, bundle);
+          const stableNamesByFile = readStableNamesByFile(this, bundle);
           for (const app of chunks) {
             if (!app.facadeModuleId || !hasEntryBootstrapParam(app.facadeModuleId)) continue;
             for (const bootstrap of chunks) {
@@ -1513,7 +1512,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
                   chunk === app || HOST_INIT_PRELOAD_CHUNKS.some((match) => match(chunk.name)),
                 undefined,
                 app.fileName,
-                stableNames
+                stableNamesByFile
               );
             }
           }
@@ -1636,7 +1635,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
               // the cache on deploy. Without a hash the file ships as
               // `mf-entry-bootstrap-0.js` and stale caches serve the old
               // bootstrap, breaking app load after a deploy.
-              const hash = createHash('sha256').update(source).digest('hex').slice(0, 8);
+              const hash = sha256(source).slice(0, 8);
               return {
                 fileName: `${bootstrapDir}mf-entry-bootstrap-${index}-${hash}.js`,
                 source,

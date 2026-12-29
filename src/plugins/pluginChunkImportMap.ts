@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
+import { isCSSRequest } from 'vite';
 import { findRemoteEntryFile } from '../utils/bundleHelpers';
 import {
   disableServerChunkImportMap,
@@ -11,6 +11,7 @@ import {
 import { CodeRewriter } from '../utils/codeRewriter';
 import { getExposesCssMapPlaceholder, REMOTE_ENTRY_ID } from '../virtualModules';
 import { collectStaticChunks } from '../utils/cssModuleHelpers';
+import { sha256 } from '../utils/hash';
 import {
   isRemoteContainer,
   type NormalizedModuleFederationOptions,
@@ -18,10 +19,8 @@ import {
 import type { CodeChunk, OutputBundle, VitePlugin } from '../utils/viteTypes';
 
 const HASH_LENGTH = 8;
-const CSS_RE = /\.(?:css|less|s[ac]ss|styl(?:us)?|p(?:ost)?css|sss)(?:$|\?)/;
 
-const hashContents = (contents: string[]) =>
-  createHash('sha256').update(contents.join('\0')).digest('hex');
+const hashContents = (contents: string[]) => sha256(contents.join('\0'));
 
 /**
  * Gives a file a name for other contents. A name that ends with a content hash keeps its length, so
@@ -131,12 +130,10 @@ export default function pluginChunkImportMap(
       // to cover the CSS itself. This plugin has no `enforce`, so it gets the compiled CSS.
       name: 'module-federation-chunk-import-map-css',
       apply: 'build',
-      transform: {
-        filter: { id: CSS_RE },
-        handler(code, id) {
-          const { build } = this.environment?.config ?? {};
-          if (build?.chunkImportMap && !build.cssCodeSplit) cssSources.set(id, code);
-        },
+      applyToEnvironment: ({ config: { build } }) => !!build.chunkImportMap && !build.cssCodeSplit,
+      transform(code, id) {
+        // Vite 5 has no environments, so it does not skip this plugin.
+        if (this.environment && isCSSRequest(id)) cssSources.set(id, code);
       },
     },
     {

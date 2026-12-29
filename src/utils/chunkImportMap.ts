@@ -55,6 +55,14 @@ export function readStableNames(
   );
 }
 
+/** The inverse of `readStableNames()`, for code that has to write the stable name of a file. */
+export function readStableNamesByFile(
+  context: HookContext | undefined,
+  bundle: OutputBundle
+): ReadonlyMap<string, string> {
+  return new Map([...readStableNames(context, bundle)].map(([stable, file]) => [file, stable]));
+}
+
 export interface FileReference {
   /** Position of the string literal, quotes included. */
   start: number;
@@ -92,7 +100,7 @@ export function findFileReferences(
   const exportEntries = staticExports.flatMap(({ entries }) => entries);
   const staticStarts = new Set([...staticImports, ...exportEntries].map(getStart));
   const dynamicStarts = new Set(dynamicImports.map(getStart));
-  const isHashed = (file: string) => [...stableNames.values()].includes(file);
+  const hashedFiles = new Set(stableNames.values());
 
   const references: FileReference[] = [];
   for (const match of code.matchAll(FILE_LITERAL_RE)) {
@@ -108,7 +116,7 @@ export function findFileReferences(
     }
     for (const name of names) {
       const file = stableNames.get(name) ?? name;
-      if (file === name && !(isImport ? isOutputFile(name) : isHashed(name))) continue;
+      if (file === name && !(isImport ? isOutputFile(name) : hashedFiles.has(name))) continue;
       references.push({
         start: match.index,
         end: match.index + match[0].length,

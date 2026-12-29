@@ -1,9 +1,9 @@
 import { type Dirent, existsSync, readFileSync, readdirSync, realpathSync, statSync } from 'fs';
 import { createRequire } from 'module';
-import { createHash } from 'node:crypto';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { normalizePathForImport } from './buildPaths';
+import { sha256 } from './hash';
 import { createModuleFederationError, mfWarn } from './logger';
 import type { ShareItem } from './normalizeModuleFederationOptions';
 import { getNodeModulesSuffix } from './pathNormalization';
@@ -386,7 +386,7 @@ export function packageNameEncode(name: string) {
   if (encoded.length <= MF_HASHED_NAME_THRESHOLD) return encoded;
 
   const prefix = encoded.slice(0, MF_HASHED_NAME_PREFIX_LENGTH);
-  const hash = createHash('sha256').update(name).digest('hex').slice(0, MF_HASHED_NAME_HASH_LENGTH);
+  const hash = sha256(name).slice(0, MF_HASHED_NAME_HASH_LENGTH);
   const hashedName = `${prefix}${hash}`;
   mfHashedNameMap.set(hashedName, name);
   return hashedName;

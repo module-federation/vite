@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import { fileURLToPath } from 'url';
 import { normalizePathForImport, resolveExposeImport } from '../utils/buildPaths';
-import { readStableNames, type StableNames } from '../utils/chunkImportMap';
+import { readStableNamesByFile } from '../utils/chunkImportMap';
 import {
   collectCssAssets,
   collectStaticChunks,
@@ -59,7 +59,7 @@ function dropCssPreloadDeps(
   bundle: Record<string, any>,
   manualExposeChunks: string[],
   headExposeChunks: string[],
-  stableNames: StableNames
+  stableNamesByFile: ReadonlyMap<string, string>
 ) {
   const isRemoteEntry = (file: string) => bundle[file]?.name === 'remoteEntry';
   const reach = (starts: string[], stop = isRemoteEntry) => {
@@ -74,7 +74,6 @@ function dropCssPreloadDeps(
     }
     return seen;
   };
-  const stableNamesByFile = new Map([...stableNames].map(([stable, file]) => [file, stable]));
   // The preload deps hold the stable name of a file that has one.
   const cssOf = (chunks: Set<string>) =>
     new Set(
@@ -343,7 +342,7 @@ export default function ({
             bundle,
             manualExposeChunks,
             exposeChunks('head'),
-            readStableNames(this, bundle)
+            readStableNamesByFile(this, bundle)
           );
         }
 
