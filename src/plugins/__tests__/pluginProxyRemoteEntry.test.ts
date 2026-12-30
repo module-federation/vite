@@ -1,6 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import type { ConfigPluginContext, Plugin, UserConfig, ViteDevServer } from 'vite';
+import type {
+  ConfigPluginContext,
+  MinimalPluginContextWithoutEnvironment,
+  Plugin,
+  ResolvedConfig,
+  UserConfig,
+  ViteDevServer,
+} from 'vite';
 import { describe, expect, it, vi } from 'vitest';
 import { getDefaultMockOptions } from '../../utils/__tests__/helpers';
 import { pkg, writeFiles } from '../../utils/__tests__/tempProject';
@@ -172,7 +179,7 @@ describe('pluginProxyRemoteEntry', () => {
     });
     addUsedShares('vue', optionsB);
 
-    const codeA = generateHostAutoInitCode('remoteEntryImport', 'serve', optionsA);
+    const codeA = generateHostAutoInitCode('remoteEntryImport', optionsA, { isBundled: false });
 
     expect(codeA).toContain('"tenant-a"');
     expect(codeA).toMatch(/await import\("[^"]*\/react\/index\.js"\)/);
@@ -187,7 +194,7 @@ describe('pluginProxyRemoteEntry', () => {
     });
     addUsedShares('react', options);
 
-    const code = generateHostAutoInitCode('remoteEntryImport', 'build', options);
+    const code = generateHostAutoInitCode('remoteEntryImport', options, { isBundled: true });
 
     expect(code).toContain('(version) => version !== share.version');
     expect(code).toContain(
@@ -304,6 +311,11 @@ describe('pluginProxyRemoteEntry', () => {
       {},
       { command: 'build', mode: 'production' }
     );
+    callHook(
+      plugin.configResolved,
+      {} as MinimalPluginContextWithoutEnvironment,
+      { command: 'build', root: process.cwd() } as ResolvedConfig
+    );
     const generated = await callHook(plugin.load, context, 'virtual:mf-exposes');
 
     expect(generated).toContain('__loadRemote__remoteA_mf_1_shared_mf_1_helpers');
@@ -410,6 +422,11 @@ describe('pluginProxyRemoteEntry', () => {
         {} as ConfigPluginContext,
         {},
         { command: 'serve', mode: 'development' }
+      );
+      callHook(
+        plugin.configResolved,
+        {} as MinimalPluginContextWithoutEnvironment,
+        { command: 'serve', root: process.cwd() } as ResolvedConfig
       );
       return plugin;
     };

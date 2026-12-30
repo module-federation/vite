@@ -70,13 +70,14 @@ export default function pluginVirtualModules(
     load: {
       filter: { id: FEDERATION_ID_RE },
       handler(id, loadOptions) {
+        const environment = loader.getEnvironment(this, loadOptions);
         if (
           id.includes(LOAD_REMOTE_TAG) &&
-          !loader.refreshLoadRemoteModuleForEnvironment(id, this, loadOptions)
+          !loader.refreshLoadRemoteModuleForEnvironment(id, environment)
         ) {
           return;
         }
-        if (loader.command !== 'build' && id.includes(LOAD_SHARE_TAG)) {
+        if (!environment.isBundled && id.includes(LOAD_SHARE_TAG)) {
           id =
             findCurrentLoadShareForStaleOwnerId(
               id,
@@ -84,23 +85,22 @@ export default function pluginVirtualModules(
               findSharedKey,
               options
             )?.getResolvedId() ?? id;
-          if (loader.refreshLoadShareModuleForEnvironment(id, this, loadOptions) === 'not-owned')
-            return;
+          if (loader.refreshLoadShareModuleForEnvironment(id, environment) === 'not-owned') return;
         }
         if (
           id.includes(PREBUILD_TAG) &&
-          loader.refreshPreBuildModuleForEnvironment(id, this, loadOptions) === 'not-owned'
+          loader.refreshPreBuildModuleForEnvironment(id, environment) === 'not-owned'
         ) {
           return;
         }
         if (id.includes(HOST_AUTO_INIT_TAG) && isOwnedHostAutoInitId(id, options)) {
-          refreshHostAutoInit(options, loader.getLoadHookExportConditions(this, loadOptions));
+          refreshHostAutoInit(options, environment);
         }
         if (id.includes(PENDING_SHARES_TAG) && isOwnedPendingSharesId(id, options)) return '';
         const virtualModule = findOwnSharedModule(id, options) ?? VirtualModule.findById(id);
         if (!virtualModule) return;
         if (
-          loader.command === 'build' &&
+          environment.isBundled &&
           (id.includes(LOAD_SHARE_TAG) || id.includes(LOAD_REMOTE_TAG))
         ) {
           return;

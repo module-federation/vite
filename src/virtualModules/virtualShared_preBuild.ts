@@ -69,7 +69,7 @@ import {
 } from '../utils/reactShares';
 import { getSharedCacheHelpersImportCode } from './loadShareSharedChunk';
 import { LOAD_SHARE_TAG, PREBUILD_TAG } from './shareTags';
-import type { MfCommand } from '../utils/ssrCapabilities';
+import type { TargetEnvironment } from './targetEnvironment';
 
 function escapeGeneratedStringLiteral(value: string): string {
   return JSON.stringify(value).replace(/[<>\u2028\u2029]/g, (char) => {
@@ -1458,8 +1458,8 @@ interface SharedVirtualModuleState {
   warnedMissingImportFalse: Set<string>;
   /** Shares whose wrapper carries no static import of a local share payload. */
   coalescableLoadShares: Set<string>;
-  /** The command of the instance, once it has written a wrapper. */
-  command?: MfCommand;
+  /** Whether the instance generates code for a bundler, once it has written a wrapper. */
+  isBundled?: boolean;
   ownerKey: string;
 }
 
@@ -1824,14 +1824,13 @@ export function writePreBuildLibPath(
 /** Re-render already materialized wrappers after import analysis discovers exports. */
 export function refreshTreeShakingModules(
   options: NormalizedModuleFederationOptions,
-  command: MfCommand = 'build',
-  exportConditions?: string[]
+  environment: TargetEnvironment
 ) {
   const { preBuildShareItemMap } = getSharedVirtualModuleState(options);
   for (const [pkg, shareItem] of Object.entries(preBuildShareItemMap)) {
     if (!shareItem?.shareConfig.treeShaking) continue;
-    writePreBuildLibPath(pkg, shareItem, options, exportConditions);
-    writeLoadShareModule(pkg, shareItem, command, options, exportConditions);
+    writePreBuildLibPath(pkg, shareItem, options, environment.exportConditions);
+    writeLoadShareModule(pkg, shareItem, options, environment);
   }
 }
 export function getPreBuildLibImportId(
@@ -1906,7 +1905,7 @@ export function getCachedLoadSharePkg(id: string): string | undefined {
 export function materializeCachedLoadShareModule(options: {
   id: string;
   shared: NormalizedShared;
-  command: MfCommand;
+  environment: TargetEnvironment;
   findSharedKey: (source: string, shared: NormalizedShared) => string | undefined;
   addUsedShares: (pkg: string) => void;
   writeLocalSharedImportMap: () => void;
@@ -1918,7 +1917,7 @@ export function materializeCachedLoadShareModule(options: {
   if (!key) return;
 
   const shareItem = options.shared[key];
-  writeLoadShareModule(pkg, shareItem, options.command, options.federationOptions);
+  writeLoadShareModule(pkg, shareItem, options.federationOptions, options.environment);
   if (shareItem.shareConfig.import !== false) {
     writePreBuildLibPath(pkg, shareItem, options.federationOptions);
   }
@@ -2345,12 +2344,12 @@ function createLocalPayloadEdges() {
 function recordCoalescability(
   pkg: string,
   hasNoLocalPayloadEdge: boolean,
-  command: MfCommand,
+  isBundled: boolean,
   shareConfig: ShareItem['shareConfig'],
   coalescableLoadShares: Set<string>
 ): boolean {
   const coalescable =
-    command === 'build' &&
+    isBundled &&
     shareConfig.eager !== true &&
     shareConfig.import !== false &&
     hasNoLocalPayloadEdge;
@@ -2401,18 +2400,19 @@ if (__mfReactInternals && "A" in __mfReactInternals) {
 export function writeLoadShareModule(
   pkg: string,
   shareItem: ShareItem,
-  command: MfCommand,
   options: NormalizedModuleFederationOptions,
-  exportConditions?: string[],
-  importFalseExportUsage?: TreeShakingExportUsage,
-  resolveExtensions?: string[]
+  environment: TargetEnvironment,
+  importFalseExportUsage?: TreeShakingExportUsage
 ) {
+  const { exportConditions, resolveExtensions } = environment;
   const state = getSharedVirtualModuleState(options);
   const { loadShareCacheMap, coalescableLoadShares } = state;
-  state.command = command;
+  state.isBundled = environment.isBundled;
   // React Router creates a dev server with the same config during its build. Its route modules
   // evaluate before host init, so they need the synchronous local fallback of dev (#1621).
-  if (sharedVirtualModuleStatesByOwner.get(state.ownerKey)?.command === 'serve') command = 'serve';
+  const isBundled =
+    environment.isBundled &&
+    sharedVirtualModuleStatesByOwner.get(state.ownerKey)?.isBundled !== false;
   const edges = createLocalPayloadEdges();
   if (!loadShareCacheMap[pkg]) {
     loadShareCacheMap[pkg] = createScopedSharedVirtualModule(pkg, LOAD_SHARE_TAG, options);
@@ -2422,7 +2422,7 @@ export function writeLoadShareModule(
   const cacheOwner = JSON.stringify(options.name);
   const runtimeInitOwnerImportId = getRuntimeInitStatusImportId(options);
   const treeShakingConsumer =
-    command === 'build' && shareItem.shareConfig.treeShaking ? options.name : undefined;
+    isBundled && shareItem.shareConfig.treeShaking ? options.name : undefined;
 
   // import: false means the host must provide this module — the remote has no local copy.
   // Generate a minimal loadShare module that just delegates to the runtime.
@@ -2465,7 +2465,7 @@ export function writeLoadShareModule(
         treeShakingConsumer
       );
     }
-    recordCoalescability(pkg, edges.none, command, shareItem.shareConfig, coalescableLoadShares);
+    recordCoalescability(pkg, edges.none, isBundled, shareItem.shareConfig, coalescableLoadShares);
     loadShareCacheMap[pkg].writeSync(
       `
     ${getRuntimeInitPromiseBootstrapCode(runtimeInitOwnerImportId)}
@@ -2491,11 +2491,10 @@ export function writeLoadShareModule(
   const isWorkspacePackage =
     isWorkspacePackageEntry(pkg, localProviderPath) ||
     isWorkspacePackageEntry(pkg, concreteSharedImportSource);
-  const lazyLocalFallbackSource =
-    command !== 'build'
-      ? concreteSharedImportSource || localProviderPath || devImportSource
-      : concreteSharedImportSource || localProviderPath || sharedImportSource;
-  const skipServePrebuildWarmup = command !== 'build' && (pkg === 'lit' || pkg.startsWith('lit/'));
+  const lazyLocalFallbackSource = !isBundled
+    ? concreteSharedImportSource || localProviderPath || devImportSource
+    : concreteSharedImportSource || localProviderPath || sharedImportSource;
+  const skipServePrebuildWarmup = !isBundled && (pkg === 'lit' || pkg.startsWith('lit/'));
   const detectedNamedExports = getSharedNamedExports(
     pkg,
     shareItem,
@@ -2535,7 +2534,7 @@ export function writeLoadShareModule(
   // also has remotes keeps the exceptions above, apart from react-dom/client, which
   // fails React's version check against the host's react (#1646).
   const servesRemoteSingletonFallback =
-    command !== 'build' &&
+    !isBundled &&
     isSingleton &&
     isRemoteContainer(options) &&
     (!hasRemotes(options) || pkg === REACT_DOM_CLIENT_SHARE || canDeferSingletonWithRemotes);
@@ -2545,7 +2544,7 @@ export function writeLoadShareModule(
     (isWorkspacePackage ||
       negotiatesSingletonWithRemotes ||
       servesRemoteSingletonFallback ||
-      (command === 'build' &&
+      (isBundled &&
         isRemoteContainer(options) &&
         !isSharedSingletonConsumedByPeer(pkg, options, true)));
   const isConsumedByPeerSingleton = isSharedSingletonConsumedByPeer(pkg, options);
@@ -2555,7 +2554,7 @@ export function writeLoadShareModule(
     isRemoteContainer(options) &&
     isSingleton &&
     options.hostInitInjectLocation === 'entry' &&
-    (command === 'build' || isConsumedByPeerSingleton);
+    (isBundled || isConsumedByPeerSingleton);
   // Entry injection evaluates the remote entry before hostInit registers shares.
   // Keep React core and its subpaths synchronous for CJS identity. A peer
   // singleton with a federation-runtime dependency can also pull its dependency
@@ -2571,7 +2570,7 @@ export function writeLoadShareModule(
   // Another host on the page may have seeded a different version; evaluating
   // this host's unused copy would then fail React's version check (#527).
   const defersHostReactDomClient =
-    command === 'build' &&
+    isBundled &&
     hasCompleteExportCoverage &&
     isSingleton &&
     pkg === REACT_DOM_CLIENT_SHARE &&
@@ -2608,9 +2607,7 @@ export function writeLoadShareModule(
       cacheDescriptor,
       cacheOwner,
       treeShakingConsumer,
-      command !== 'build' &&
-        !servesRemoteSingletonFallback &&
-        (isWorkspaceSingleton || isWorkspacePackage),
+      !isBundled && !servesRemoteSingletonFallback && (isWorkspaceSingleton || isWorkspacePackage),
       liveNamedExports
     );
   } else if (usesDeferredEntryInjectedSingletonFallback) {
@@ -2646,9 +2643,7 @@ export function writeLoadShareModule(
       cacheDescriptor,
       cacheOwner,
       treeShakingConsumer,
-      command !== 'build' &&
-        !servesRemoteSingletonFallback &&
-        (isWorkspaceSingleton || isWorkspacePackage),
+      !isBundled && !servesRemoteSingletonFallback && (isWorkspaceSingleton || isWorkspacePackage),
       liveNamedExports
     );
   } else if (detectedNamedExports === undefined) {
@@ -2749,7 +2744,7 @@ export function writeLoadShareModule(
       : usesDeferredSingletonFallback || usesDeferredTreeShakingFallback
         ? !servesRemoteSingletonFallback &&
           usesDeferredSingletonFallback &&
-          command !== 'build' &&
+          !isBundled &&
           (isWorkspaceSingleton || isWorkspacePackage)
           ? edges.importNamespace(lazyLocalFallbackSource)
           : ''
@@ -2760,7 +2755,7 @@ export function writeLoadShareModule(
         usesDeferredTreeShakingFallback ||
         usesDeferredEntryInjectedSingletonFallback
       ? ''
-      : command !== 'build' && !skipServePrebuildWarmup
+      : !isBundled && !skipServePrebuildWarmup
         ? `;() => import(${escapeGeneratedStringLiteral(devImportSource)}).catch(() => {});`
         : '';
 
@@ -2768,7 +2763,7 @@ export function writeLoadShareModule(
   const cacheHelpers = recordCoalescability(
     pkg,
     edges.none,
-    command,
+    isBundled,
     shareItem.shareConfig,
     coalescableLoadShares
   )

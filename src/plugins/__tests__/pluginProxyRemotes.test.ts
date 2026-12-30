@@ -71,6 +71,7 @@ function runConfig(
     { meta: createPluginMeta() } as any,
     {
       ...config,
+      command: 'serve',
       root: config.root ?? '/repo',
       ...configResolvedOverrides,
     } as any
@@ -193,10 +194,10 @@ describe('pluginProxyRemotes', () => {
     expect(result).toBe(`\0${remoteModuleId}`);
     expect(getRemoteVirtualModuleMock).toHaveBeenCalledWith(
       'scheduler/SchedulePanel',
-      'serve',
+      expect.objectContaining({ name: 'host' }),
+      expect.objectContaining({ isBundled: false }),
       false,
-      'unified',
-      expect.objectContaining({ name: 'host' })
+      'unified'
     );
     expect(addUsedRemoteMock).toHaveBeenCalledWith(
       'scheduler',
@@ -270,10 +271,10 @@ describe('pluginProxyRemotes', () => {
     expect(result).toBe(`\0${remoteModuleId}`);
     expect(getRemoteVirtualModuleMock).toHaveBeenCalledWith(
       'scheduler',
-      'serve',
+      expect.objectContaining({ name: 'host' }),
+      expect.objectContaining({ isBundled: false }),
       false,
-      'unified',
-      expect.objectContaining({ name: 'host' })
+      'unified'
     );
     expect(addUsedRemoteMock).toHaveBeenCalledWith(
       'scheduler',
@@ -290,10 +291,10 @@ describe('pluginProxyRemotes', () => {
     expect(result).toBe(`\0${remoteModuleId}`);
     expect(getRemoteVirtualModuleMock).toHaveBeenCalledWith(
       'scheduler',
-      'serve',
+      expect.objectContaining({ name: 'host' }),
+      expect.objectContaining({ isBundled: false }),
       false,
-      'unified',
-      expect.objectContaining({ name: 'host' })
+      'unified'
     );
     expect(addUsedRemoteMock).toHaveBeenCalledWith(
       'scheduler',
@@ -324,10 +325,10 @@ describe('pluginProxyRemotes', () => {
     expect(result).toBe(`\0${remoteModuleId}`);
     expect(getRemoteVirtualModuleMock).toHaveBeenCalledWith(
       'scheduler/SchedulePanel',
-      'serve',
+      expect.objectContaining({ name: 'host' }),
+      expect.objectContaining({ isBundled: false }),
       false,
-      'unified',
-      expect.objectContaining({ name: 'host' })
+      'unified'
     );
     expect(addUsedRemoteMock).toHaveBeenCalledWith(
       'scheduler',
@@ -359,18 +360,18 @@ describe('pluginProxyRemotes', () => {
     expect(getRemoteVirtualModuleMock).toHaveBeenNthCalledWith(
       1,
       'scheduler/Button',
-      'serve',
+      expect.objectContaining({ name: 'host' }),
+      expect.objectContaining({ isBundled: false }),
       true,
-      'client',
-      expect.objectContaining({ name: 'host' })
+      'client'
     );
     expect(getRemoteVirtualModuleMock).toHaveBeenNthCalledWith(
       2,
       'scheduler/Button',
-      'serve',
+      expect.objectContaining({ name: 'host' }),
+      expect.objectContaining({ isBundled: false }),
       true,
-      'server',
-      expect.objectContaining({ name: 'host' })
+      'server'
     );
   });
 });

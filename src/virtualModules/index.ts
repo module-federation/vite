@@ -5,7 +5,7 @@ import {
 } from './virtualRemoteEntry';
 import { getSsrRuntimeRemotes, writeRuntimeInitStatus } from './virtualRuntimeInitStatus';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
-import type { MfCommand } from '../utils/ssrCapabilities';
+import type { TargetEnvironment } from './targetEnvironment';
 
 export {
   addConfiguredShare,
@@ -62,15 +62,15 @@ export {
 export { generateExposes, getExposesCssMapPlaceholder } from './virtualExposes';
 
 export function initVirtualModules(
-  command: MfCommand,
+  options: NormalizedModuleFederationOptions,
+  environment: TargetEnvironment,
   remoteEntryId: string,
-  enableSsrInit: boolean,
-  options: NormalizedModuleFederationOptions
+  enableSsrInit: boolean
 ) {
   writeLocalSharedImportMap(options);
-  writeHostAutoInit(remoteEntryId, command, options);
+  writeHostAutoInit(remoteEntryId, options, environment);
   writeRuntimeInitStatus(
-    command,
+    environment.isBundled,
     enableSsrInit,
     getHostAutoInitPath(options),
     options,

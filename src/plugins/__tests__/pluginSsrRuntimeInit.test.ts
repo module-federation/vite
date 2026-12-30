@@ -40,7 +40,7 @@ describe('pluginSsrRuntimeInit', () => {
       hostInitInjectLocation: 'entry',
       ssrEntryLoader: { strategy: 'temp-file' },
     });
-    writeHostAutoInit(undefined, 'serve', options);
+    writeHostAutoInit(undefined, options, { isBundled: false });
 
     const plugin = pluginSsrRuntimeInit(options)[0];
     (getHook(plugin.config) as Function).call(

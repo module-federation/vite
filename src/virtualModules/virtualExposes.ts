@@ -2,8 +2,8 @@ import { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFeder
 import { generateReactIslandBrowserDefinition } from '../utils/reactIsland';
 import { toSafeJsLiteral } from '../utils/serializeRuntimeOptions';
 import { getRemoteVirtualModule } from './virtualRemotes';
+import type { TargetEnvironment } from './targetEnvironment';
 import { getVirtualModuleScopeKey } from './virtualModuleScope';
-import type { MfCommand } from '../utils/ssrCapabilities';
 
 const EXPOSES_CSS_MAP_PLACEHOLDER = '__MF_EXPOSES_CSS_MAP__';
 
@@ -19,8 +19,8 @@ export function getVirtualExposesId(
 
 export function generateExposes(
   options: NormalizedModuleFederationOptions,
+  environment: TargetEnvironment,
   remoteDependencyMap: Record<string, string[]> = {},
-  command: MfCommand = 'build',
   reactIslandExposes: ReadonlySet<string> = new Set()
 ) {
   const manualCssExposes = Object.keys(options.exposes).filter(
@@ -128,13 +128,7 @@ ${options.bundleAllCSS ? '' : '      return;\n'}`
       .map((key) => {
         const remoteDependencyPreloads = (remoteDependencyMap[key] ?? [])
           .map((remoteId) => {
-            const virtualRemote = getRemoteVirtualModule(
-              remoteId,
-              command,
-              false,
-              'unified',
-              options
-            );
+            const virtualRemote = getRemoteVirtualModule(remoteId, options, environment);
             return `import(${toSafeJsLiteral(virtualRemote.getImportId())})
             .then((mod) => mod.__mf_remote_pending)`;
           })

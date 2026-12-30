@@ -62,7 +62,7 @@ async function importTestRemote(exposesSource: string): Promise<GeneratedRemoteM
     exposes: { './Button': './Button.js' },
     dts: false,
   });
-  const remoteGenerated = generateRemoteEntry(remoteOptions, undefined, 'build');
+  const remoteGenerated = generateRemoteEntry(remoteOptions, { isBundled: true });
   const runtimeStub = dataUrl(
     'export function init() {}\nexport function loadRemote() { return Promise.resolve(); }'
   );
@@ -253,7 +253,7 @@ describe('pendingShareLoads lifecycle', () => {
       dts: false,
     });
     const loadShareId = getLoadShareModulePath(pkg, options);
-    writeLoadShareModule(pkg, options.shared[pkg], 'build', options);
+    writeLoadShareModule(pkg, options.shared[pkg], options, { isBundled: true });
     const generated = inlineSharedCacheHelpers(VirtualModule.findById(loadShareId)?.code);
     expect(generated).toBeTruthy();
     if (!generated) return;
@@ -331,7 +331,7 @@ describe('pendingShareLoads lifecycle', () => {
       dts: false,
     });
     const loadShareId = getLoadShareModulePath(pkg, options);
-    writeLoadShareModule(pkg, options.shared[pkg], 'build', options);
+    writeLoadShareModule(pkg, options.shared[pkg], options, { isBundled: true });
     const generated = inlineSharedCacheHelpers(VirtualModule.findById(loadShareId)?.code);
     expect(generated).toBeTruthy();
     if (!generated) return;
@@ -400,7 +400,7 @@ describe('pendingShareLoads lifecycle', () => {
       dts: false,
     });
     const loadShareId = getLoadShareModulePath(pkg, options);
-    writeLoadShareModule(pkg, options.shared[pkg], 'build', options);
+    writeLoadShareModule(pkg, options.shared[pkg], options, { isBundled: true });
     const generated = inlineSharedCacheHelpers(VirtualModule.findById(loadShareId)?.code);
     expect(generated).toBeTruthy();
     if (!generated) return;
@@ -499,7 +499,7 @@ describe('pendingShareLoads lifecycle', () => {
       dts: false,
     });
     const loadShareId = getLoadShareModulePath(pkg, options);
-    writeLoadShareModule(pkg, options.shared[pkg], 'build', options, exportConditions);
+    writeLoadShareModule(pkg, options.shared[pkg], options, { isBundled: true, exportConditions });
     const generated = inlineSharedCacheHelpers(VirtualModule.findById(loadShareId)?.code);
     expect(generated).toBeTruthy();
     if (!generated) return;

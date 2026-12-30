@@ -80,24 +80,21 @@ export default function pluginEsmShims(
           return `export { __moduleExports as default } from ${JSON.stringify(target)};`;
         }
 
+        const environment = loader.getEnvironment(this, loadOptions);
         const loadVirtualModule = (
           importFalseExportUsage?: ReturnType<typeof getSharedExportUsage>
         ) => {
           if (!id.includes(LOAD_SHARE_TAG) && !id.includes(LOAD_REMOTE_TAG)) return;
           if (
             id.includes(LOAD_REMOTE_TAG) &&
-            !loader.refreshLoadRemoteModuleForEnvironment(id, this, loadOptions)
+            !loader.refreshLoadRemoteModuleForEnvironment(id, environment)
           ) {
             return;
           }
           if (
             id.includes(LOAD_SHARE_TAG) &&
-            loader.refreshLoadShareModuleForEnvironment(
-              id,
-              this,
-              loadOptions,
-              importFalseExportUsage
-            ) === 'not-owned'
+            loader.refreshLoadShareModuleForEnvironment(id, environment, importFalseExportUsage) ===
+              'not-owned'
           ) {
             return;
           }

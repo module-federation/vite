@@ -22,6 +22,7 @@ import {
 } from '../virtualModules/virtualShared_preBuild';
 import type { VitePlugin } from '../utils/viteTypes';
 import { selectProject } from '../virtualModules/selectProject';
+import { getClientEnvironment } from '../virtualModules/targetEnvironment';
 import { getSharedIncludeEntry } from '../utils/sharedIncludeEntry';
 
 export default function pluginConfiguredShares(
@@ -38,13 +39,14 @@ export default function pluginConfiguredShares(
       if (!hasShared(options)) return;
 
       const root = selectProject(config, mode);
+      const environment = getClientEnvironment(_command);
       const isVinext = hasPackageDependency('vinext');
       for (const key of Object.keys(shared)) {
         const shareItem: ShareItem = shared[key];
         const request = getSharedRequest(key, shareItem);
         const runtimeKey = getSharedRuntimeKey(key, shareItem);
         if (key.endsWith('/') || request.endsWith('/') || runtimeKey.endsWith('/')) {
-          if (_command === 'serve' && shareItem.shareConfig.import !== false) {
+          if (!environment.isBundled && shareItem.shareConfig.import !== false) {
             const optimizeDeps = (config.optimizeDeps ??= {});
             optimizeDeps.include ??= [];
             optimizeDeps.exclude ??= [];
@@ -65,14 +67,14 @@ export default function pluginConfiguredShares(
           continue;
         }
         getLoadShareModulePath(runtimeKey, options);
-        writeLoadShareModule(runtimeKey, shareItem, _command, options);
+        writeLoadShareModule(runtimeKey, shareItem, options, environment);
         // Skip prebuild for shared deps with import: false — the host must
         // provide them, so no local fallback source is needed.
         if (shareItem.shareConfig.import !== false) {
           writePreBuildLibPath(runtimeKey, shareItem, options);
         }
         addConfiguredShare(runtimeKey, options);
-        if (_command === 'serve' && shareItem.shareConfig.import !== false) {
+        if (!environment.isBundled && shareItem.shareConfig.import !== false) {
           const optimizeDeps = (config.optimizeDeps ??= {});
           optimizeDeps.include ??= [];
           optimizeDeps.exclude ??= [];
@@ -114,7 +116,7 @@ export default function pluginConfiguredShares(
               continue;
             }
             getLoadShareModulePath(subpath, options);
-            writeLoadShareModule(subpath, shareItem, _command, options);
+            writeLoadShareModule(subpath, shareItem, options, environment);
             writePreBuildLibPath(subpath, shareItem, options);
             addConfiguredShare(subpath, options);
             if (subpathIncludeEntry) {

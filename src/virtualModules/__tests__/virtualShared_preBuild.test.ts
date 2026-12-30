@@ -43,12 +43,9 @@ function renderLoadShareModule(
   options?: ShareItemOptions,
   command: 'serve' | 'build' = 'build'
 ) {
-  writeLoadShareModule(
-    pkg,
-    shareItem(pkg, options),
-    command,
-    getNormalizeModuleFederationOptions()
-  );
+  writeLoadShareModule(pkg, shareItem(pkg, options), getNormalizeModuleFederationOptions(), {
+    isBundled: command === 'build',
+  });
   return writeSyncSpy.mock.calls.at(-1)?.[0] as string;
 }
 
@@ -1614,11 +1611,15 @@ describe('writeLoadShareModule', () => {
         String(filePath).endsWith('node_modules/mock-package-mutable-source/index.js')
       ).length;
 
-    writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
+    writeLoadShareModule(pkg, mockShareItem, getNormalizeModuleFederationOptions(), {
+      isBundled: false,
+    });
     const initialReads = countMutableReads();
     expect(initialReads).toBeGreaterThan(0);
     for (let i = 0; i < 5; i++) {
-      writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
+      writeLoadShareModule(pkg, mockShareItem, getNormalizeModuleFederationOptions(), {
+        isBundled: false,
+      });
       writePreBuildLibPath(pkg, mockShareItem, getNormalizeModuleFederationOptions());
     }
     expect(countMutableReads()).toBe(initialReads);
@@ -1627,7 +1628,9 @@ describe('writeLoadShareModule', () => {
     );
 
     invalidateSharedExportInspectionCache('/repo/apps/remote/src/App.ts');
-    writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
+    writeLoadShareModule(pkg, mockShareItem, getNormalizeModuleFederationOptions(), {
+      isBundled: false,
+    });
     expect(countMutableReads()).toBeGreaterThan(initialReads);
   });
 
@@ -2496,7 +2499,9 @@ describe('writeLoadShareModule', () => {
     const pkg = 'react/jsx-runtime';
     const mockShareItem = shareItem('react', { version: '17.0.2', singleton: true });
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+    writeLoadShareModule(pkg, mockShareItem, getNormalizeModuleFederationOptions(), {
+      isBundled: true,
+    });
 
     const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
 
@@ -2514,7 +2519,9 @@ describe('writeLoadShareModule', () => {
     const pkg = 'react/jsx-runtime';
     const mockShareItem = shareItem('react', { version: '17.0.2', singleton: true, eager: true });
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+    writeLoadShareModule(pkg, mockShareItem, getNormalizeModuleFederationOptions(), {
+      isBundled: true,
+    });
 
     const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
 
@@ -2677,9 +2684,8 @@ describe('writeLoadShareModule', () => {
     writeLoadShareModule(
       pkg,
       mockShareItem,
-      'build',
       getNormalizeModuleFederationOptions(),
-      undefined,
+      { isBundled: true },
       {
         kind: 'exports',
         usedExports: ['default', 'get'],
@@ -2705,9 +2711,8 @@ describe('writeLoadShareModule', () => {
       writeLoadShareModule(
         pkg,
         mockShareItem,
-        'build',
         getNormalizeModuleFederationOptions(),
-        undefined,
+        { isBundled: true },
         usage
       );
 
@@ -2725,9 +2730,8 @@ describe('writeLoadShareModule', () => {
     writeLoadShareModule(
       pkg,
       mockShareItem,
-      'build',
       getNormalizeModuleFederationOptions(),
-      undefined,
+      { isBundled: true },
       {
         kind: 'exports',
         usedExports: ['hostOnlyExport'],
@@ -2755,11 +2759,10 @@ describe('writeLoadShareModule', () => {
     const pkg = 'mock-package-browser-conditional';
     const mockShareItem = shareItem(pkg, { version: undefined, import: false, singleton: true });
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions(), [
-      'node',
-      'import',
-      'default',
-    ]);
+    writeLoadShareModule(pkg, mockShareItem, getNormalizeModuleFederationOptions(), {
+      isBundled: true,
+      exportConditions: ['node', 'import', 'default'],
+    });
 
     const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
 
@@ -2846,12 +2849,10 @@ describe('writeLoadShareModule', () => {
     const pkg = 'mock-package-browser-conditional';
     const mockShareItem = shareItem(pkg, { version: undefined, import: false, singleton: true });
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions(), [
-      'worker',
-      'browser',
-      'import',
-      'default',
-    ]);
+    writeLoadShareModule(pkg, mockShareItem, getNormalizeModuleFederationOptions(), {
+      isBundled: true,
+      exportConditions: ['worker', 'browser', 'import', 'default'],
+    });
 
     const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
 
@@ -2873,7 +2874,7 @@ describe('writeLoadShareModule', () => {
 
     writePreBuildLibPath('react', mockShareItem, options);
     writeSyncSpy.mockClear();
-    refreshTreeShakingModules(options, 'serve', ['react-server']);
+    refreshTreeShakingModules(options, { isBundled: false, exportConditions: ['react-server'] });
 
     const generatedCode = writeSyncSpy.mock.calls.map(([code]) => code).join('\n');
     expect(generatedCode).toContain('__mf_module_cache_react_server__');
@@ -2906,11 +2907,10 @@ describe('writeLoadShareModule', () => {
       singleton: true,
     });
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions(), [
-      'node',
-      'import',
-      'default',
-    ]);
+    writeLoadShareModule(pkg, mockShareItem, getNormalizeModuleFederationOptions(), {
+      isBundled: true,
+      exportConditions: ['node', 'import', 'default'],
+    });
 
     const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
 
@@ -3086,8 +3086,12 @@ describe('writeLoadShareModule', () => {
     const pkg = 'host-only-dep';
     const mockShareItem = shareItem(pkg, { version: undefined, import: false, singleton: true });
 
-    writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
-    writeLoadShareModule(pkg, mockShareItem, 'serve', getNormalizeModuleFederationOptions());
+    writeLoadShareModule(pkg, mockShareItem, getNormalizeModuleFederationOptions(), {
+      isBundled: false,
+    });
+    writeLoadShareModule(pkg, mockShareItem, getNormalizeModuleFederationOptions(), {
+      isBundled: false,
+    });
 
     expect(mfWarnSpy).toHaveBeenCalledTimes(1);
   });
@@ -3103,7 +3107,9 @@ describe('writeLoadShareModule', () => {
       },
     });
 
-    writeLoadShareModule('host-only-dep', options.shared['host-only-dep'], 'serve', options);
+    writeLoadShareModule('host-only-dep', options.shared['host-only-dep'], options, {
+      isBundled: false,
+    });
 
     expect(options.shared['host-only-dep'].shareConfig.suppressMissingImportWarning).toBeFalsy();
     expect(mfWarnSpy).toHaveBeenCalledTimes(1);
@@ -3121,7 +3127,9 @@ describe('writeLoadShareModule', () => {
       },
     });
 
-    writeLoadShareModule('host-only-dep', options.shared['host-only-dep'], 'serve', options);
+    writeLoadShareModule('host-only-dep', options.shared['host-only-dep'], options, {
+      isBundled: false,
+    });
 
     expect(mfWarnSpy).not.toHaveBeenCalled();
   });
@@ -3779,12 +3787,16 @@ describe('writeLoadShareModule', () => {
 
     // Another host on the page may seed a different React; evaluating this unused
     // renderer would then throw React's version check (#527).
-    writeLoadShareModule('react-dom/client', mockShareItem, 'build', hostOptions('entry'));
+    writeLoadShareModule('react-dom/client', mockShareItem, hostOptions('entry'), {
+      isBundled: true,
+    });
     const deferred = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
     expect(deferred).not.toContain('import * as __mfLocalShare');
     expect(deferred).toContain('import("/resolved/react-dom/client").then((mod) => {');
 
-    writeLoadShareModule('react-dom/client', mockShareItem, 'build', hostOptions('html'));
+    writeLoadShareModule('react-dom/client', mockShareItem, hostOptions('html'), {
+      isBundled: true,
+    });
     expect(writeSyncSpy.mock.calls.at(-1)?.[0]).toContain('import * as __mfLocalShare');
   });
 
@@ -3804,10 +3816,12 @@ describe('writeLoadShareModule', () => {
         shared: { 'react-dom/client': { singleton: true } },
       }));
 
-    writeLoadShareModule('react-dom/client', mockShareItem, 'serve', options({ './A': './src/A' }));
+    writeLoadShareModule('react-dom/client', mockShareItem, options({ './A': './src/A' }), {
+      isBundled: false,
+    });
     expect(writeSyncSpy.mock.calls.at(-1)?.[0]).not.toContain('import * as __mfLocalShare');
 
-    writeLoadShareModule('react-dom/client', mockShareItem, 'serve', options());
+    writeLoadShareModule('react-dom/client', mockShareItem, options(), { isBundled: false });
     expect(writeSyncSpy.mock.calls.at(-1)?.[0]).toContain('import * as __mfLocalShare');
   });
 
@@ -3823,14 +3837,14 @@ describe('writeLoadShareModule', () => {
         writeLoadShareModule(
           pkg,
           mockShareItem,
-          'serve',
           normalizeModuleFederationOptions({
             name: 'app1',
             exposes,
             remotes: { remote: 'remote@http://localhost:5001/remoteEntry.js' },
             shared: { [pkg]: { singleton: true } },
             shareStrategy,
-          })
+          }),
+          { isBundled: false }
         );
         return writeSyncSpy.mock.calls.at(-1)?.[0];
       };
@@ -3857,13 +3871,13 @@ describe('writeLoadShareModule', () => {
       writeLoadShareModule(
         'react-dom/client',
         mockShareItem,
-        'build',
         (currentOptions = normalizeModuleFederationOptions({
           name: 'host',
           hostInitInjectLocation: 'entry',
           remotes: { remote: 'remote@http://localhost:5001/remoteEntry.js' },
           shared: { 'react-dom/client': { singleton: true } },
-        }))
+        })),
+        { isBundled: true }
       );
       const code = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
       expect(code).toContain('import * as __mfLocalShare');
@@ -3892,8 +3906,8 @@ describe('writeLoadShareModule', () => {
         requiredVersion: '*',
         ...(shared[pkg]?.eager && { eager: true }),
       }),
-      'build',
-      getNormalizeModuleFederationOptions()
+      getNormalizeModuleFederationOptions(),
+      { isBundled: true }
     );
     return writeSyncSpy.mock.calls.at(-1)?.[0] as string;
   }
@@ -3990,8 +4004,8 @@ describe('writeLoadShareModule', () => {
       writeLoadShareModule(
         'pinia',
         shareItem('pinia', { singleton: true, requiredVersion: '*' }),
-        'build',
-        getNormalizeModuleFederationOptions()
+        getNormalizeModuleFederationOptions(),
+        { isBundled: true }
       );
       expect(dependencyReads).toBe(firstKeyReads);
       // Resolving unshared packages from the project root falls back to a
@@ -4069,8 +4083,8 @@ describe('writeLoadShareModule', () => {
     writeLoadShareModule(
       pkg,
       shareItem(pkg, { singleton: true, requiredVersion: '*' }),
-      'build',
-      getNormalizeModuleFederationOptions()
+      getNormalizeModuleFederationOptions(),
+      { isBundled: true }
     );
     return writeSyncSpy.mock.calls.at(-1)?.[0] as string;
   }
@@ -4310,7 +4324,9 @@ describe('writePreBuildLibPath', () => {
       );
 
       writeSyncSpy.mockClear();
-      writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions());
+      writeLoadShareModule(pkg, mockShareItem, getNormalizeModuleFederationOptions(), {
+        isBundled: true,
+      });
       const loadShareCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
       expect(loadShareCode).toContain('__mfReadTreeShakingSharedSelection');
       expect(loadShareCode).toContain('"test"');
@@ -4468,13 +4484,10 @@ describe('writePreBuildLibPath', () => {
       singleton: true,
     });
 
-    writeLoadShareModule(pkg, mockShareItem, 'build', getNormalizeModuleFederationOptions(), [
-      'react-server',
-      'node',
-      'import',
-      'module',
-      'default',
-    ]);
+    writeLoadShareModule(pkg, mockShareItem, getNormalizeModuleFederationOptions(), {
+      isBundled: true,
+      exportConditions: ['react-server', 'node', 'import', 'module', 'default'],
+    });
 
     const generatedCode = writeSyncSpy.mock.calls.at(-1)?.[0] as string;
 
@@ -4554,7 +4567,7 @@ describe('loadShare wrapper coalescing eligibility', () => {
       name: 'test',
       ...(asRemote ? { exposes: { './Module': './module.js' } } : {}),
     });
-    writeLoadShareModule(pkg, item, command, options);
+    writeLoadShareModule(pkg, item, options, { isBundled: command === 'build' });
     return {
       code: writeSyncSpy.mock.calls.at(-1)?.[0] as string,
       coalescable: isCoalescableLoadShareWrapper(pkg, options),
@@ -4615,7 +4628,7 @@ describe('loadShare wrapper coalescing eligibility', () => {
       name: 'test',
       exposes: { './Module': './module.js' },
     });
-    writeLoadShareModule(pkg, { ...share(), name: pkg }, 'build', options);
+    writeLoadShareModule(pkg, { ...share(), name: pkg }, options, { isBundled: true });
     expect(isCoalescableLoadShareWrapper(pkg, options)).toBe(true);
 
     // prependWorkspaceSingletonSsrImport adds this edge in the load hook.

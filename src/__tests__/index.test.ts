@@ -118,15 +118,15 @@ function getNormalizeModuleFederationOptions(): NormalizedModuleFederationOption
 }
 
 function getEsmShimsPlugin(shared?: ModuleFederationOptions['shared']): FederationPlugin {
-  const plugin = (
-    federation({
-      name: 'host',
-      filename: 'remoteEntry.js',
-      shared,
-    }) as Plugin[]
-  ).find((entry) => entry.name === 'module-federation-esm-shims');
+  const plugins = federation({
+    name: 'host',
+    filename: 'remoteEntry.js',
+    shared,
+  }) as Plugin[];
+  const plugin = plugins.find((entry) => entry.name === 'module-federation-esm-shims');
 
   if (!plugin) throw new Error('module-federation-esm-shims plugin not found');
+  applyResolvedConfig(plugins, 'vite:module-federation-config', 'build');
   return plugin;
 }
 
@@ -321,6 +321,18 @@ function runConfig(
   hook.handler.call(ctx, config, env);
 }
 
+function applyResolvedConfig(
+  plugins: Plugin[],
+  name: string,
+  command: ResolvedConfig['command']
+): void {
+  callHook(
+    plugins.find((plugin) => plugin.name === name)!.configResolved,
+    {} as MinimalPluginContextWithoutEnvironment,
+    { command, root: process.cwd() } as ResolvedConfig
+  );
+}
+
 async function runBuildApp(
   plugin: FederationPlugin,
   ctx: MinimalPluginContextWithoutEnvironment,
@@ -475,6 +487,7 @@ describe('virtual module resolution', () => {
       { root: process.cwd() },
       { command: 'serve', mode: 'development' }
     );
+    applyResolvedConfig(plugins, 'vite:module-federation-config', 'serve');
     const currentId = getLoadShareModulePath('react', options);
     const staleId = currentId.replace(/__mf_owner__\d+/, '__mf_owner__999999');
     const context = {} as Rollup.PluginContext;
@@ -491,7 +504,6 @@ describe('virtual module resolution', () => {
       exposes: { './widget': './src/widget.js' },
       shared: { [pkg]: { singleton: true } },
     }) as Plugin[];
-    const configPlugin = plugins.find((plugin) => plugin.name === 'vite:module-federation-config')!;
     const virtualModulesPlugin = plugins.find(
       (plugin) => plugin.name === 'vite:module-federation-virtual-modules'
     )!;
@@ -500,17 +512,12 @@ describe('virtual module resolution', () => {
         _options: NormalizedModuleFederationOptions;
       }
     )._options;
-    runConfig(
-      configPlugin,
-      {} as ConfigPluginContext,
-      { root: process.cwd() },
-      { command: 'serve', mode: 'development' }
-    );
+    applyResolvedConfig(plugins, 'vite:module-federation-config', 'serve');
 
     // A container with exposes and no remotes is remote-only: its serve-mode
     // wrapper has an SSR branch that reads `__mfLocalShare` but no import
     // binding it (#1419).
-    writeLoadShareModule(pkg, options.shared[pkg], 'serve', options);
+    writeLoadShareModule(pkg, options.shared[pkg], options, { isBundled: false });
     const id = getLoadShareModulePath(pkg, options);
     const loadFor = (consumer: 'client' | 'server') => {
       const name = consumer === 'server' ? 'ssr' : 'client';
@@ -573,6 +580,7 @@ describe('module parse wiring', () => {
           _options: NormalizedModuleFederationOptions;
         }
       )._options;
+      applyResolvedConfig(plugins, 'proxyPreBuildShared', 'build');
       return { localSharedMap, options, parseEnd, parseStart };
     });
     const ctx = {} as any;
@@ -651,6 +659,7 @@ describe('module parse wiring', () => {
         {},
         { command: 'build', mode: 'test' }
       );
+      applyResolvedConfig(plugins, 'proxyRemoteEntry', 'build');
       return { parseStart, parseEnd, proxyRemoteEntry, remoteEntryId: getRemoteEntryId(options) };
     });
     const ctx = {} as any;
@@ -720,6 +729,7 @@ describe('module parse wiring', () => {
     )._options;
 
     runConfig(proxyRemoteEntry, {} as ConfigPluginContext, {}, { command: 'build', mode: 'test' });
+    applyResolvedConfig(plugins, 'proxyRemoteEntry', 'build');
     callHook(parseStart.buildStart, ctx, undefined as never);
     callHook(parseStart.load, ctx, getLoadShareModulePath('react', federationOptions));
     callHook(parseStart.load, ctx, `virtual:mf:other${LOAD_SHARE_TAG}vue${LOAD_SHARE_TAG}.js`);
@@ -789,8 +799,8 @@ describe('module parse wiring', () => {
     const env = { command: 'build', mode: 'test' } as ConfigEnv;
     const configContext = { meta: {} } as ConfigPluginContext;
     runConfig(earlyInitPlugin, configContext, config, env);
-    runConfig(federationConfigPlugin, configContext, config, env);
     runConfig(sharedAnalysisPlugin, configContext, config, env);
+    applyResolvedConfig(plugins, 'vite:module-federation-config', 'build');
 
     const parseContext = { resolve: async (id: string) => ({ id }) } as any;
     await callHook(parseStart.buildStart, parseContext, undefined as never);
@@ -865,7 +875,6 @@ describe('shared export condition configuration', () => {
     const configContext = { meta: {} } as ConfigPluginContext;
 
     runConfig(earlyInitPlugin, configContext, config, env);
-    runConfig(federationConfigPlugin, configContext, config, env);
 
     const lateConditionsPlugin: Plugin = {
       name: 'late-ssr-conditions',
@@ -886,6 +895,7 @@ describe('shared export condition configuration', () => {
     const lateConfig = callHook(lateConditionsPlugin.config, configContext, config, env);
     const resolvedConfig = {
       ...mergeConfig(config, lateConfig ?? {}),
+      command: 'build',
       isProduction: true,
     } as ResolvedConfig;
 
@@ -977,13 +987,10 @@ describe('module-federation-esm-shims', () => {
       const plugin = plugins.find(({ name }) => name === 'module-federation-esm-shims')!;
       const configPlugin = plugins.find(({ name }) => name === 'vite:module-federation-config')!;
       const config: any = {
+        command: 'build',
         root: process.cwd(),
         build: { ssr },
       };
-      runConfig(configPlugin, {} as ConfigPluginContext, config, {
-        command: 'build',
-        mode: 'test',
-      });
       callHook(
         configPlugin.configResolved,
         {} as MinimalPluginContextWithoutEnvironment,

@@ -3,6 +3,7 @@ import type { RemoteConsumer } from '../utils/remoteConsumerTarget';
 import { toSafeJsLiteral } from '../utils/serializeRuntimeOptions';
 import { SERVER_ENV_GUARD } from '../utils/ssrCapabilities';
 import VirtualModule, { MF_OWNER_INFIX } from '../utils/VirtualModule';
+import type { TargetEnvironment } from './targetEnvironment';
 import { getHostAutoInitPath } from './virtualRemoteEntry';
 import {
   getModuleCacheGlobalKey,
@@ -14,7 +15,6 @@ import {
   getSsrRuntimeRemotes,
   MODULE_CACHE_SHARE_SCOPE_KEY,
 } from './virtualRuntimeInitStatus';
-import type { MfCommand } from '../utils/ssrCapabilities';
 import type { DevServer } from '../utils/viteTypes';
 import type { ShareStrategy } from '@module-federation/runtime/types';
 
@@ -23,7 +23,6 @@ const remoteModuleMetadata = new WeakMap<
   VirtualModule,
   {
     remote: string;
-    command: MfCommand;
     enableSsrInit: boolean;
     consumer: RemoteConsumer;
     options: NormalizedModuleFederationOptions;
@@ -44,17 +43,17 @@ export const LOAD_REMOTE_TAG = '__loadRemote__';
 
 export function getRemoteVirtualModule(
   remote: string,
-  command: MfCommand,
+  options: NormalizedModuleFederationOptions,
+  environment: TargetEnvironment,
   enableSsrInit = false,
-  consumer: RemoteConsumer = 'unified',
-  options: NormalizedModuleFederationOptions
+  consumer: RemoteConsumer = 'unified'
 ) {
   let instanceCache = cacheRemoteMap.get(options);
   if (!instanceCache) {
     instanceCache = new Map();
     cacheRemoteMap.set(options, instanceCache);
   }
-  const cacheKey = `${remote}__${command}__${options.shareStrategy}__${consumer}__${enableSsrInit ? 'ssr-init' : 'no-ssr-init'}`;
+  const cacheKey = `${remote}__${environment.isBundled}__${options.shareStrategy}__${consumer}__${enableSsrInit ? 'ssr-init' : 'no-ssr-init'}`;
   if (!instanceCache.has(cacheKey)) {
     // Environment API graphs must not share a virtual id. VirtualModule's
     // registry is process-global, so an SSR wrapper registered after a client
@@ -64,8 +63,8 @@ export function getRemoteVirtualModule(
     const consumerName = consumer === 'unified' ? remote : `${remote}__mf_consumer__${consumer}`;
     const virtualName = `${consumerName}${MF_OWNER_INFIX}${getRemoteOptionsId(options)}`;
     const virtual = new VirtualModule(virtualName, LOAD_REMOTE_TAG, '.js', options.internalName);
-    virtual.writeSync(generateRemotes(remote, command, enableSsrInit, consumer, options));
-    remoteModuleMetadata.set(virtual, { remote, command, enableSsrInit, consumer, options });
+    virtual.writeSync(generateRemotes(remote, options, environment, enableSsrInit, consumer));
+    remoteModuleMetadata.set(virtual, { remote, enableSsrInit, consumer, options });
     instanceCache.set(cacheKey, virtual);
   }
   return instanceCache.get(cacheKey)!;
@@ -103,7 +102,7 @@ export function getRemoteRequest(id: string): string | undefined {
 export function refreshRemoteModuleForEnvironment(
   id: string,
   options: NormalizedModuleFederationOptions,
-  exportConditions?: readonly string[]
+  environment: TargetEnvironment
 ) {
   const virtual = VirtualModule.findById(id);
   const metadata = virtual && remoteModuleMetadata.get(virtual);
@@ -111,11 +110,10 @@ export function refreshRemoteModuleForEnvironment(
   virtual.write(
     generateRemotes(
       metadata.remote,
-      metadata.command,
-      metadata.enableSsrInit,
-      metadata.consumer,
       options,
-      exportConditions
+      environment,
+      metadata.enableSsrInit,
+      metadata.consumer
     )
   );
   return true;
@@ -226,8 +224,8 @@ function shouldDeferRemoteLoad(initMode: RemoteInitMode) {
 }
 
 /** Dev client wrappers can preload remotes while exposing stable proxies. */
-function shouldEagerLoadClientRemoteInDev(command: MfCommand, enableSsrInit: boolean) {
-  return enableSsrInit && command === 'serve';
+function shouldEagerLoadClientRemoteInDev(isBundled: boolean, enableSsrInit: boolean) {
+  return enableSsrInit && !isBundled;
 }
 
 function getEagerDeferredClientInit() {
@@ -419,19 +417,15 @@ function getServerThenExport() {
 }
 
 function getRemoteExportBlock(
-  command: MfCommand,
+  isBundled: boolean,
   deferRemoteLoad: boolean,
   consumer: RemoteConsumer
 ) {
-  if (command !== 'serve' && command !== 'build') {
-    return `__mfSyncDefaultExport();
-export { __mfDefaultExport as default };`;
-  }
   return `__mfSyncDefaultExport();
 __mfRemotePending?.then(__mfSyncDefaultExport, () => {});
 export { exportModule as __moduleExports };
 ${deferRemoteLoad ? getLazyRemotePendingExport() : getEagerRemotePendingExport()}
-${command === 'serve' && consumer === 'server' ? getServerThenExport() : ''}
+${!isBundled && consumer === 'server' ? getServerThenExport() : ''}
 export { __mfDefaultExport as default };`;
 }
 
@@ -451,11 +445,10 @@ export function getRemoteImportCode(id: string, options: NormalizedModuleFederat
 
 export function generateRemotes(
   id: string,
-  command: MfCommand,
-  enableSsrInit = false,
-  consumer: RemoteConsumer = 'unified',
   options: NormalizedModuleFederationOptions,
-  exportConditions?: readonly string[]
+  { isBundled, exportConditions }: TargetEnvironment,
+  enableSsrInit = false,
+  consumer: RemoteConsumer = 'unified'
 ) {
   const isLoadedFirst = options.shareStrategy === 'loaded-first';
   const initMode = resolveRemoteInitMode(options.shareStrategy, consumer);
@@ -469,28 +462,27 @@ export function generateRemotes(
   const browserHostInitCode = `import(${JSON.stringify(hostAutoInitPath)})
         .then((mod) => mod.hostInitPromise)
         .then(initResolve, initReject);`;
-  const devHostInitLine = command === 'serve' && consumer !== 'server' ? browserHostInitCode : '';
+  const devHostInitLine = !isBundled && consumer !== 'server' ? browserHostInitCode : '';
   // Build reaches hostInitPromise through a dynamic import, like dev. A static
   // import would make hostAutoInit a module shared between the emitted hostInit
   // entry and every wrapper, which Rolldown splits into a shared chunk plus a
   // re-export facade: one extra request on the page (#1292). On the standalone
   // page the bootstrap has already evaluated hostInit before any wrapper runs,
   // so the import resolves from the module map.
-  const importLine =
-    command === 'build'
-      ? `${getRuntimeModuleCacheBootstrapCode(exportConditions)}
+  const importLine = isBundled
+    ? `${getRuntimeModuleCacheBootstrapCode(exportConditions)}
     const __mfHostInitPromise = () => import(${JSON.stringify(hostAutoInitPath)})
       .then((mod) => mod.hostInitPromise);`
-      : `${getRuntimeInitBootstrapCode(
-          enableSsrInit,
-          getRuntimeInitStatusImportId(options),
-          enableSsrInit ? getSsrRuntimeRemotes(options) : undefined,
-          hostAutoInitPath,
-          exportConditions
-        )}
+    : `${getRuntimeInitBootstrapCode(
+        enableSsrInit,
+        getRuntimeInitStatusImportId(options),
+        enableSsrInit ? getSsrRuntimeRemotes(options) : undefined,
+        hostAutoInitPath,
+        exportConditions
+      )}
     const { initPromise, initResolve, initReject, moduleCache: __mfModuleCache } = globalThis[globalKey];
     ${devHostInitLine}`;
-  const remoteLoadRuntimePromise = command === 'build' ? '__mfHostInitPromise()' : 'initPromise';
+  const remoteLoadRuntimePromise = isBundled ? '__mfHostInitPromise()' : 'initPromise';
   const remoteCacheKey = `${getRuntimeRemoteCachePrefix(options)}${id}`;
   const startRemoteLoadCode = `
       const remoteCacheKey = ${JSON.stringify(remoteCacheKey)};
@@ -530,7 +522,7 @@ export function generateRemotes(
   const realRemoteInit = `__mfRemotePending = __mfStartRemoteLoad().then(__mfAssignRemoteModule);`;
   const deferredClientInit = `exportModule = __mfCreateDeferredRemoteProxy();`;
   const eagerLoadClientRemote =
-    id === remoteRegistration?.alias || shouldEagerLoadClientRemoteInDev(command, enableSsrInit);
+    id === remoteRegistration?.alias || shouldEagerLoadClientRemoteInDev(isBundled, enableSsrInit);
   const clientInit = eagerLoadClientRemote ? getEagerDeferredClientInit() : deferredClientInit;
   const environmentSplitInit = (clientInit: string, serverInit: string) =>
     consumer === 'client'
@@ -558,6 +550,6 @@ export function generateRemotes(
     if (exportModule === undefined) {
       ${initExportModule}
     }
-    ${getRemoteExportBlock(command, deferRemoteLoad, consumer)}
+    ${getRemoteExportBlock(isBundled, deferRemoteLoad, consumer)}
   `;
 }

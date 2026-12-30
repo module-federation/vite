@@ -14,6 +14,7 @@ import { callHook } from '../../utils/__tests__/viteHookHelpers';
 import { normalizePathForImport } from '../../utils/buildPaths';
 import { getImportAnalysis } from '../../utils/importAnalysis';
 import { isSharedEntryLookup } from '../../utils/sharedSource';
+import type { TargetEnvironment } from '../../virtualModules/targetEnvironment';
 
 const {
   hasPackageDependencyMock,
@@ -106,6 +107,7 @@ vi.mock('../../utils/packageUtils', async (importOriginal) => ({
   isFile: (await importOriginal<PackageUtils>()).isFile,
   hasPackageDependency: hasPackageDependencyMock,
   getInstalledPackageEntry: getInstalledPackageEntryMock,
+  getDependencyNames: () => [],
   isPackageExportAvailable: () => true,
   isPackageInstalled: isPackageInstalledMock,
   getPackageExportSpecifiersForFile: getPackageExportSpecifiersForFileMock,
@@ -232,6 +234,19 @@ type TestPluginMeta = {
   watchMode: boolean;
 };
 
+function applyResolvedConfig(
+  plugins: ReturnType<typeof proxySharedModule>,
+  command: ResolvedConfig['command']
+) {
+  callHook(
+    getProxyPlugin(plugins).configResolved,
+    {} as MinimalPluginContextWithoutEnvironment,
+    { command } as ResolvedConfig
+  );
+  vi.clearAllMocks();
+  preBuildShareItemMap.clear();
+}
+
 function createPluginMeta(overrides: Partial<TestPluginMeta> = {}): TestPluginMeta {
   return {
     rollupVersion: '4.0.0',
@@ -250,18 +265,18 @@ vi.mock('../../virtualModules', async (importOriginal) => {
       addUsedSharesMock(pkg);
       return actual.addUsedShares(pkg, options);
     },
-    refreshHostAutoInit: (options?: any) => {
+    refreshHostAutoInit: (options: any, environment: TargetEnvironment) => {
       refreshHostAutoInitMock();
-      return actual.refreshHostAutoInit(options);
+      return actual.refreshHostAutoInit(options, environment);
     },
     writeLoadShareModule: (
       pkg: string,
       shareItem: NormalizedShared[string],
-      command: 'serve' | 'build',
-      options: NormalizedModuleFederationOptions
+      options: NormalizedModuleFederationOptions,
+      environment: TargetEnvironment
     ) => {
-      writeLoadShareModuleMock(pkg, shareItem, command);
-      return actual.writeLoadShareModule(pkg, shareItem, command, options);
+      writeLoadShareModuleMock(pkg, shareItem, environment.isBundled);
+      return actual.writeLoadShareModule(pkg, shareItem, options, environment);
     },
     writePreBuildLibPath: (pkg: string, shareItem?: NormalizedShared[string]) => {
       writePreBuildLibPathMock(pkg, shareItem);
@@ -557,6 +572,7 @@ describe('pluginProxySharedModule_preBuild', () => {
     });
 
     const plugins = proxySharedModule({ shared: makeShared(), federationOptions: options });
+    applyResolvedConfig(plugins, 'build');
     const plugin = getLocalSharedImportMapPlugin(plugins);
     const importId = getLocalSharedImportMapPath(options);
     const resolvedId = getResolvedLocalSharedImportMapId(options);
@@ -572,13 +588,13 @@ describe('pluginProxySharedModule_preBuild', () => {
   it('fails the build when a share is first used after a parse timeout forced the map out (#1610)', async () => {
     const options = normalizeModuleFederationOptions({ name: 'host', shared: { 'rxjs/': {} } });
     const load = async (completion: ParseCompletion | undefined) => {
-      const plugin = getLocalSharedImportMapPlugin(
-        proxySharedModule({
-          shared: options.shared,
-          federationOptions: options,
-          getParsePromise: () => Promise.resolve(completion),
-        })
-      );
+      const plugins = proxySharedModule({
+        shared: options.shared,
+        federationOptions: options,
+        getParsePromise: () => Promise.resolve(completion),
+      });
+      const plugin = getLocalSharedImportMapPlugin(plugins);
+      applyResolvedConfig(plugins, 'build');
       await callHook(plugin.load, {} as any, getResolvedLocalSharedImportMapId(options), {} as any);
       return plugin;
     };
@@ -624,6 +640,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       { resolve: { alias: [] } },
       { command: 'build', mode: 'production' }
     );
+    applyResolvedConfig(plugins, 'build');
     const emitFile = vi.fn(() => 'asset-id');
     await callHook(
       getLocalSharedImportMapPlugin(plugins).load,
@@ -735,9 +752,12 @@ describe('pluginProxySharedModule_preBuild', () => {
         treeShaking: { mode: 'runtime-infer', usedExports: ['feature'] },
       }),
     };
-    const graphPlugin = getTreeShakingGraphPlugin(
-      proxySharedModule({ federationOptions: getNormalizeModuleFederationOptions(), shared })
-    );
+    const plugins = proxySharedModule({
+      federationOptions: getNormalizeModuleFederationOptions(),
+      shared,
+    });
+    const graphPlugin = getTreeShakingGraphPlugin(plugins);
+    applyResolvedConfig(plugins, 'build');
     const resolve = vi.fn(async () => ({ id: 'C:\\repo\\node_modules\\pkg\\subpath.js' }));
 
     const result = await callHook(
@@ -1058,6 +1078,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       config,
       { command: 'build', mode: 'production' } as ConfigEnv
     );
+    applyResolvedConfig(plugins, 'build');
 
     const resolution = await callHook(
       sharedResolvePlugin.resolveId,
@@ -1097,6 +1118,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       config,
       { command: 'build', mode: 'production' } as ConfigEnv
     );
+    applyResolvedConfig(plugins, 'build');
 
     // `@ui-lib/` claims the specifier, but nothing can resolve it. Proxying it would emit a
     // loadShare module whose body re-imports the same unresolvable specifier, turning a plain
@@ -1143,6 +1165,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       config,
       { command: 'build', mode: 'production' } as ConfigEnv
     );
+    applyResolvedConfig(plugins, 'build');
 
     const probes: string[] = [];
     const resolve = vi.fn(async (id: string, importer?: string) => {
@@ -1357,6 +1380,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       { resolve: { alias: [] } },
       { command: 'build', mode: 'production' } as ConfigEnv
     );
+    applyResolvedConfig(plugins, 'build');
 
     const resolution = await callHook(
       sharedResolvePlugin.resolveId,
@@ -1391,6 +1415,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       config,
       { command: 'build', mode: 'production' } as ConfigEnv
     );
+    applyResolvedConfig(plugins, 'build');
 
     const resolution = await callHook(
       sharedResolvePlugin.resolveId,
@@ -1550,6 +1575,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       { resolve: { alias: [] } },
       { command: 'build', mode: 'production' } as ConfigEnv
     );
+    applyResolvedConfig(plugins, 'build');
 
     const resolution = await callHook(
       sharedResolvePlugin.resolveId,
@@ -1605,6 +1631,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       { resolve: { alias: [] } },
       { command: 'build', mode: 'production' } as ConfigEnv
     );
+    applyResolvedConfig(plugins, 'build');
 
     const clientResolution = await callHook(
       sharedResolvePlugin.resolveId,
@@ -1681,6 +1708,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       { resolve: { alias: [] } },
       { command: 'build', mode: 'production' } as ConfigEnv
     );
+    applyResolvedConfig(plugins, 'build');
 
     const resolution = await callHook(
       sharedResolvePlugin.resolveId,
@@ -1749,6 +1777,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       { resolve: { alias: [] } },
       { command: 'build', mode: 'production' } as ConfigEnv
     );
+    applyResolvedConfig(plugins, 'build');
 
     const resolution = await callHook(
       sharedResolvePlugin.resolveId,
@@ -1854,6 +1883,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       { resolve: { alias: [] } },
       { command: 'build', mode: 'production' } as ConfigEnv
     );
+    applyResolvedConfig(plugins, 'build');
 
     const resolution = await callHook(
       sharedResolvePlugin.resolveId,
@@ -1901,6 +1931,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       { resolve: { alias: [] } },
       { command: 'build', mode: 'production' } as ConfigEnv
     );
+    applyResolvedConfig(plugins, 'build');
 
     const resolution = await callHook(
       sharedResolvePlugin.resolveId,
@@ -1958,6 +1989,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       { resolve: { alias: [] } },
       { command: 'build', mode: 'production' } as ConfigEnv
     );
+    applyResolvedConfig(plugins, 'build');
 
     const resolution = await callHook(
       sharedResolvePlugin.resolveId,
@@ -2010,6 +2042,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       { resolve: { alias: [] } },
       { command: 'build', mode: 'production' } as ConfigEnv
     );
+    applyResolvedConfig(plugins, 'build');
 
     const resolution = await callHook(
       sharedResolvePlugin.resolveId,
@@ -2062,6 +2095,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       { resolve: { alias: [] } },
       { command: 'build', mode: 'production' } as ConfigEnv
     );
+    applyResolvedConfig(plugins, 'build');
 
     const resolution = await callHook(
       sharedResolvePlugin.resolveId,
@@ -2124,6 +2158,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       { resolve: { alias: [] } },
       { command: 'build', mode: 'production' } as ConfigEnv
     );
+    applyResolvedConfig(plugins, 'build');
 
     const resolution = await callHook(
       sharedResolvePlugin.resolveId,
@@ -2432,6 +2467,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       config,
       { command: 'build', mode: 'production' } as ConfigEnv
     );
+    applyResolvedConfig(plugins, 'build');
 
     const resolution = await callHook(
       sharedResolvePlugin.resolveId,
@@ -2485,7 +2521,7 @@ describe('pluginProxySharedModule_preBuild', () => {
     );
 
     expect(writeLoadShareModuleMock).toHaveBeenCalledTimes(1);
-    expect(writeLoadShareModuleMock).toHaveBeenCalledWith('vue', makeShared().vue, 'build');
+    expect(writeLoadShareModuleMock).toHaveBeenCalledWith('vue', makeShared().vue, true);
     expect(writePreBuildLibPathMock).toHaveBeenCalledTimes(1);
     expect(addUsedSharesMock).toHaveBeenCalledTimes(1);
     expect(writeLocalSharedImportMapMock).toHaveBeenCalledTimes(1);
@@ -2635,7 +2671,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       expect.objectContaining({
         shareConfig: expect.objectContaining({ import: '/repo/libs/logger/src/index.ts' }),
       }),
-      'build'
+      true
     );
   });
 
@@ -2673,6 +2709,7 @@ describe('pluginProxySharedModule_preBuild', () => {
         config,
         { command: 'serve', mode: 'development' } as ConfigEnv
       );
+      applyResolvedConfig(plugins, 'serve');
 
       const resolveEntry = vi.fn(async (id: string) =>
         id === 'react-dom/client' || id === entry ? { id: entry } : null
@@ -2776,6 +2813,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       { resolve: { alias: [] } },
       { command: 'build', mode: 'production' }
     );
+    applyResolvedConfig(plugins, 'build');
     const source = '/repo/node_modules/audit-lib/internal.js';
     let reenter = true;
     const resolve = vi.fn(async (id: string) => {
@@ -2880,6 +2918,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       config,
       { command: 'serve', mode: 'development' } as ConfigEnv
     );
+    applyResolvedConfig(plugins, 'serve');
 
     const resolution = await callHook(
       sharedResolvePlugin.resolveId,
@@ -2939,7 +2978,7 @@ describe('pluginProxySharedModule_preBuild', () => {
       );
 
       expect((resolution as { id: string }).id).toBeDefined();
-      expect(writeLoadShareModuleMock).toHaveBeenCalledWith(source, reactNamespace, 'build');
+      expect(writeLoadShareModuleMock).toHaveBeenCalledWith(source, reactNamespace, true);
       expect(addUsedSharesMock).toHaveBeenCalledWith(source);
       // import:false must not invent a local prebuild fallback.
       expect(preBuildShareItemMap.has(source)).toBe(false);
