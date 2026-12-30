@@ -649,6 +649,44 @@ With [`build.chunkImportMap`](https://vite.dev/config/build-options.html#build-c
 - Not supported with `experimental.renderBuiltUrl` (Vite warns).
 - Ignored in remotes with `experiments.hostProvidesAllShared` (with a warning) and in server builds, because Node.js has no import maps.
 
+## Caching builds with Vite+ (`vp run`)
+
+[Vite Task](https://viteplus.dev/guide/cache) tracks files and environment variables, not HTTP requests. A cached build that reads a remote over HTTP is replayed after the remote changes. Set `cache: false` on the task for:
+
+- a host with `experiments.hostProvidesAllShared` and a manifest URL (the import map keeps the old exposes)
+- `dts.consumeTypes.typesOnBuild: true` (the downloaded types stay old)
+- a build that prerenders pages with remotes
+
+Other builds can be cached, including a `hostProvidesAllShared` host that reads its manifest from a local path.
+
+To cache a `hostProvidesAllShared` host with a manifest URL until the manifest changes, download the manifest in an uncached task and add the file to the inputs of the build:
+
+```ts
+import { defineConfig } from "vite-plus";
+
+const manifest = "https://cdn.example.com/remote/mf-manifest.json";
+const manifestCopy = "node_modules/.cache/remote-manifest.json";
+
+export default defineConfig({
+  // plugins: [federation({ remotes: { remote: manifest }, ... })],
+  run: {
+    tasks: {
+      "remote-manifest": {
+        command: `curl -fsS --create-dirs -o ${manifestCopy} ${manifest}`,
+        cache: false,
+      },
+      build: {
+        command: "vp build",
+        dependsOn: ["remote-manifest"],
+        cache: { input: [{ auto: true }, manifestCopy] },
+      },
+    },
+  },
+});
+```
+
+Keep the download in its own task: in `curl … && vp build`, the download is cached too.
+
 ## ⚠️ `codeSplitting` is managed by the plugin
 
 Do not set `build.rollupOptions.output.codeSplitting` or
