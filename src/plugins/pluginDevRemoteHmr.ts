@@ -1,3 +1,9 @@
+/**
+ * Shows edits in a remote in the host during dev (`dev.remoteHmr`).
+ *
+ * An adapter connects the hot updates of a framework across both dev servers. Without one, the
+ * remote tells the host to reload the page.
+ */
 import type { HtmlTagDescriptor, Plugin } from 'vite';
 import {
   hasRemotes,

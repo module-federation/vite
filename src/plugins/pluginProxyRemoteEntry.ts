@@ -1,3 +1,7 @@
+/**
+ * Provides the code of the remote entry and of the module that maps the exposes, together with the
+ * CSS that belongs to each expose.
+ */
 import * as path from 'node:path';
 import { fileURLToPath } from 'url';
 import { normalizePathForImport, resolveExposeImport } from '../utils/buildPaths';

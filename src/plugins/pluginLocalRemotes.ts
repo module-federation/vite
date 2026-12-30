@@ -1,3 +1,6 @@
+/**
+ * `experiments.localRemotes`: runs their dev servers inside the host's, under its origin.
+ */
 import { existsSync } from 'fs';
 import type { IncomingMessage, ServerResponse } from 'http';
 import * as path from 'node:path';
@@ -315,7 +318,6 @@ async function startLocalRemote(
   });
 }
 
-/** `experiments.localRemotes`: runs their dev servers inside the host's, under its origin. */
 export default function pluginLocalRemotes(
   options: NormalizedModuleFederationOptions,
   localRemotes: Record<string, string> = {}

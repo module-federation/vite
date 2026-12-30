@@ -1,3 +1,14 @@
+/**
+ * Makes the container work with `build.chunkImportMap`, whose import map Vite only puts into the
+ * HTML of the app itself.
+ *
+ * - The remote entry and its static imports run before the remote can add an import map, so they
+ *   refer to each other by file name. Together they are called loaders here.
+ * - The remote entry of a remote adds the import map when it runs, then loads everything else.
+ * - Where the page does not accept the import map, it loads copies of the chunks that refer to each
+ *   other by file name instead. Their names are content hashes, so they can be cached like the
+ *   chunks themselves.
+ */
 import * as path from 'node:path';
 import { isCSSRequest } from 'vite';
 import { findRemoteEntryFile } from '../utils/bundleHelpers';
@@ -103,17 +114,6 @@ function __mfMapChunks() {
 `;
 }
 
-/**
- * Makes the container work with `build.chunkImportMap`, whose import map Vite only puts into the
- * HTML of the app itself.
- *
- * - The remote entry and its static imports run before the remote can add an import map, so they
- *   refer to each other by file name. Together they are called loaders here.
- * - The remote entry of a remote adds the import map when it runs, then loads everything else.
- * - Where the page does not accept the import map, it loads copies of the chunks that refer to each
- *   other by file name instead. Their names are content hashes, so they can be cached like the
- *   chunks themselves.
- */
 export default function pluginChunkImportMap(
   options: NormalizedModuleFederationOptions
 ): VitePlugin[] {
