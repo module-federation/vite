@@ -830,8 +830,8 @@ export interface PluginDevOptions extends moduleFederationPlugin.PluginDevOption
    *
    * - `false` / `undefined` — HMR disabled (default).
    * - `true` — HMR enabled with auto-detected strategy. When a framework
-   *   plugin with cross-federation HMR support is detected, broadcast/relay
-   *   is suppressed and the framework's native HMR handles updates:
+   *   plugin with cross-federation HMR support is detected, the page is not
+   *   reloaded and the framework's native HMR handles updates:
    *     - React (`@vitejs/plugin-react` / `@vitejs/plugin-react-swc`) — the
    *       plugin serves a `/@react-refresh` proxy on remotes that delegates
    *       to the host's `RefreshRuntime`, unifying the component registry.
@@ -843,6 +843,8 @@ export interface PluginDevOptions extends moduleFederationPlugin.PluginDevOption
    *   federation `moduleCache` on `vite:beforeUpdate` so subsequent
    *   `loadRemote()` calls return the freshly patched module.
    *   Other frameworks fall back to full page reloads.
+   *   A host that renders on the server (`appType: 'custom'`, Vite 8+) also
+   *   renders the edits of a remote that has `remoteHmr` enabled.
    * - `'full-reload'` — HMR enabled, always use full page reloads even when
    *   a framework with native cross-federation HMR is detected.
    */

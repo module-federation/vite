@@ -17,6 +17,15 @@ export function getOrigin(server: Pick<Server, 'address'> | null) {
   return `http://127.0.0.1:${address.port}`;
 }
 
+/** For servers that need to know their port before they listen. */
+export async function getFreePort() {
+  const server = createServer();
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const { port } = new URL(getOrigin(server));
+  await new Promise((resolve) => server.close(resolve));
+  return Number(port);
+}
+
 export async function serveDirectory(root: string, { corsCss = true } = {}): Promise<StaticServer> {
   const server = createServer(async (request, response) => {
     const pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
