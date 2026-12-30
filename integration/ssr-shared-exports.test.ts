@@ -1,10 +1,12 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { build, type Plugin, type Rollup } from 'vite';
+import { build, version, type Plugin, type Rollup } from 'vite';
 import { afterEach, describe, expect, it } from 'vitest';
 import { federation } from '../src';
 import { getBuildOutput } from './helpers/build';
+import { createFederationTest } from './helpers/federation';
+import { pkg } from './helpers/workspace';
 
 const outputDirs: string[] = [];
 // Reuse an existing React 19 workspace package so this regression test does not
@@ -72,4 +74,35 @@ describe('SSR shared conditional exports', () => {
     );
     expect(serverEntry.renderToPipeableStream).toBeTypeOf('function');
   });
+
+  it.skipIf(Number.parseInt(version) < 6)(
+    'gives server code the server exports of a package that the browser loads too in dev',
+    async () => {
+      const { devApp } = await createFederationTest();
+      const { server } = await devApp({
+        files: {
+          'main.js': `import { browserOnly } from 'lib'; console.log(browserOnly);`,
+          'server.js': `export { serverOnly } from 'lib';`,
+          ...pkg(
+            'lib',
+            {
+              version: '1.0.0',
+              type: 'module',
+              exports: { browser: './browser.js', default: './server.js' },
+            },
+            {
+              'browser.js': `export const browserOnly = 'browser'; export default {};`,
+              'server.js': `export const serverOnly = 'server'; export default {};`,
+            }
+          ),
+        },
+        federation: { name: 'host', shared: ['lib'] },
+        viteConfig: { ssr: { noExternal: true } },
+      });
+
+      await server.transformRequest('/main.js');
+
+      expect(await server.ssrLoadModule('/server.js')).toMatchObject({ serverOnly: 'server' });
+    }
+  );
 });

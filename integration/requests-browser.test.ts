@@ -28,6 +28,7 @@ import {
 import { pkg } from './helpers/workspace';
 
 const REACT = 'examples/vite-webpack-rspack/remote/node_modules';
+const VUE = 'examples/vite-vite/vite-remote/node_modules';
 const singleton = { singleton: true };
 const reactShares = { react: singleton, 'react-dom': singleton };
 
@@ -43,6 +44,34 @@ const importingRemote: PageApp = {
   federation: {
     exposes: { './First': './first.js', './Second': './second.js', './Third': './third.js' },
   },
+};
+
+const reactRemote: PageApp = {
+  nodeModules: REACT,
+  files: {
+    'main.js': '',
+    'widget.js': `import { createElement, useState } from 'react';
+      export function Widget() {
+        const [text] = useState('widget');
+        return createElement('p', null, text);
+      }`,
+  },
+  federation: { exposes: { './Widget': './widget.js' }, shared: reactShares },
+};
+
+const reactHost: PageApp = {
+  nodeModules: REACT,
+  files: {
+    'main.js': `import { createElement } from 'react';
+      import { flushSync } from 'react-dom';
+      import { createRoot } from 'react-dom/client';
+      import { Widget } from 'remote/Widget';
+
+      const element = document.createElement('div');
+      flushSync(() => createRoot(element).render(createElement(Widget)));
+      document.body.textContent = element.textContent;`,
+  },
+  federation: { shared: reactShares },
 };
 
 const multiPageHost: PageApp = {
@@ -127,6 +156,108 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
                           host/virtual:mf:__loadRemote__.js
               remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
         host/virtual:mf-html-entry-proxy"
+    `);
+  });
+
+  it('a React component from a remote in dev', async () => {
+    const requests = await recordPageLoad({
+      serve: 'devApp',
+      remotes: { remote: reactRemote },
+      host: reactHost,
+      result: 'widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "40 requests in 25 round trips
+      host/index.html
+        host/client
+          host/env.mjs
+            host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+              host/@module-federation_runtime_helpers.js
+                host/utils.js
+                  host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+                    host/@module-federation_runtime.js
+                    host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+                      host/virtual:mf-localSharedImportMap:
+                        host/virtual:mf:__prebuild__react__prebuild__.js
+                          host/react.js
+                            host/react.js
+                              host/rolldown-runtime.js
+                                host/virtual:mf:__prebuild__react_mf_1_jsx_mf_2_dev_mf_2_runtime__prebuild__.js
+                                  host/react_jsx-dev-runtime.js
+                                host/virtual:mf:__prebuild__react_mf_1_jsx_mf_2_runtime__prebuild__.js
+                                  host/react_jsx-runtime.js
+                                host/virtual:mf:__prebuild__react_mf_2_dom__prebuild__.js
+                                  host/react-dom.js
+                                    host/react-dom.development.js
+                                      host/virtual:mf:__loadShare__react__loadShare__.js
+                                        remote/virtual:mf-localSharedImportMap:
+                                          remote/widget.js
+                                            remote/virtual:mf:__loadShare__react__loadShare__.js
+                                              host/main.js
+                                                host/virtual:mf:__loadRemote__.js
+                                                host/virtual:mf:__loadShare__react_mf_2_dom__loadShare__.js
+                                                host/virtual:mf:__loadShare__react_mf_2_dom_mf_1_client__loadShare__.js
+                                                  host/virtual:mf:__prebuild__react_mf_2_dom_mf_1_client__prebuild__.js
+                                                    host/react-dom_client.js
+                                                      host/client.js
+            remote/remoteEntry.js
+              remote/@module-federation_runtime_helpers.js
+                remote/utils.js
+                  remote/client
+                    remote/env.mjs
+              remote/@module-federation_runtime.js
+              remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+        host/virtual:mf-html-entry-proxy"
+    `);
+  });
+
+  it('a remote loaded with loadRemote()', async () => {
+    const requests = await recordPageLoad({
+      remotes: { remote: widget },
+      host: {
+        files: {
+          'main.js': `import { loadRemote } from '@module-federation/runtime';
+            loadRemote('remote/Widget').then(({ value }) => document.body.textContent = value);`,
+        },
+      },
+      result: 'widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "9 requests in 4 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            remote/widget.js (preloaded)"
+    `);
+  });
+
+  it("a remote with a varFilename and type: 'var' in the host", async () => {
+    const requests = await recordPageLoad({
+      entry: 'remoteEntry.var.js',
+      remotes: { remote: widget },
+      host: { files: { 'main.js': showWidget } },
+      result: 'widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "10 requests in 6 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/remoteEntry.js (preloaded)
+          remote/remoteEntry.var.js
+            remote/remoteEntry.js
+              remote/mf-runtime.js
+                remote/widget.js (preloaded)"
     `);
   });
 
@@ -333,6 +464,35 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     `);
   });
 
+  it('a remote with a manifest that is deployed under a base path', async () => {
+    const requests = await recordPageLoad({
+      entry: 'app/mf-manifest.json',
+      remotes: {
+        remote: {
+          ...widget,
+          federation: { ...widget.federation, publicPath: 'auto' },
+          viteConfig: { base: '/app/', build: { outDir: 'dist/app' } },
+        },
+      },
+      host: { files: { 'main.js': showWidget } },
+      result: 'widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "10 requests in 4 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/mf-manifest.json (preloaded)
+          remote/mf-runtime.js
+          remote/remoteEntry.js
+            remote/widget.js (preloaded)"
+    `);
+  });
+
   it('a remote with a manifest and a hashed entry filename (#1726, #1778)', async () => {
     const requests = await recordPageLoad({
       entry: 'mf-manifest.json',
@@ -515,7 +675,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     `);
   });
 
-  it('a remote with a manifest and bundleAllCSS (#1752)', async () => {
+  it('a remote with a manifest and bundleAllCSS, which adds the CSS of every expose (#1752)', async () => {
     const requests = await recordPageLoad({
       entry: 'mf-manifest.json',
       remotes: {
@@ -524,8 +684,13 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
             'main.js': '',
             'widget.js': `import './widget.css'; export const value = 'widget';`,
             'widget.css': 'body { color: red }',
+            'button.js': `import './button.css';`,
+            'button.css': 'button { color: blue }',
           },
-          federation: { exposes: { './Widget': './widget.js' }, bundleAllCSS: true },
+          federation: {
+            exposes: { './Widget': './widget.js', './Button': './button.js' },
+            bundleAllCSS: true,
+          },
         },
       },
       host: { files: { 'main.js': showStaticWidget } },
@@ -533,7 +698,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "11 requests in 3 round trips
+      "12 requests in 3 round trips
       host/index.html
         host/hostInit.js (preloaded)
         host/index.js (preloaded)
@@ -541,6 +706,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
         host/mf-runtime.js (preloaded)
         host/remoteEntry.js (preloaded)
         remote/mf-manifest.json (preloaded)
+          remote/button.css (preloaded)
           remote/mf-runtime.js (preloaded)
           remote/remoteEntry.js
           remote/widget.css (preloaded)
@@ -641,6 +807,149 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
             host/__prebuild__gamma__prebuild__.js (preloaded)
             host/rolldown-runtime.js (preloaded)
               remote/exposed-module.js (preloaded)"
+    `);
+  });
+
+  it('a share of the host that an expose only needs in a lazily imported module', async () => {
+    const charts = pkg('charts', {}, { 'index.js': `export const draw = () => 'chart';` });
+    const requests = await recordPageLoad({
+      remotes: {
+        remote: {
+          files: {
+            ...charts,
+            'main.js': '',
+            'widget.js': `export const loadChart = () => import('./chart.js');`,
+            'chart.js': `import { draw } from 'charts'; export const value = draw();`,
+          },
+          federation: {
+            exposes: { './Widget': './widget.js' },
+            shared: { charts: { import: false } },
+          },
+        },
+      },
+      host: {
+        files: {
+          ...charts,
+          'main.js': `import('remote/Widget')
+            .then(({ loadChart }) => loadChart())
+            .then(({ value }) => document.body.textContent = value);`,
+        },
+        federation: { shared: ['charts'] },
+      },
+      result: 'chart',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "12 requests in 6 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            remote/widget.js (preloaded)
+              host/__prebuild__charts__prebuild__.js
+                remote/chart.js"
+    `);
+  });
+
+  it('a remote that uses the React of the host with its own react-dom', async () => {
+    const requests = await recordPageLoad({
+      remotes: {
+        remote: {
+          nodeModules: REACT,
+          files: {
+            'main.js': '',
+            'widget.js': `import { createElement, useState } from 'react';
+              import { flushSync } from 'react-dom';
+              import { createRoot } from 'react-dom/client';
+
+              function Widget() {
+                const [text] = useState('widget');
+                return createElement('p', null, text);
+              }
+              export const mount = (element) =>
+                flushSync(() => createRoot(element).render(createElement(Widget)));`,
+          },
+          federation: {
+            exposes: { './Widget': './widget.js' },
+            shared: { react: { singleton: true, import: false }, 'react-dom': singleton },
+          },
+        },
+      },
+      host: {
+        nodeModules: REACT,
+        files: {
+          'main.js': `import 'react';
+            import('remote/Widget').then(({ mount }) => mount(document.body));`,
+        },
+        federation: { shared: { react: singleton } },
+      },
+      result: 'widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "16 requests in 5 round trips
+      host/index.html
+        host/__loadShare__react__loadShare__.js.js (preloaded)
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+          remote/rolldown-runtime.js
+            remote/__loadShare__react__loadShare__.js (preloaded)
+            remote/__loadShare__shared.js (preloaded)
+            remote/__prebuild__react_mf_2_dom__prebuild__.js (preloaded)
+              remote/widget.js (preloaded)
+            remote/__prebuild__react_mf_2_dom_mf_1_client__prebuild__.js (preloaded) (never used)"
+    `);
+  });
+
+  it('a Vue component from a remote, loaded with defineAsyncComponent()', async () => {
+    const requests = await recordPageLoad({
+      remotes: {
+        remote: {
+          nodeModules: VUE,
+          files: {
+            'main.js': '',
+            'widget.js': `import { h, ref } from 'vue';
+              export default { setup: () => { const text = ref('widget'); return () => h('p', text.value); } };`,
+          },
+          federation: { exposes: { './Widget': './widget.js' }, shared: ['vue'] },
+        },
+      },
+      host: {
+        nodeModules: VUE,
+        files: {
+          'main.js': `import { createApp, defineAsyncComponent } from 'vue';
+            createApp(defineAsyncComponent(() => import('remote/Widget'))).mount(document.body);`,
+        },
+        federation: { shared: ['vue'] },
+      },
+      result: 'widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "12 requests in 4 round trips
+      host/index.html
+        host/__loadShare__vue__loadShare__.js.js (preloaded)
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            remote/__loadShare__shared.js (preloaded)
+            remote/widget.js (preloaded)"
     `);
   });
 
@@ -1023,34 +1332,8 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
   it('a React component from a statically imported remote with a manifest (#1727)', async () => {
     const requests = await recordPageLoad({
       entry: 'mf-manifest.json',
-      remotes: {
-        remote: {
-          nodeModules: REACT,
-          files: {
-            'main.js': '',
-            'widget.js': `import { createElement, useState } from 'react';
-              export function Widget() {
-                const [text] = useState('widget');
-                return createElement('p', null, text);
-              }`,
-          },
-          federation: { exposes: { './Widget': './widget.js' }, shared: reactShares },
-        },
-      },
-      host: {
-        nodeModules: REACT,
-        files: {
-          'main.js': `import { createElement } from 'react';
-            import { flushSync } from 'react-dom';
-            import { createRoot } from 'react-dom/client';
-            import { Widget } from 'remote/Widget';
-
-            const element = document.createElement('div');
-            flushSync(() => createRoot(element).render(createElement(Widget)));
-            document.body.textContent = element.textContent;`,
-        },
-        federation: { shared: reactShares },
-      },
+      remotes: { remote: reactRemote },
+      host: reactHost,
       result: 'widget',
     });
 

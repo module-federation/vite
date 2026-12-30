@@ -5,7 +5,8 @@
  *
  * - `app()` creates a project (see workspace.ts), builds it with the plugin and serves the result.
  *   Pass a served app in `remotes` to make a host load it, by the name the host registers it under.
- *   It is loaded through `remoteEntry.js`, or the file given as its `entry`.
+ *   It is loaded through `remoteEntry.js`, or the file given as its `entry`, and as a script if its
+ *   `type` is `var`.
  *   `ssr` is the entry of an additional SSR build into the same directory.
  * - `devApp()` takes the same options as `app()`, but starts a dev server. `writeFiles()` changes the
  *   running app, and `restart()` starts a new server that reuses the optimizer cache.
@@ -49,7 +50,10 @@ interface ViteConfigOptions {
 }
 
 export interface AppOptions extends ProjectOptions, Omit<ViteConfigOptions, 'root'> {
-  remotes?: Record<string, Pick<StaticServer, 'origin'> & { entry?: string }>;
+  remotes?: Record<
+    string,
+    Pick<StaticServer, 'origin'> & { entry?: string; type?: 'module' | 'var' }
+  >;
   ssr?: string;
 }
 
@@ -124,9 +128,9 @@ export async function createFederationTest() {
     directory = `${++projects}-${options.name}`
   ): Promise<ViteConfigOptions> {
     const servedRemotes = Object.entries(remotes).map(
-      ([name, { origin, entry = 'remoteEntry.js' }]) => [
+      ([name, { origin, entry = 'remoteEntry.js', type = 'module' }]) => [
         name,
-        { name, type: 'module', entry: `${origin}/${entry}` },
+        { name, type, entry: `${origin}/${entry}` },
       ]
     );
     return {

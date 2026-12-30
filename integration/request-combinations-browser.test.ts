@@ -23,11 +23,16 @@ import {
 } from './helpers/recordPageLoad';
 import type { Files } from './helpers/workspace';
 
-const entries = ['remoteEntry.js', 'mf-manifest.json'] as const;
+const entries = ['remoteEntry.js', 'mf-manifest.json', 'remoteEntry.var.js'];
 const imports = { dynamic: showWidget, static: showStaticWidget };
 const strategies = ['version-first', 'loaded-first'] as const;
 
-async function countAll(remote: PageApp, createHost: (files: Files) => PageApp, result: string) {
+async function countAll(
+  remote: PageApp,
+  createHost: (files: Files) => PageApp,
+  result: string,
+  serve?: 'devApp'
+) {
   const test = createFederationTest();
   const lines: string[] = [];
 
@@ -41,7 +46,7 @@ async function countAll(remote: PageApp, createHost: (files: Files) => PageApp, 
 
         const remotes = { remote: withStrategy(remote) };
         const host = withStrategy(createHost({ 'main.js': code }));
-        const requests = await recordPageLoad({ entry, remotes, host, result }, test);
+        const requests = await recordPageLoad({ serve, entry, remotes, host, result }, test);
 
         lines.push(`${entry}, ${importType}, ${shareStrategy}: ${countRequests(requests)}`);
       }
@@ -63,7 +68,11 @@ describe.runIf(Number.parseInt(version) >= 8)('number of requests for', { timeou
       mf-manifest.json, dynamic, version-first: 10 requests in 4 round trips
       mf-manifest.json, dynamic, loaded-first: 10 requests in 4 round trips
       mf-manifest.json, static, version-first: 10 requests in 3 round trips
-      mf-manifest.json, static, loaded-first: 10 requests in 3 round trips"
+      mf-manifest.json, static, loaded-first: 10 requests in 3 round trips
+      remoteEntry.var.js, dynamic, version-first: 10 requests in 6 round trips
+      remoteEntry.var.js, dynamic, loaded-first: 10 requests in 6 round trips
+      remoteEntry.var.js, static, version-first: 10 requests in 6 round trips
+      remoteEntry.var.js, static, loaded-first: 10 requests in 6 round trips"
     `);
   });
 
@@ -82,7 +91,35 @@ describe.runIf(Number.parseInt(version) >= 8)('number of requests for', { timeou
       mf-manifest.json, dynamic, version-first: 17 requests in 5 round trips
       mf-manifest.json, dynamic, loaded-first: 16 requests in 5 round trips
       mf-manifest.json, static, version-first: 17 requests in 4 round trips
-      mf-manifest.json, static, loaded-first: 16 requests in 4 round trips"
+      mf-manifest.json, static, loaded-first: 16 requests in 4 round trips
+      remoteEntry.var.js, dynamic, version-first: 17 requests in 7 round trips
+      remoteEntry.var.js, dynamic, loaded-first: 16 requests in 7 round trips
+      remoteEntry.var.js, static, version-first: 17 requests in 7 round trips
+      remoteEntry.var.js, static, loaded-first: 16 requests in 7 round trips"
+    `);
+  });
+
+  it('a remote that uses newer shares of the host in dev', { timeout: 180_000 }, async () => {
+    const counts = await countAll(
+      sharingRemote,
+      (files) => sharingHost('1.1.0', files),
+      'alpha beta gamma',
+      'devApp'
+    );
+
+    expect(counts).toMatchInlineSnapshot(`
+      "remoteEntry.js, dynamic, version-first: 32 requests in 22 round trips
+      remoteEntry.js, dynamic, loaded-first: 32 requests in 26 round trips
+      remoteEntry.js, static, version-first: 32 requests in 22 round trips
+      remoteEntry.js, static, loaded-first: 32 requests in 21 round trips
+      mf-manifest.json, dynamic, version-first: 33 requests in 27 round trips
+      mf-manifest.json, dynamic, loaded-first: 33 requests in 27 round trips
+      mf-manifest.json, static, version-first: 33 requests in 27 round trips
+      mf-manifest.json, static, loaded-first: 33 requests in 26 round trips
+      remoteEntry.var.js, dynamic, version-first: 33 requests in 28 round trips
+      remoteEntry.var.js, dynamic, loaded-first: 33 requests in 27 round trips
+      remoteEntry.var.js, static, version-first: 33 requests in 28 round trips
+      remoteEntry.var.js, static, loaded-first: 33 requests in 27 round trips"
     `);
   });
 
@@ -101,7 +138,11 @@ describe.runIf(Number.parseInt(version) >= 8)('number of requests for', { timeou
       mf-manifest.json, dynamic, version-first: 16 requests in 5 round trips
       mf-manifest.json, dynamic, loaded-first: 16 requests in 5 round trips
       mf-manifest.json, static, version-first: 16 requests in 4 round trips
-      mf-manifest.json, static, loaded-first: 16 requests in 4 round trips"
+      mf-manifest.json, static, loaded-first: 16 requests in 4 round trips
+      remoteEntry.var.js, dynamic, version-first: 16 requests in 7 round trips
+      remoteEntry.var.js, dynamic, loaded-first: 16 requests in 7 round trips
+      remoteEntry.var.js, static, version-first: 16 requests in 7 round trips
+      remoteEntry.var.js, static, loaded-first: 16 requests in 7 round trips"
     `);
   });
 });

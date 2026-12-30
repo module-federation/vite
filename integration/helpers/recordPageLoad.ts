@@ -5,9 +5,9 @@
  * `recordPageLoad()` takes apps with the options of `app()` (see federation.ts). It builds and serves
  * the `remotes`, then the `host`, and opens the host. When the page shows the text `result`, it
  * returns the requests of the page. `serve: 'devApp'` starts dev servers instead of building the apps.
- * `entry` is the file through which remotes are loaded. A remote can load earlier remotes too: list their
- * names in `uses`. Pass a `test` to record several page loads in one browser. A response with an error
- * status fails the test.
+ * `entry` is the file through which remotes are loaded, as a script if it ends with `.var.js`. A remote
+ * can load earlier remotes too: list their names in `uses`. Pass a `test` to record several page loads
+ * in one browser. A response with an error status fails the test.
  *
  * All requests are held until the page is idle, and then their responses are delivered one by one.
  * What the page requests after a response is listed as requested `after` it, and is part of the next
@@ -46,7 +46,7 @@ declare global {
 
 interface PageLoad {
   serve?: 'app' | 'devApp';
-  entry?: 'remoteEntry.js' | 'mf-manifest.json';
+  entry?: string;
   remotes?: Record<string, PageApp & { uses?: string[] }>;
   host: PageApp;
   result: string;
@@ -188,17 +188,23 @@ export async function recordPageLoad(
   test = createFederationTest()
 ) {
   const { open, [serve]: start } = await test;
+  const type = entry.endsWith('.var.js') ? 'var' : 'module';
   const served: NonNullable<AppOptions['remotes']> = {};
   const appNames = new Map<string, string>();
 
   for (const [name, { uses = [], ...remote }] of Object.entries(remotes)) {
     const { origin } = await start({
       ...remote,
-      federation: { name, manifest: entry === 'mf-manifest.json', ...remote.federation },
+      federation: {
+        name,
+        manifest: entry.endsWith('mf-manifest.json'),
+        varFilename: type === 'var' ? entry : undefined,
+        ...remote.federation,
+      },
       remotes: Object.fromEntries(uses.map((used) => [used, served[used]])),
     });
 
-    served[name] = { origin, entry };
+    served[name] = { origin, entry, type };
     appNames.set(origin, name);
   }
 
