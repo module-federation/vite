@@ -14,13 +14,13 @@ permissions:
 
 jobs:
   integration-test:
-    name: Integration (${{ matrix.bundler }})
+    name: Integration (${{ matrix.bundler }}, ${{ matrix.shard }}/2)
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
-      max-parallel: 4
       matrix:
         bundler: ["vite@5", "vite@6", "vite@7", "vite@8"]
+        shard: [1, 2]
     steps:
       - name: Checkout
         uses: actions/checkout@93cb6efe18208431cddfb8368fd83d5badbf9bfd # v5
@@ -61,4 +61,4 @@ jobs:
         run: google-chrome --headless --no-sandbox --dump-dom about:blank
 
       - name: Run Integration Tests
-        run: MFE_VITE_PACKAGE=vite-under-test pnpm test:integration
+        run: MFE_VITE_PACKAGE=vite-under-test pnpm test:integration --shard=${{ matrix.shard }}/2
