@@ -355,6 +355,33 @@ describe('pluginDts dev updates', () => {
     expect(devWorker.connect).not.toHaveBeenCalled();
   });
 
+  it('logs why the worker cannot generate types', async () => {
+    const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const error = new Error('Can not get effective rootDir');
+    devWorker.connect.mockRejectedValueOnce(error);
+
+    startDevServer({ generateTypes: true, consumeTypes: false });
+    await vi.runAllTimersAsync();
+
+    expect(logError).toHaveBeenCalledWith(expect.anything(), error);
+  });
+
+  it('logs nothing when the server closes while the worker generates types', async () => {
+    const logError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    devWorker.connect.mockReturnValueOnce(
+      new Promise((_, reject) => {
+        devWorker.terminate.mockImplementationOnce(() => reject(new Error('Process 1 exited')));
+      })
+    );
+
+    const watcher = startDevServer({ generateTypes: true, consumeTypes: false });
+    await watcher.close();
+    await vi.runAllTimersAsync();
+
+    expect(devWorker.terminate).toHaveBeenCalledTimes(1);
+    expect(logError).not.toHaveBeenCalled();
+  });
+
   it('debounces watcher events and clears the pending update on close', async () => {
     const watcher = startDevServer({ generateTypes: true, consumeTypes: false });
 
