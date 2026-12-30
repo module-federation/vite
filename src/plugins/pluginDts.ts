@@ -81,9 +81,10 @@ const forkDevWorkerPath = (() => {
 
 class DevWorker {
   private readonly worker = rpc.createRpcWorker(forkDevWorkerPath, {}, undefined, false);
+  readonly generatedTypes: Promise<unknown>;
 
   constructor(options: DevWorkerOptions) {
-    this.worker.connect(options);
+    this.generatedTypes = this.worker.connect(options);
   }
 
   update(): void {
@@ -494,10 +495,11 @@ export default function pluginDts(options: NormalizedModuleFederationOptions): V
           updateTimer = setTimeout(() => devWorker?.update(), UPDATE_DEBOUNCE_MS);
         };
         stopWatching = watchFileEvents(server.watcher, update);
+        await devWorker.generatedTypes;
       };
 
       startDevWorker().catch((error) => {
-        logDtsError(error, normalizedDtsOptions);
+        if (!isClosed) logDtsError(error, normalizedDtsOptions);
       });
     },
   } satisfies VitePlugin;
