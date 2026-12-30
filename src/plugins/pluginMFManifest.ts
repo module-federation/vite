@@ -1,3 +1,7 @@
+/**
+ * Writes the manifest and the stats file (`manifest`), which list the exposes, shares and remotes
+ * of a container with their files. Dev serves them, a build emits them.
+ */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import packageJson from '../../package.json' with { type: 'json' };

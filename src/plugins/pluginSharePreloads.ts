@@ -1,3 +1,7 @@
+/**
+ * Tells the runtime which chunks a share or an expose needs, so that it can preload them together
+ * instead of finding them one request after the other.
+ */
 import * as path from 'node:path';
 import { isCSSRequest, type Rollup } from 'vite';
 import { CodeRewriter } from '../utils/codeRewriter';
