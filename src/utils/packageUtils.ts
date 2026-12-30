@@ -1017,6 +1017,34 @@ export function resolveModulePath(specifier: string, from: string): string {
   throw error;
 }
 
+/**
+ * The file a bundler loads for `import specifier` in the project at `root`. `require.resolve`
+ * alone misses packages that only offer an `import` condition or a `module` field.
+ */
+export function resolveBundlerEntry(
+  specifier: string,
+  root: string,
+  conditions?: string[]
+): string | undefined {
+  try {
+    return resolveModulePath(specifier, path.join(root, 'package.json'));
+  } catch {
+    const packageName = getPackageName(specifier);
+    const installed = findPackageFrom(packageName, root);
+    if (!installed) return undefined;
+
+    const { exports, module } = installed.packageJson;
+    const target =
+      exports == null && specifier === packageName
+        ? module
+        : resolveExportsEntry(getPackageExportsTarget(specifier, packageName, exports), conditions);
+    if (typeof target !== 'string') return undefined;
+
+    const entry = resolveExportsTargetFile(path.join(installed.dir, target));
+    return entry && isFile(entry) ? entry : undefined;
+  }
+}
+
 export function getDependencyNames(
   packageJson: Record<string, unknown> | undefined,
   fields = ['dependencies', 'peerDependencies', 'optionalDependencies']

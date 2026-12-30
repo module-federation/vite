@@ -41,6 +41,7 @@ import {
   hasPackageDependency,
   packageNameDecode,
   packageNameEncode,
+  resolveBundlerEntry,
   resolveModulePath,
   sharedCacheHelperCode,
   type PackageJson,
@@ -1373,16 +1374,8 @@ function tryResolveImportFromPackageRoot(
   root: string,
   exportConditions: string[]
 ): string | undefined {
-  try {
-    return resolveWorkspaceEsmEntry(
-      pkg,
-      resolveModulePath(pkg, path.join(root, 'package.json')),
-      root,
-      exportConditions
-    );
-  } catch {
-    return undefined;
-  }
+  const resolved = resolveBundlerEntry(pkg, root, exportConditions);
+  return resolved && resolveWorkspaceEsmEntry(pkg, resolved, root, exportConditions);
 }
 
 /**

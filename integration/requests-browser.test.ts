@@ -981,6 +981,46 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     `);
   });
 
+  it('a shared package that only has an import condition (#1812)', async () => {
+    const shared = ['kit'];
+    const files = pkg(
+      'kit',
+      { type: 'module', exports: { import: './index.js' } },
+      { 'index.js': `export const text = 'widget';` }
+    );
+    const requests = await recordPageLoad({
+      remotes: {
+        remote: {
+          files: {
+            ...files,
+            'main.js': '',
+            'widget.js': `import { text } from 'kit'; export const value = text;`,
+          },
+          federation: { exposes: { './Widget': './widget.js' }, shared },
+        },
+      },
+      host: { files: { ...files, 'main.js': showWidget }, federation: { shared } },
+      result: 'widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "13 requests in 5 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            host/__prebuild__kit__prebuild__.js (preloaded) (never used)
+            remote/__prebuild__kit__prebuild__.js
+              remote/__loadShare__shared.js (preloaded)
+              remote/widget.js (preloaded)"
+    `);
+  });
+
   it('a statically imported remote with a manifest that uses newer shares of the host (#1676, #1723, #1725)', async () => {
     const requests = await recordPageLoad({
       entry: 'mf-manifest.json',
