@@ -16,7 +16,7 @@ export type ParseCompletion =
   | { complete: true; reason: 'graph-complete' }
   | {
       complete: false;
-      reason: 'initial' | 'timeout' | 'idle-timeout' | 'build-end' | 'build-failed';
+      reason: 'initial' | 'timeout' | 'idle-timeout' | 'unparsed-module' | 'build-end';
     };
 
 /** Quiet time after which pending modules are checked for failures. */
@@ -32,6 +32,9 @@ export function createModuleParseController() {
       complete: false,
       reason: 'initial',
     }),
+    // Settles in buildEnd with whether the build failed.
+    buildFailed: Promise.resolve(false),
+    resolveBuildFailed: null as ((failed: boolean) => void) | null,
     parseStartSet: new Set<string>(),
     parseEndSet: new Set<string>(),
     // Modules that reached our load hook, and those already checked for failures.
@@ -116,6 +119,7 @@ function resetParseState(controller: ModuleParseController) {
   controller.discardWarned = false;
   controller.lastLoadedModule = '';
   controller.lastParsedModule = '';
+  controller.buildFailed = new Promise((resolve) => (controller.resolveBuildFailed = resolve));
   controller.parsePromise = new Promise<ParseCompletion>((resolve) => {
     controller.resolve = (result) => {
       clearParseTimeout(controller);
@@ -165,7 +169,8 @@ interface FailureProbeContext {
  *
  * `this.load` settles once a module is done, whether it succeeded or not. When the build goes
  * quiet, ask for the modules that are still pending: one that settles without a `moduleParsed`
- * has failed. A module that is only slow keeps its promise, and the barrier, open.
+ * has most likely failed, unless another plugin's `moduleParsed` hook is slow. A module that is only
+ * slow to load keeps its promise, and the barrier, open.
  */
 function scheduleFailureProbe(controller: ModuleParseController, ctx: FailureProbeContext) {
   // Rollup (Vite 5-7) aborts the build on the first error.
@@ -178,12 +183,14 @@ function scheduleFailureProbe(controller: ModuleParseController, ctx: FailurePro
       if (controller.parseEndSet.has(id) || controller.failureProbed.has(id)) continue;
       controller.failureProbed.add(id);
       const settled = () => {
-        // `moduleParsed` can arrive just after the promise settles.
-        setTimeout(() => {
+        const check = () => {
           const rebuilt = controller.parsePromise !== parsePromise;
           if (rebuilt || controller.parseEndSet.has(id)) return;
-          controller.resolve?.({ complete: false, reason: 'build-failed' });
-        }, FAILURE_PROBE_DELAY);
+          controller.resolve?.({ complete: false, reason: 'unparsed-module' });
+        };
+        // `moduleParsed` can arrive just after the promise settles. When a hook blocks the event loop
+        // in between, the timer is due first, and only `setImmediate` lets the pending calls run.
+        setTimeout(() => setImmediate(check), FAILURE_PROBE_DELAY);
       };
       ctx.load({ id }).then(settled, settled);
     }
@@ -456,7 +463,8 @@ export default function (
         scheduleFailureProbe(controller, this);
       },
       buildEnd(error) {
-        controller.resolve?.({ complete: false, reason: error ? 'build-failed' : 'build-end' });
+        controller.resolve?.({ complete: false, reason: 'build-end' });
+        controller.resolveBuildFailed?.(!!error);
       },
     },
   ];

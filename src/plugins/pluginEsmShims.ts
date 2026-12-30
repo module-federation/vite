@@ -44,7 +44,8 @@ export default function pluginEsmShims(
         // The fallback is safe but invisible: without this the build silently
         // pays the barrier's timeout and emits the complete export surface.
         // A failed build has no output to warn about, and reports its own error.
-        if (completion.reason !== 'build-failed' && !moduleParseController.discardWarned) {
+        void moduleParseController.buildFailed.then((failed) => {
+          if (failed || moduleParseController.discardWarned) return;
           moduleParseController.discardWarned = true;
           mfWarn(
             `import: false shared export analysis was discarded (reason: ${completion.reason})` +
@@ -54,7 +55,7 @@ export default function pluginEsmShims(
                 ? ' If the build is simply slow, increasing moduleParseIdleTimeout may let the analysis finish.'
                 : '')
           );
-        }
+        });
         return undefined;
       }
       return getSharedExportUsage(pkg, shared[key], key, options);

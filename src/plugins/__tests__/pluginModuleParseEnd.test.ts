@@ -1,3 +1,4 @@
+import { stat } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { build as viteBuild } from 'vite';
@@ -26,6 +27,8 @@ function getParsePlugins(
   const parseStart = plugins.find((plugin) => plugin.name === 'parseStart');
   const parseEnd = plugins.find((plugin) => plugin.name === 'parseEnd');
   if (!parseStart || !parseEnd) throw new Error('parse plugins not found');
+  // Otherwise the idle timer of an open barrier warns during a later test.
+  onTestFinished(() => controller.resolve?.({ complete: false, reason: 'build-end' }));
   return { controller, parseStart, parseEnd };
 }
 
@@ -856,6 +859,47 @@ describe('pluginModuleParseEnd', () => {
       await buildApp({ ...options, vite: { plugins: [virtual], ...input } });
 
       expect(warn).not.toHaveBeenCalled();
+    });
+
+    // Rolldown settles `this.load` before it calls the `moduleParsed` hooks.
+    it('warns when a slow moduleParsed hook looks like a failure', async () => {
+      const slow = {
+        name: 'slow',
+        enforce: 'pre' as const,
+        async moduleParsed({ id }: { id: string }) {
+          if (id.endsWith('bad.js')) await new Promise((resolve) => setTimeout(resolve, 700));
+        },
+      };
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      onTestFinished(() => warn.mockRestore());
+
+      await buildApp({ ...project(''), vite: { plugins: [slow], ...input } });
+
+      expect(warn.mock.calls).toEqual([
+        [expect.stringContaining('discarded (reason: unparsed-module)')],
+      ]);
+    });
+
+    it('waits for a moduleParsed call that a blocked event loop delays', async () => {
+      const id = '/src/entry.ts';
+      const { controller, parseStart, parseEnd } = getParsePlugins(() => false);
+      const load = () =>
+        new Promise((resolve) =>
+          setImmediate(() => {
+            resolve(null);
+            // Like the calls from Rolldown's threads, this runs after the timers that are due.
+            stat(__filename, () => callHook(parseEnd.moduleParsed, ctx, { id } as never));
+            setImmediate(() => {
+              const end = Date.now() + 400;
+              while (Date.now() < end);
+            });
+          })
+        );
+      const ctx = { meta: { rolldownVersion: '1.0.0' }, resolve: async () => null, load } as never;
+      await callHook(parseStart.buildStart, ctx, {} as never);
+      callHook(parseStart.load, ctx, id);
+
+      expect(await controller.parsePromise).toEqual({ complete: true, reason: 'graph-complete' });
     });
 
     it('keeps waiting for a slow module', async () => {
