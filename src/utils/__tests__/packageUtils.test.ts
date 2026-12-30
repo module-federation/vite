@@ -21,6 +21,7 @@ import {
   isPackageInstalled,
   packageNameDecode,
   packageNameEncode,
+  resolveBundlerEntry,
   resolveImportPath,
   resolveModulePath,
   sharedCacheHelperCode,
@@ -721,6 +722,59 @@ describe('getInstalledPackageJson through dependents', () => {
       '1.0.0'
     );
     expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe('resolveBundlerEntry', () => {
+  const files = { 'es.js': '', 'src.js': '', 'cjs.js': '' };
+
+  it.each([
+    { name: 'an import condition', manifest: { exports: { import: './es.js' } }, entry: 'es.js' },
+    { name: 'a module field', manifest: { module: 'es.js' }, entry: 'es.js' },
+    { name: 'a module field without extension', manifest: { module: './es' }, entry: 'es.js' },
+    { name: 'main next to module', manifest: { main: 'cjs.js', module: 'es.js' }, entry: 'cjs.js' },
+    {
+      name: 'a given condition',
+      manifest: { exports: { source: './src.js', import: './es.js' } },
+      conditions: ['source', 'import'],
+      entry: 'src.js',
+    },
+    {
+      name: 'a subpath with an import condition',
+      specifier: 'kit/text',
+      manifest: { exports: { './*': { import: './es.js' } } },
+      entry: 'es.js',
+    },
+    {
+      name: 'a subpath that is not exported',
+      specifier: 'kit/text',
+      manifest: { exports: { '.': { import: './es.js' } } },
+    },
+    {
+      name: 'a missing subpath next to a module field',
+      specifier: 'kit/text',
+      manifest: { module: 'es.js' },
+    },
+    { name: 'a missing file', manifest: { exports: { import: './missing.js' } } },
+  ])('resolves $name to $entry', ({ specifier = 'kit', manifest, conditions, entry }) => {
+    const root = createTempProject(pkg('kit', manifest, files));
+
+    expect(resolveBundlerEntry(specifier, root, conditions)).toBe(
+      entry && path.join(root, 'node_modules/kit', entry)
+    );
+  });
+
+  it('does not find a package that only a dependency installs', () => {
+    const root = createTempProject({
+      'package.json': { dependencies: { ui: '1.0.0' } },
+      ...pkg(
+        'ui',
+        { dependencies: { kit: '1.0.0' } },
+        pkg('kit', { exports: { import: './es.js' } }, files)
+      ),
+    });
+
+    expect(resolveBundlerEntry('kit', root)).toBeUndefined();
   });
 });
 

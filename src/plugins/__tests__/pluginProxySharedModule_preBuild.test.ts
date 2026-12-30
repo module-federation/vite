@@ -126,6 +126,7 @@ vi.mock('../../utils/packageUtils', async (importOriginal) => ({
   resolveImportPath: vi.fn(
     (specifier: string) => `/repo/apps/remote/node_modules/${specifier}/index.js`
   ),
+  resolveBundlerEntry: () => undefined,
   getIsRolldown: () => false,
   packageNameEncode: (name: string) => name.replace(/[^a-zA-Z0-9_-]/g, '_'),
   getPackageName: (pkg: string) => {

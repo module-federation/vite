@@ -153,6 +153,13 @@ vi.mock('../../utils/packageUtils', async (importOriginal) => ({
   // Resolution is stubbed by the `module` mock below.
   resolveModulePath: (specifier: string, from: string) =>
     createRequire(pathToFileURL(from)).resolve(specifier),
+  resolveBundlerEntry: (specifier: string, root: string) => {
+    try {
+      return createRequire(pathToFileURL(`${root}/package.json`)).resolve(specifier);
+    } catch {
+      return undefined;
+    }
+  },
   getInstalledPackageEntry: vi.fn((pkg: string, opts?: { cwd?: string; conditions?: string[] }) => {
     if (pkg === 'react/jsx-runtime') {
       return '/repo/apps/remote/node_modules/react/jsx-runtime.js';
