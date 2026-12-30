@@ -1,3 +1,6 @@
+/**
+ * Register the SSR host before application evaluation, without preloading remotes.
+ */
 import { version as viteVersion } from 'vite';
 import { findModuleImportSources } from '../utils/htmlEntryUtils';
 import { insertWithSourcemap } from '../utils/mapCodeToCodeWithSourcemap';
@@ -22,7 +25,6 @@ import {
 import type { HookContext, VitePlugin } from '../utils/viteTypes';
 import type { MfCommand } from '../utils/ssrCapabilities';
 
-/** Register the SSR host before application evaluation, without preloading remotes. */
 export default function pluginSsrRuntimeInit(
   options: NormalizedModuleFederationOptions
 ): VitePlugin[] {

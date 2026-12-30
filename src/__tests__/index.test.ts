@@ -76,7 +76,7 @@ vi.mock('../utils/logger', async () => {
   };
 });
 
-import { federation } from '../index';
+import { federationSteps as federation } from './pluginSteps';
 import { isPackageExportAvailable, resolveImportPath } from '../utils/packageUtils';
 import VirtualModule from '../utils/VirtualModule';
 import { getPreBuildLibImportId, getRemoteEntryId, LOAD_SHARE_TAG } from '../virtualModules';
@@ -973,11 +973,22 @@ describe('module-federation-esm-shims', () => {
   it.each([true, 'src/entry-server.ts'])(
     'prepends workspace singleton imports for legacy SSR build load hooks with build.ssr=%s',
     (ssr) => {
-      const plugin = getEsmShimsPlugin();
+      const plugins = federation({ name: 'host', filename: 'remoteEntry.js' }) as Plugin[];
+      const plugin = plugins.find(({ name }) => name === 'module-federation-esm-shims')!;
+      const configPlugin = plugins.find(({ name }) => name === 'vite:module-federation-config')!;
       const config: any = {
+        root: process.cwd(),
         build: { ssr },
       };
-      runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+      runConfig(configPlugin, {} as ConfigPluginContext, config, {
+        command: 'build',
+        mode: 'test',
+      });
+      callHook(
+        configPlugin.configResolved,
+        {} as MinimalPluginContextWithoutEnvironment,
+        config as ResolvedConfig
+      );
 
       const virtualModule = new VirtualModule(
         'legacy-workspace-singleton',

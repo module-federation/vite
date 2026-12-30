@@ -1,3 +1,6 @@
+/**
+ * Provides the remote entry that a server loads, next to the one for browsers.
+ */
 import * as fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import * as path from 'node:path';

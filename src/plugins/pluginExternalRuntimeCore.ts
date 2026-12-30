@@ -1,3 +1,7 @@
+/**
+ * Replaces `@module-federation/runtime-core` with a virtual module that reads
+ * `globalThis._FEDERATION_RUNTIME_CORE` (webpack/Rspack `externalRuntime` parity).
+ */
 import { pathToFileURL } from 'node:url';
 import { createModuleFederationError } from '../utils/logger';
 import { resolveImportPath } from '../utils/packageUtils';
@@ -207,10 +211,6 @@ async function resolveRuntimeCoreExportShapes(): Promise<RuntimeCoreExportShape[
   return cachedExportShapes;
 }
 
-/**
- * Replaces `@module-federation/runtime-core` with a virtual module that reads
- * `globalThis._FEDERATION_RUNTIME_CORE` (webpack/Rspack `externalRuntime` parity).
- */
 export default function pluginExternalRuntimeCore(): VitePlugin {
   let shimCodePromise: Promise<string> | undefined;
 

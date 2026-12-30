@@ -1,3 +1,7 @@
+/**
+ * Points imports of a remote, such as `import('remote/Button')`, at the generated wrapper that
+ * loads it with the federation runtime.
+ */
 import type { UserConfig } from 'vite';
 import { version as viteVersion } from 'vite';
 import {

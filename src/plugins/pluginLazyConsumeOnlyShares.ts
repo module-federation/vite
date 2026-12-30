@@ -1,3 +1,10 @@
+/**
+ * A consume-only (`import: false`) share that only a dynamic `import()` reaches is
+ * left out of `init()` and bridged when that import runs: the import expression is
+ * wrapped so the share is in the cache before the chunk evaluates. There is no
+ * other async boundary in an ESM graph without top-level await, so a wrapper
+ * reached statically from an entry or an expose keeps loading during `init()`.
+ */
 import * as path from 'node:path';
 import { createCodePositionMap } from '../utils/codePositionMap';
 import { CodeRewriter } from '../utils/codeRewriter';
@@ -98,13 +105,6 @@ const DYNAMIC_IMPORT_REGEX = new RegExp(
 );
 const QUOTES = ['"', "'", '`'];
 
-/**
- * A consume-only (`import: false`) share that only a dynamic `import()` reaches is
- * left out of `init()` and bridged when that import runs: the import expression is
- * wrapped so the share is in the cache before the chunk evaluates. There is no
- * other async boundary in an ESM graph without top-level await, so a wrapper
- * reached statically from an entry or an expose keeps loading during `init()`.
- */
 export default function pluginLazyConsumeOnlyShares(
   options: NormalizedModuleFederationOptions
 ): VitePlugin {
