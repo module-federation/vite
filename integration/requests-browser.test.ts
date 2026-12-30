@@ -326,7 +326,9 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
       result: 'widget',
     });
 
-    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+    // Vite 8.5 no longer preloads the page: its only other file is one that the entry has loaded.
+    expect(formatRequests(requests).replace('host/page.js (preloaded)', 'host/page.js'))
+      .toMatchInlineSnapshot(`
       "10 requests in 5 round trips
       host/index.html
         host/hostInit.js (preloaded)
@@ -337,7 +339,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
         remote/remoteEntry.js (preloaded)
           remote/mf-runtime.js
             remote/widget.js (preloaded)
-              host/page.js (preloaded)"
+              host/page.js"
     `);
   });
 
