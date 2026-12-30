@@ -33,6 +33,7 @@ import { createViteEncodedIdPrefixRegExp } from '../utils/VirtualModule';
 import { LOAD_SHARE_TAG } from '../virtualModules';
 import { addUsedShares } from '../virtualModules/virtualRemoteEntry';
 import {
+  exportsFunction,
   getLoadShareModulePath,
   writeLoadShareModule,
   writePreBuildLibPath,
@@ -43,10 +44,6 @@ import { getClientEnvironment } from '../virtualModules/targetEnvironment';
 
 function isSharedResolverInternalImporter(importer: string | undefined): boolean {
   return !!importer && (importer.includes(LOAD_SHARE_TAG) || importer.includes('__prebuild__'));
-}
-
-function isCommonJsImporter(importer: string | undefined): boolean {
-  return !!importer && (importer.endsWith('.cjs') || importer.includes('/cjs/'));
 }
 
 function isReactDomSelfReference(source: string, importer: string | undefined): boolean {
@@ -156,7 +153,11 @@ export default function pluginOptimizeShared(
                 'export * from ' +
                 source +
                 ';\n' +
-                'export default __mfShared.default ?? __mfShared;'
+                'const __mfDefault = __mfShared.default ?? __mfShared;\n' +
+                'export default __mfDefault;' +
+                (exportsFunction(sourcePackage)
+                  ? "\nexport { __mfDefault as 'module.exports' };"
+                  : '')
               );
             },
             resolveId(source, importer, resolveOptions?: { kind?: string }) {
@@ -177,36 +178,9 @@ export default function pluginOptimizeShared(
                 return;
               if (isAssetLikeImport(source)) return;
               const shareItem = shared[key];
-              const isReactSingleton =
-                source === 'react' && key === 'react' && shareItem.shareConfig.singleton === true;
-              const isReactRequire =
-                resolveOptions?.kind?.startsWith('require') && isReactSingleton;
-              const isReactDomRequire =
-                resolveOptions?.kind?.startsWith('require') &&
-                isReactDomSelfReference(source, importer);
-              // The package's own CommonJS files must not reach the local copy of an
-              // `import: false` share.
-              const isConsumeOnlySelfReference =
-                shareItem.shareConfig.import === false && importerPackage === getPackageName(key);
-              const isConsumeOnlyRequire =
-                resolveOptions?.kind?.startsWith('require') && isConsumeOnlySelfReference;
-              if (
-                resolveOptions?.kind?.startsWith('require') &&
-                !isReactRequire &&
-                !isReactDomRequire &&
-                !isConsumeOnlyRequire
-              )
-                return;
-              if (
-                isCommonJsImporter(importer) &&
-                !isReactSingleton &&
-                !isReactDomRequire &&
-                !isConsumeOnlySelfReference
-              )
-                return;
               if (resolveOptions?.kind !== 'entry-point') addUsedShares(source, options);
               addBundledPackage(importer, options);
-              if (isReactRequire || isReactDomRequire || isConsumeOnlyRequire) {
+              if (resolveOptions?.kind?.startsWith('require')) {
                 writeSharedModules(source, shareItem);
                 return { id: `module-federation:optimized-require-${source}` };
               }

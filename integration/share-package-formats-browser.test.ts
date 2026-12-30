@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createFederationTest } from './helpers/federation';
+import { nodeModules } from './helpers/react';
 import { pkg, type Files } from './helpers/workspace';
 
 const countLoads = `globalThis.loads = (globalThis.loads ?? 0) + 1;`;
@@ -16,6 +17,10 @@ const kit = (manifest: object): Files => ({
       'commonjs.js': `${countLoads}
         module.exports = () => 'CommonJS';
         module.exports.format = 'CommonJS';`,
+      'compiled.js': `${countLoads}
+        Object.defineProperty(exports, '__esModule', { value: true });
+        exports.format = 'CommonJS';
+        exports.default = () => 'CommonJS';`,
     }
   ),
   ...pkg('commonjs-dependency', {}, { 'index.js': `module.exports = { esm: 'ESM' };` }),
@@ -47,6 +52,7 @@ const packages = [
     manifest: { exports: './commonjs.js' },
     loaded: 'CommonJS',
   },
+  { title: 'CommonJS: compiled from ESM', manifest: { main: 'compiled.js' }, loaded: 'CommonJS' },
   { title: 'CommonJS: subpath', manifest: {}, share: 'kit/commonjs', loaded: 'CommonJS' },
   {
     title: 'mixed: import and require conditions',
@@ -104,6 +110,43 @@ describe.each([
     },
     30_000
   );
+
+  it('a CommonJS component library in a remote uses the shared React', async () => {
+    const { open, [serve]: start } = await createFederationTest();
+    const shared = ['react', 'react-dom'];
+    const remote = await start({
+      nodeModules,
+      files: {
+        ...pkg(
+          'commonjs-ui',
+          { peerDependencies: { react: '*' } },
+          {
+            'index.js': `const { createElement, useState } = require('react');
+              exports.Button = () => createElement('button', null, useState('Buy')[0]);`,
+          }
+        ),
+        'main.js': '',
+        'button.js': `export { Button } from 'commonjs-ui';`,
+      },
+      federation: { name: 'remote', exposes: { './Button': './button.js' }, shared },
+    });
+    const host = await start({
+      nodeModules,
+      files: {
+        'main.js': `import { createElement } from 'react';
+          import { createRoot } from 'react-dom/client';
+          import('remote/Button').then(({ Button }) => {
+            createRoot(document.body).render(createElement(Button));
+          });`,
+      },
+      federation: { name: 'host', shared },
+      remotes: { remote },
+    });
+
+    const { page } = await open(host);
+
+    await expect.poll(() => page.innerText('body'), { timeout: 15_000 }).toBe('Buy');
+  }, 30_000);
 
   it('shares a package that only a dependency installs', async () => {
     const { open, [serve]: start } = await createFederationTest();

@@ -3422,7 +3422,34 @@ describe('vite:module-federation-early-init', () => {
     expect(config.optimizeDeps.include).not.toContain('/repo/node_modules/scheduler/index.js');
   });
 
-  it('skips require calls in Rolldown optimizeDeps shared resolver', () => {
+  it.each([
+    ['a function', `module.exports = () => {};`, true],
+    ['an object', `exports.create = () => {};`, false],
+  ])(
+    'lets require() of a shared package that exports %s return it',
+    (_title, source, returnsDefault) => {
+      const root = createTempProject(pkg('kit', { version: '1.0.0' }, { 'index.js': source }));
+      const cwdSpy = vi.spyOn(process, 'cwd').mockReturnValue(root);
+      onTestFinished(() => cwdSpy.mockRestore());
+      const plugin = (federation({ name: 'host', shared: ['kit'] }) as Plugin[]).find(
+        (entry) => entry.name === 'module-federation-optimize-shared'
+      )!;
+      const config: any = { root };
+      runConfig(
+        plugin,
+        { meta: { viteVersion: '8.0.0', rolldownVersion: '1.0.0' } } as ConfigPluginContext,
+        config,
+        { command: 'serve', mode: 'test' }
+      );
+      const [resolver] = config.optimizeDeps.rolldownOptions.plugins;
+
+      expect(
+        resolver.load('module-federation:optimized-require-kit').includes(`as 'module.exports'`)
+      ).toBe(returnsDefault);
+    }
+  );
+
+  it('shares required packages in Rolldown optimizeDeps', () => {
     const plugin = getEarlyInitPluginWithReactShared();
     const config: any = {
       root: process.cwd(),
@@ -3448,7 +3475,7 @@ describe('vite:module-federation-early-init', () => {
 
     expect(
       resolver.resolveId('react/jsx-runtime', '/repo/src/App.cjs', { kind: 'require-call' })
-    ).toBeUndefined();
+    ).toEqual({ id: 'module-federation:optimized-require-react/jsx-runtime' });
     expect(resolver.resolveId('react', '/repo/src/App.cjs', { kind: 'require-call' })).toEqual({
       id: 'module-federation:optimized-require-react',
     });
