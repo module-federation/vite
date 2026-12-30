@@ -86,9 +86,7 @@ export function getReactIslandExposes(
   return islandExposes;
 }
 
-export function generateReactIslandBrowserDefinition(enabled: boolean): string {
-  if (!enabled) return '';
-
+export function generateReactIslandBrowserDefinition(): string {
   return `
           exportModule.__mf_island = {
             version: 1,
@@ -127,9 +125,7 @@ export function generateReactIslandBrowserDefinition(enabled: boolean): string {
           }`;
 }
 
-export function generateReactIslandSSRDefinition(enabled: boolean): string {
-  if (!enabled) return '';
-
+export function generateReactIslandSSRDefinition(): string {
   return `
           exportModule.__mf_island = {
             version: 1,

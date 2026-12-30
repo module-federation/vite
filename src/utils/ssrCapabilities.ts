@@ -79,7 +79,7 @@ export function getSsrCapabilities(
   }
 
   const devModuleRunner = viteMajor >= 8;
-  const supported = isSsr && (command === 'build' || (command === 'serve' && devModuleRunner));
+  const supported = isSsr && (command === 'build' || devModuleRunner);
 
   return {
     enableSsrInitBootstrap: supported,

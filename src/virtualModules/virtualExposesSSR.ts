@@ -37,7 +37,7 @@ export function generateExposesSSR(
     }
     function wrap(importModule, isIsland) {
       const exportModule = Object.assign({}, importModule)
-      ${reactIslandExposes.size ? `if (isIsland) { ${generateReactIslandSSRDefinition(true)} }` : ''}
+      ${reactIslandExposes.size ? `if (isIsland) { ${generateReactIslandSSRDefinition()} }` : ''}
       return Object.defineProperty(exportModule, "__esModule", {
         value: true,
         enumerable: false

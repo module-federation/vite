@@ -42,3 +42,7 @@ jobs:
       - name: Prettier Check
         if: ${{ always() }}
         run: pnpm fmt.check
+
+      - name: Type Check
+        if: ${{ !cancelled() }}
+        run: pnpm typecheck

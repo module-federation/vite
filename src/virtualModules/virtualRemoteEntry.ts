@@ -270,7 +270,7 @@ export function generateLocalSharedImportMap(
           return `
         ${toSafeJsLiteral(pkg)}: async () => {
           ${
-            shareItem?.shareConfig.eager
+            shareItem.shareConfig.eager
               ? `let pkg = __mfEagerShare_${index};
             return pkg;`
               : `let pkg = await import(${toSafeJsLiteral(getLocalSharedPackagePath(pkg, shareItem, resolvedOptions, exportConditions))});
@@ -1696,7 +1696,7 @@ export function generateRemoteEntry(
   const __mfModuleUrl = import.meta.url;
   ${
     command === 'build'
-      ? getRuntimeInitResolveBootstrapCode(false, getRuntimeInitStatusImportId(options)) +
+      ? getRuntimeInitResolveBootstrapCode(getRuntimeInitStatusImportId(options)) +
         '\n  const { initReject } = __mfResolveState;'
       : getRuntimeInitBootstrapCode(
           false,
@@ -2041,7 +2041,7 @@ export function generateRemoteEntry(
       remotes: ${options.shareStrategy === 'loaded-first' ? '[]' : 'usedRemotes'},
       shared: usedShared,
       plugins: [__mfSharePinLifecyclePlugin(), __mfRealNameSnapshotPlugin(), ${hasTreeShakingShared ? '__mfTreeShakingSnapshotPlugin(),' : ''} ${hasRemotes(options) ? '__mfManifestRequestsPlugin(),' : ''} ${options.shareStrategy === 'loaded-first' ? '__mfApplicationRemotePlugin,' : ''} ...__browserPlugins, ...__ssrPlugins],
-      ${options.shareStrategy ? `shareStrategy: '${options.shareStrategy}'` : ''}
+      shareStrategy: '${options.shareStrategy}'
     });
     ${options.shareStrategy === 'loaded-first' ? '' : generateSkipUnreachableManifestsCode('initRes')}
     ${
