@@ -1769,12 +1769,17 @@ export function generateRemoteEntry(
 
   // Host init and the pending shares read the map here: their own import would split it out.
   export async function getLocalSharedImportMap() {
-    ${bundleSharedImportMap ? 'return {usedShared: __mfUsedShared, usedRemotes: __mfUsedRemotes, shareBatches: __mfShareBatches};' : ''}
-    if (!localSharedImportMapPromise) {
+    ${
+      // Rollup warns about a module that is imported both statically and dynamically,
+      // even if the dynamic import is unreachable.
+      bundleSharedImportMap
+        ? 'return {usedShared: __mfUsedShared, usedRemotes: __mfUsedRemotes, shareBatches: __mfShareBatches};'
+        : `if (!localSharedImportMapPromise) {
       localSharedImportMapPromise = retrySharedInit(() => import("${getLocalSharedImportMapPath(options)}"))
         .catch((e) => { localSharedImportMapPromise = undefined; throw e; });
     }
-    return localSharedImportMapPromise
+    return localSharedImportMapPromise`
+    }
   }
 
   async function getExposesMap() {
