@@ -2679,7 +2679,7 @@ describe('virtualRemoteEntry', () => {
     expect(code).toContain('.catch((e) => { localSharedImportMapPromise = undefined; throw e; })');
   });
 
-  it('loads local shared state lazily and bundles the exposes map into remoteEntry', async () => {
+  it('bundles local shared state and the exposes map into remoteEntry', async () => {
     const mod = await import('../virtualRemoteEntry');
 
     const code = mod.generateRemoteEntry(
@@ -2697,9 +2697,11 @@ describe('virtualRemoteEntry', () => {
       'build'
     );
 
+    // A dynamic import next to the static one would make Rollup warn, even if it is unreachable.
     expect(code).toMatch(
-      /localSharedImportMapPromise = retrySharedInit\(\(\) => import\("virtual:mf-localSharedImportMap:__mfe_internal__host__mf_owner__\d+"\)\)/
+      /import \{usedShared as __mfUsedShared, .+\} from "virtual:mf-localSharedImportMap:__mfe_internal__host__mf_owner__\d+"/
     );
+    expect(code).not.toContain('import("virtual:mf-localSharedImportMap:');
     // The exposes map holds only dynamic imports, so a static import adds no
     // payload to the entry and saves consumers a serial request (#1292).
     expect(code).toContain('import __mfExposesMap from "virtual:exposes"');
