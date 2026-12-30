@@ -9,6 +9,7 @@ import {
   type ContainerScope,
 } from '../utils/containerScope';
 import { onServerClose, watchFileEvents } from '../utils/devServerHost';
+import { resolveLocalRemoteStack } from '../utils/localRemoteStack';
 import { LOCAL_REMOTE_PATH } from '../utils/localRemoteUrl';
 import { createModuleFederationError, mfWarn } from '../utils/logger';
 import {
@@ -108,7 +109,10 @@ const getRegistrationCode = (entryCode: string, type: string) =>
   `"entry":${entryCode},"type":${JSON.stringify(type)}`;
 
 /** Completes the registrations of local remotes, which are generated without knowing the graph. */
-function createRegistrationTransform(getRemotes: () => readonly LocalRemote[]) {
+function createRegistrationTransform(
+  getRemotes: () => readonly LocalRemote[],
+  getClientImport = () => ''
+) {
   const warnedSsrRemotes = new Set<string>();
 
   return {
@@ -136,7 +140,8 @@ function createRegistrationTransform(getRemotes: () => readonly LocalRemote[]) {
           `experiments.localRemotes only applies to the browser: SSR loads "${alias}" from ${configured.entry}.`
         );
       }
-      return result === code ? undefined : result;
+      if (result === code) return;
+      return isServer ? result : getClientImport() + result;
     },
   } satisfies VitePlugin['transform'];
 }
@@ -230,6 +235,8 @@ function createChildPlugins(
             allowedHosts: hostConfig.server.allowedHosts,
             origin: hostConfig.server.origin,
             proxy: undefined,
+            // Every server's client would forward all messages of the page. The host's is enough.
+            forwardConsole: false,
             hmr: isHmrOff ? false : { overlay, timeout, ...socket },
             ws: isHmrOff ? hasWsOptions && socket : undefined,
           };
@@ -318,6 +325,7 @@ export default function pluginLocalRemotes(
 
   const configuredRemotes = { ...options.remotes };
   let remotes: LocalRemote[] = [];
+  let clientImport = '';
 
   return [
     {
@@ -402,6 +410,27 @@ export default function pluginLocalRemotes(
             throw createModuleFederationError(errors.join('\n'));
           }
 
+          // Vite 5-7 compatibility: there is no `forwardConsole`.
+          if (config.server.forwardConsole?.enabled) {
+            // A page of another server does not load the host's client by itself.
+            clientImport = `import ${JSON.stringify(`${config.base}@vite/client`)};`;
+            const otherServers = Object.values(options.remotes).flatMap(({ entry, isLocal }) =>
+              !isLocal && URL.canParse(entry) ? new URL('.', entry).href : []
+            );
+            // Runs before Vite's own listener, which only knows the source maps of the host. The event
+            // is internal to Vite: if it changes, errors are still printed, but with unresolved paths.
+            // Vite prints code frames only for modules of the host, so an error in a remote gets the
+            // one of the host module that called it.
+            host.environments?.client.hot.on('vite:forward-console', ({ type, data }) => {
+              if (type === 'log' || typeof data.stack !== 'string') return;
+              const served = current.map(({ base, server }) => ({
+                base,
+                moduleGraph: server!.environments!.client.moduleGraph,
+              }));
+              data.stack = resolveLocalRemoteStack(data.stack, served, otherServers);
+            });
+          }
+
           host.middlewares.use((req, res, next) => {
             const remote = current.find(({ base }) => req.url?.startsWith(base));
             if (!remote) return next();
@@ -420,7 +449,10 @@ export default function pluginLocalRemotes(
           });
         },
       },
-      transform: createRegistrationTransform(() => remotes),
+      transform: createRegistrationTransform(
+        () => remotes,
+        () => clientImport
+      ),
     },
   ];
 }
