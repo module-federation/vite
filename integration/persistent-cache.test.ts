@@ -16,15 +16,7 @@ interface Edit {
   options?: Options;
 }
 
-const esm =
-  (index: string, manifest = {}, directory?: string) =>
-  (name: string) =>
-    pkg(
-      name,
-      { version: '1.0.0', type: 'module', main: 'index.js', ...manifest },
-      { 'index.js': index },
-      directory
-    );
+const manifest = { version: '1.0.0', type: 'module', main: 'index.js' };
 
 const app: Files = {
   'index.html': '<script type="module" src="/main.js"></script>',
@@ -38,16 +30,26 @@ const app: Files = {
     console.log(one, widget, Button);`,
   'lazy.js': `
     import * as ui from 'ui';
+    import { Nav } from 'shop/Nav';
     import 'theme';
     import './other-main.js';
-    import('shop/Cart').then((cart) => console.log(cart, ui.render));`,
-  'plain.js': `console.log('plain');`,
-  ...esm(`export const one = 'one'; export const two = 'two';`)('lib'),
-  ...esm(`export { two as widget } from 'lib';`, { peerDependencies: { lib: '^1.0.0' } })(
-    'widgets'
+    import('shop/Cart').then((cart) => console.log(cart, Nav, ui.render));`,
+  'plain.js': `import('shop/Nav').then(console.log);`,
+  ...pkg('lib', manifest, {
+    'index.js': `export const one = 'one'; export const two = 'two';`,
+  }),
+  ...pkg(
+    'widgets',
+    { ...manifest, peerDependencies: { lib: '^1.0.0' } },
+    { 'index.js': `export { two as widget } from 'lib';` }
   ),
-  ...esm(`export const render = 1;`, {}, 'packages')('ui'),
-  ...esm(`import { render } from 'ui'; console.log(render);`, {}, 'packages')('theme'),
+  ...pkg('ui', manifest, { 'index.js': `export const render = 1;` }, 'packages'),
+  ...pkg(
+    'theme',
+    manifest,
+    { 'index.js': `import { render } from 'ui'; console.log(render);` },
+    'packages'
+  ),
 };
 
 const remotes = {
@@ -100,6 +102,10 @@ const edits: Record<string, Edit> = {
     files: { 'packages/ui/index.js': `import 'theme'; export const render = 1;` },
   },
   'shares fewer packages': { config: host, options: { shared: { ui: version } } },
+  'uses a remote with the name of a package': {
+    config: host,
+    options: { remotes: { ...remotes, theme: remotes.shop } },
+  },
   'starts at a file that it already used': {
     config: entryHost,
     files: { 'index.html': '<script type="module" src="/other-main.js"></script>' },
@@ -116,13 +122,6 @@ const edits: Record<string, Edit> = {
   },
 };
 
-function sortDeep(value: unknown): unknown {
-  if (Array.isArray(value))
-    return value.map(sortDeep).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
-  if (!value || typeof value !== 'object') return value;
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, sortDeep(item)]));
-}
-
 async function createApp(files: Files = {}) {
   const { createProject } = await createWorkspace();
   const root = await createProject('app', {
@@ -132,8 +131,14 @@ async function createApp(files: Files = {}) {
 
   async function build(
     config: Options | Options[],
-    { cache, frameworkEntry }: { cache?: boolean; frameworkEntry?: string } = {}
+    {
+      cache,
+      frameworkEntry,
+      sameProcess,
+    }: { cache?: boolean; frameworkEntry?: string; sameProcess?: boolean } = {}
   ) {
+    // A new process has no state of earlier builds.
+    if (!sameProcess) vi.resetModules();
     const { federation } = await import('../src/index');
     const transformed: string[] = [];
     const { output } = getBuildOutput(
@@ -169,9 +174,10 @@ async function createApp(files: Files = {}) {
     const files = Object.fromEntries(
       output.map((file) => {
         const content = file.type === 'chunk' ? file.code : file.source;
-        // The order of the remotes in a manifest differs between builds.
-        const isManifest = /^mf-.*\.json$/.test(file.fileName);
-        return [file.fileName, isManifest ? sortDeep(JSON.parse(String(content))) : content];
+        if (!/^mf-.*\.json$/.test(file.fileName)) return [file.fileName, content];
+        const { remotes, ...stats } = JSON.parse(String(content));
+        // The order of the remotes differs between builds.
+        return [file.fileName, { ...stats, remotes: new Set(remotes) }];
       })
     );
     return { files, transformed };
@@ -181,17 +187,11 @@ async function createApp(files: Files = {}) {
 }
 
 describe.skipIf(!('rolldownVersion' in vite))('persistent cache', () => {
-  // A new process has no state of earlier builds.
-  const startProcess = () => vi.resetModules();
-
   it.each(Object.entries(configs))('restores the build of a %s', async (_, config) => {
     const { build } = await createApp();
 
-    startProcess();
     const uncached = await build(config);
-    startProcess();
     const cold = await build(config, { cache: true });
-    startProcess();
     const warm = await build(config, { cache: true });
 
     expect(cold.files).toEqual(uncached.files);
@@ -205,10 +205,8 @@ describe.skipIf(!('rolldownVersion' in vite))('persistent cache', () => {
   it('restores a build of a process that built more than once', async () => {
     const { build } = await createApp();
 
-    startProcess();
     const uncached = await build(host);
-    await build(host, { cache: true });
-    startProcess();
+    await build(host, { cache: true, sameProcess: true });
     const warm = await build(host, { cache: true });
 
     expect(warm.files).toEqual(uncached.files);
@@ -218,16 +216,13 @@ describe.skipIf(!('rolldownVersion' in vite))('persistent cache', () => {
     'updates an app that %s',
     async (_, { config, frameworkEntry, before, files = {}, remove, options }) => {
       const { root, build } = await createApp(before);
-      startProcess();
       await build(config, { frameworkEntry, cache: true });
 
       await writeFiles(root, files);
       if (remove) await rm(path.join(root, remove));
       const edited = { ...config, ...options };
 
-      startProcess();
       const warm = await build(edited, { frameworkEntry, cache: true });
-      startProcess();
       const uncached = await build(edited, { frameworkEntry });
       expect(warm.files).toEqual(uncached.files);
     }
@@ -240,14 +235,11 @@ describe.skipIf(!('rolldownVersion' in vite))('persistent cache', () => {
     });
     await rm(path.join(root, 'index.html'));
     const options = { frameworkEntry: 'main.js' };
-    startProcess();
     await build(entryHost, { ...options, cache: true });
 
     await writeFiles(root, { 'main.js': `import './client.js';` });
 
-    startProcess();
     const warm = await build(entryHost, { ...options, cache: true });
-    startProcess();
     const uncached = await build(entryHost, options);
     expect(warm.files).toEqual(uncached.files);
   });

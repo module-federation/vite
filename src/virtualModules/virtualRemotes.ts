@@ -83,16 +83,6 @@ export function invalidateServerRemote(
   }
 }
 
-export function getOwnedRemoteRequest(
-  id: string,
-  options: NormalizedModuleFederationOptions
-): string | undefined {
-  const name = VirtualModule.findName(LOAD_REMOTE_TAG, id);
-  const suffix = `${MF_OWNER_INFIX}${getLocalOwnerId(options)}`;
-  if (!name?.endsWith(suffix)) return;
-  return name.slice(0, -suffix.length).replace(/__mf_consumer__\w+$/, '');
-}
-
 export function getRemoteRequest(id: string): string | undefined {
   const virtual = VirtualModule.findById(id);
 

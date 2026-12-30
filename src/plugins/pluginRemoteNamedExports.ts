@@ -618,11 +618,6 @@ function collectFromRegex(
   return result.length > 0 ? result : undefined;
 }
 
-interface RemoteUsage {
-  static: string[];
-  dynamic: string[];
-}
-
 // ── Plugin factory ────────────────────────────────────────────────
 
 export function pluginRemoteNamedExports(options: NormalizedModuleFederationOptions): VitePlugin {
@@ -649,15 +644,7 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
     );
   }
 
-  const usageMetaKey = `module-federation:remotes:${getFederationScopeKey(options)}`;
-  function markRemotes(usage: RemoteUsage) {
-    for (const source of usage.static) markStaticRemote(source, options);
-    for (const source of usage.dynamic) {
-      const remoteName = remoteNames.find((name) => isRemoteSpecifier(source, [name]));
-      if (remoteName) addUsedRemote(remoteName, source, options);
-      markDynamicRemote(source, options);
-    }
-  }
+  const dynamicRemotesMetaKey = `module-federation:dynamic-remotes:${getFederationScopeKey(options)}`;
 
   return {
     name: 'module-federation-remote-named-exports',
@@ -674,8 +661,11 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
     },
     options(inputOptions) {
       return restoreCachedModules(inputOptions, ({ meta }) => {
-        const usage: RemoteUsage | undefined = meta[usageMetaKey];
-        if (usage) markRemotes(usage);
+        for (const source of meta[dynamicRemotesMetaKey] ?? []) {
+          const remoteName = remoteNames.find((name) => isRemoteSpecifier(source, [name]))!;
+          addUsedRemote(remoteName, source, options);
+          markDynamicRemote(source, options);
+        }
       });
     },
     transform: {
@@ -704,17 +694,11 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
         }
         const matchesRemoteImport = (source: string) =>
           !resolvedElsewhere.has(source) && isRemoteImport(source, id);
-        const usage: RemoteUsage = { static: [], dynamic: [] };
         for (const { kind, source, typeOnly } of descriptors) {
           if (kind === 'static' && !typeOnly && matchesRemoteImport(source)) {
-            usage.static.push(source);
+            markStaticRemote(source, options);
           }
         }
-        const withUsage = <T extends object>(result?: T) => {
-          if (usage.static.length + usage.dynamic.length === 0) return result;
-          markRemotes(usage);
-          return { ...result, meta: { [usageMetaKey]: usage } };
-        };
 
         let imports: ImportInfo[] | undefined;
 
@@ -722,15 +706,14 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
           const ast = this.parse(code);
           imports = await collectFromAST(ast, code, matchesRemoteImport, collectLocalDynamic);
         } catch {
-          if ((id.includes('.vue') || id.includes('.svelte')) && /^\s*</.test(code))
-            return withUsage();
+          if ((id.includes('.vue') || id.includes('.svelte')) && /^\s*</.test(code)) return;
           // this.parse() delegates to acorn which does not support TypeScript
           // syntax (import type, interfaces, generics, etc.). Fall back to a
           // targeted scanner so TS/TSX consumer files are still transformed.
           imports = collectFromRegex(code, matchesRemoteImport, collectLocalDynamic);
         }
 
-        if (!imports) return withUsage();
+        if (!imports) return;
         for (const localImport of imports) {
           if (localImport.kind !== 'local-dynamic') continue;
           markNotCacheable(this);
@@ -748,8 +731,11 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
             { followDynamicImports: false, cache: remoteDependencyCache }
           );
         }
+        const dynamicRemotes: string[] = [];
         for (const remoteImport of imports) {
-          if (remoteImport.kind === 'dynamic') usage.dynamic.push(remoteImport.source);
+          if (remoteImport.kind !== 'dynamic') continue;
+          markDynamicRemote(remoteImport.source, options);
+          dynamicRemotes.push(remoteImport.source);
         }
         // Server and dev wrappers have recovery and HMR paths of their own.
         const isBuild = viteConfig?.command === 'build';
@@ -764,7 +750,7 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
           usesReactRefresh,
           isBrowserBuild ? (source) => getRemoteImportCode(source, options) : undefined
         );
-        return withUsage(result);
+        return result && { ...result, meta: { [dynamicRemotesMetaKey]: dynamicRemotes } };
       },
     },
   };

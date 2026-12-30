@@ -20,8 +20,15 @@ import {
   loadReactIslandConsumerModule,
   resolveReactIslandConsumerId,
 } from '../utils/reactIsland';
-import { addUsedRemote, getRemoteVirtualModule } from '../virtualModules';
-import { getOwnedRemoteRequest } from '../virtualModules/virtualRemotes';
+import {
+  LOAD_REMOTE_TAG,
+  addUsedRemote,
+  getRemoteVirtualModule,
+  markStaticRemote,
+} from '../virtualModules';
+import { getLocalOwnerId } from '../virtualModules/virtualModuleScope';
+import VirtualModule, { MF_OWNER_INFIX } from '../utils/VirtualModule';
+import { isRemoteSpecifier } from '../utils/hostProvidesAllShared';
 import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
 import { getTargetEnvironment } from '../virtualModules/targetEnvironment';
 import type { HookContext, ViteConfig, VitePlugin } from '../utils/viteTypes';
@@ -58,10 +65,18 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
     (remoteAlias) => new RegExp(`^${escapeRegExp(remoteAlias)}(?:[/?]|$)`)
   );
 
-  const findRemoteAlias = (source: string) =>
-    Object.keys(remotes).find((alias) => source === alias || source.startsWith(`${alias}/`));
-
-  function registerRemote(pluginContext: HookContext, source: string, remoteName: string) {
+  function resolveRemoteId(
+    pluginContext: HookContext,
+    source: string,
+    importer: string | undefined,
+    remoteName: string
+  ) {
+    if (source === remoteName) {
+      const installedPackageEntry = getInstalledPackageEntry(source, { cwd: root });
+      if (installedPackageEntry && (importer === undefined || isNodeModulesImporter(importer))) {
+        return installedPackageEntry;
+      }
+    }
     const consumer = resolveRemoteConsumer(pluginContext, hasMultiEnvironment);
     const remoteModule = getRemoteVirtualModule(
       source,
@@ -76,21 +91,6 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
     // Rolldown lazy-compilation wrapper (Vite bundled dev) re-resolving this
     // id registers the module under the id the importer already holds.
     return remoteModule.getResolvedId();
-  }
-
-  function resolveRemoteId(
-    pluginContext: HookContext,
-    source: string,
-    importer: string | undefined,
-    remoteName: string
-  ) {
-    if (source === remoteName) {
-      const installedPackageEntry = getInstalledPackageEntry(source, { cwd: root });
-      if (installedPackageEntry && (importer === undefined || isNodeModulesImporter(importer))) {
-        return installedPackageEntry;
-      }
-    }
-    return registerRemote(pluginContext, source, remoteName);
   }
 
   return {
@@ -138,17 +138,23 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
         }
 
         if (!filterId(source)) return;
-        const remoteAlias = findRemoteAlias(source);
-        if (remoteAlias) return resolveRemoteId(this, source, importer, remoteAlias);
+        for (const remoteAlias of Object.keys(remotes)) {
+          if (source !== remoteAlias && !source.startsWith(`${remoteAlias}/`)) continue;
+          return resolveRemoteId(this, source, importer, remoteAlias);
+        }
       },
     },
 
     options(inputOptions) {
-      return restoreCachedModules(inputOptions, ({ importedIds, dynamicallyImportedIds }) => {
+      const ownerSuffix = `${MF_OWNER_INFIX}${getLocalOwnerId(options)}`;
+      return restoreCachedModules(inputOptions, ({ id, importedIds, dynamicallyImportedIds }) => {
         for (const importedId of [...importedIds, ...dynamicallyImportedIds]) {
-          const source = getOwnedRemoteRequest(importedId, options);
-          const remoteAlias = source && findRemoteAlias(source);
-          if (remoteAlias) registerRemote(this, source, remoteAlias);
+          const name = VirtualModule.findName(LOAD_REMOTE_TAG, importedId);
+          if (!name?.endsWith(ownerSuffix)) continue;
+          const source = name.slice(0, -ownerSuffix.length).replace(/__mf_consumer__\w+$/, '');
+          const remoteAlias = Object.keys(remotes).find((key) => isRemoteSpecifier(source, [key]))!;
+          resolveRemoteId(this, source, id, remoteAlias);
+          if (importedIds.includes(importedId)) markStaticRemote(source, options);
         }
       });
     },

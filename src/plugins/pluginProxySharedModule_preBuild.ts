@@ -537,7 +537,8 @@ export function isSharedPackageRuntimeDependency(
   dependency: string,
   conditions?: readonly string[]
 ): boolean {
-  const installed = getSharedPackageJson(sharedKey);
+  const sharedPackage = getPackageName(sharedKey);
+  const installed = getInstalledPackageJson(sharedPackage, { packageName: sharedPackage });
   // An installed package imports a workspace package only if a manifest declares it.
   if (
     installed &&
@@ -545,21 +546,25 @@ export function isSharedPackageRuntimeDependency(
     !isSharedPackageDependency(sharedKey, dependency)
   )
     return false;
-  const result = getSharedPackageRuntimeDependencies(sharedKey, conditions);
+  const result = getSharedPackageRuntimeDependencies(sharedKey, installed, conditions);
   return (
     result.dependencies.has(dependency) ||
     (!result.complete && isSharedPackageDependency(sharedKey, dependency))
   );
 }
 
-function getSharedPackageJson(sharedKey: string) {
+function getWorkspacePackageJson(sharedKey: string) {
   const packageName = getPackageName(sharedKey);
-  return getInstalledPackageJson(packageName, { packageName });
+  const installed = getInstalledPackageJson(packageName, { packageName });
+  return installed && !isNodeModulePath(installed.dir) ? installed : undefined;
 }
 
-function getSharedPackageRuntimeDependencies(sharedKey: string, conditions?: readonly string[]) {
+function getSharedPackageRuntimeDependencies(
+  sharedKey: string,
+  installed: ReturnType<typeof getInstalledPackageJson>,
+  conditions?: readonly string[]
+) {
   const sharedPackage = getPackageName(sharedKey);
-  const installed = getSharedPackageJson(sharedKey);
   const cacheKey = `${getPackageDetectionCwd()}\0${sharedKey}\0${JSON.stringify(conditions ?? null)}`;
   let result = sharedRuntimeDependencyCache.get(cacheKey);
   if (!result) {
@@ -678,22 +683,11 @@ export function proxySharedModule(options: {
     addUsedShares(shareSource, federationOptions);
     writeLocalSharedImportMap(federationOptions);
   };
-  const registerSharedImport = (shareSource: string, key: string, aliasedImport?: string) => {
-    if (materializedLoadShareSources.has(shareSource)) return;
-    materializeLoadShare(shareSource, key);
-    for (const observe of (_config && sharedImportObservers.get(_config)) || []) {
-      if (observe !== observeSharedImport) observe(shareSource, aliasedImport);
-    }
-  };
   const recordSharedExports = (usages: SharedExportUsage[] = []) => {
     for (const { sharedKey, request, exports } of usages) {
       if (exports) recordTreeShakingExports(sharedKey, exports, request, federationOptions);
       else markTreeShakingPackageUnsafe(sharedKey, request, federationOptions);
     }
-  };
-  const isWorkspaceShare = (key: string) => {
-    const installed = getSharedPackageJson(getSharedRequest(key, shared[key]));
-    return !!installed && !isNodeModulePath(installed.dir);
   };
   const observeSharedImport: SharedImportObserver = (shareSource, aliasedImport) => {
     const key = findSharedKey(shareSource, shared);
@@ -899,17 +893,17 @@ export function proxySharedModule(options: {
       options(inputOptions) {
         return addCacheKeyInput(inputOptions, () => {
           const conditions = getEnvironment(this).exportConditions;
-          return Object.keys(shared)
-            .filter(isWorkspaceShare)
-            .map((key) => {
-              const request = getSharedRequest(key, shared[key]);
-              const { dependencies, complete } = getSharedPackageRuntimeDependencies(
-                request,
-                conditions
-              );
-              const { exports } = getSharedPackageJson(request)!.packageJson;
-              return [request, exports, [...dependencies].sort(), complete];
-            });
+          return Object.entries(shared).map(([key, share]) => {
+            const request = getSharedRequest(key, share);
+            const installed = getWorkspacePackageJson(request);
+            if (!installed) return;
+            const { dependencies, complete } = getSharedPackageRuntimeDependencies(
+              request,
+              installed,
+              conditions
+            );
+            return [request, installed.packageJson.exports, [...dependencies].sort(), complete];
+          });
         });
       },
       buildStart() {
@@ -1090,7 +1084,7 @@ export function proxySharedModule(options: {
             const importerIsUnsharedWorkspacePackage =
               !isNodeModulePath(importer!) && !isConfiguredSharedPackage(importerPackage, shared);
             const request = getSharedRequest(key, shared[key]);
-            if (request.endsWith('/') && isWorkspaceShare(key)) markNotCacheable(this);
+            if (request.endsWith('/') && getWorkspacePackageJson(request)) markNotCacheable(this);
             const runtimeDependencyRequest =
               request.endsWith('/') && matchesSharedSource(sharedSource, key, shared[key])
                 ? sharedSource
@@ -1156,7 +1150,12 @@ export function proxySharedModule(options: {
           if (aliasedShareSources.has(shareSource) || !isPackageNameDecodable(shareSource)) {
             markNotCacheable(this);
           }
-          registerSharedImport(shareSource, key, aliasedImport);
+          if (!materializedLoadShareSources.has(shareSource)) {
+            materializeLoadShare(shareSource, key);
+            for (const observe of (_config && sharedImportObservers.get(_config)) || []) {
+              if (observe !== observeSharedImport) observe(shareSource, aliasedImport);
+            }
+          }
           if (
             shared[key].shareConfig.import === false &&
             resolveOptions.custom?.['node-resolve']?.isRequire
@@ -1171,11 +1170,12 @@ export function proxySharedModule(options: {
         return restoreCachedModules(inputOptions, (module) => {
           for (const importedId of [...module.importedIds, ...module.dynamicallyImportedIds]) {
             const shareSource = getOwnedCachedLoadSharePkg(importedId, federationOptions);
-            const key = shareSource && findSharedKey(shareSource, shared);
-            if (!key) continue;
+            if (!shareSource) continue;
             if (!isServerBuildContext(this, _config))
               addBundledPackage(module.id, federationOptions);
-            registerSharedImport(shareSource, key);
+            observeSharedImport(shareSource, undefined);
+            for (const observe of (_config && sharedImportObservers.get(_config)) || [])
+              observe(shareSource, undefined);
           }
           recordSharedExports(module.meta[usageMetaKey]);
         });
