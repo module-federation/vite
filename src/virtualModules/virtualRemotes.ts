@@ -69,6 +69,13 @@ export function getRemoteVirtualModule(
   return instanceCache.get(cacheKey)!;
 }
 
+export function getServerRemoteWrappers(options: NormalizedModuleFederationOptions) {
+  return [...(cacheRemoteMap.get(options)?.values() ?? [])].flatMap((virtual) => {
+    const { consumer, remote } = remoteModuleMetadata.get(virtual)!;
+    return consumer === 'server' ? { id: virtual.getResolvedId(), remote } : [];
+  });
+}
+
 export function getRemoteRequest(id: string): string | undefined {
   const virtual = VirtualModule.findById(id);
 
