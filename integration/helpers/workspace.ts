@@ -79,7 +79,8 @@ export async function createWorkspace() {
   onTestFinished(async () => {
     setPackageDetectionCwd(previousCwd);
     if (process.env.KEEP_FIXTURES) console.log(`Kept ${workspace}`);
-    else await rm(workspace, { recursive: true, force: true });
+    // Vite can still write to its cache after a server closed during the dependency optimization.
+    else await rm(workspace, { recursive: true, force: true, maxRetries: 5 });
   });
 
   return {

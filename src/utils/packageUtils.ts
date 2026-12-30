@@ -3,6 +3,7 @@ import { createRequire } from 'module';
 import * as path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import { normalizePathForImport } from './buildPaths';
+import { getContainerScope } from './containerScope';
 import { sha256 } from './hash';
 import { createModuleFederationError, mfWarn } from './logger';
 import type { ShareItem } from './normalizeModuleFederationOptions';
@@ -20,7 +21,6 @@ export type PackageJson = Record<string, unknown> &
   > & { peerDependenciesMeta?: Record<string, unknown> };
 
 const dependencyPresenceCache = new Map<string, boolean>();
-let packageDetectionCwd: string | undefined;
 
 function getDependencyCacheKey(cwd: string, dependencyName: string) {
   return `${cwd}:${dependencyName}`;
@@ -46,11 +46,11 @@ const pnpmStorePackageIndexCache = new Map<string, Map<string, string[]>>();
 export const localSourcePackages = new Set<string>();
 
 export function setPackageDetectionCwd(cwd: string) {
-  packageDetectionCwd = cwd;
+  getContainerScope().packageDetectionCwd = cwd;
 }
 
 export function getPackageDetectionCwd() {
-  return packageDetectionCwd || process.cwd();
+  return getContainerScope().packageDetectionCwd || process.cwd();
 }
 
 export function resolveImportPath(specifier: string): string {
@@ -1144,7 +1144,7 @@ export function isNuxtProjectRoot(root: string): boolean {
 
 export function hasPackageDependency(
   dependencyName: string,
-  cwd = packageDetectionCwd || process.cwd()
+  cwd = getPackageDetectionCwd()
 ): boolean {
   const cacheKey = getDependencyCacheKey(cwd, dependencyName);
   const cached = dependencyPresenceCache.get(cacheKey);

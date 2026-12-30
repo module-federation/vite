@@ -26,7 +26,10 @@ export interface NormalizedShared {
   [key: string]: ShareItem;
 }
 export type NormalizedRemote = RemoteObjectConfig &
-  Required<Pick<RemoteObjectConfig, 'type' | 'entryGlobalName' | 'shareScope'>>;
+  Required<Pick<RemoteObjectConfig, 'type' | 'entryGlobalName' | 'shareScope'>> & {
+    /** Runs inside this dev server or its host, through `experiments.localRemotes`. */
+    isLocal?: boolean;
+  };
 export interface RemoteObjectConfig {
   type?: string;
   name: string;
@@ -743,6 +746,12 @@ export interface PluginExperimentsOptions {
    * scan, which is also the fallback if the native scan fails.
    */
   rolldownNativeScan?: boolean;
+  /**
+   * Remotes to run from source inside this host's dev server, on its port: names from `remotes`
+   * with a directory that has a `vite.config`, relative to the Vite root. Other remotes keep their
+   * configured `entry`. Applies to `vite dev` only.
+   */
+  localRemotes?: Record<string, string>;
 }
 
 export type SsrEntryLoaderStrategy = 'temp-file' | 'vm';
@@ -786,7 +795,10 @@ export type SsrEntryLoaderConfig = {
   fetchMaxBytes?: number;
 };
 
-type NormalizedExperimentsOptions = Required<Omit<PluginExperimentsOptions, 'ssrMode'>> &
+// `localRemotes` is not kept, because the hash of the options names the generated modules of builds.
+type NormalizedExperimentsOptions = Required<
+  Omit<PluginExperimentsOptions, 'ssrMode' | 'localRemotes'>
+> &
   Pick<PluginExperimentsOptions, 'ssrMode'>;
 
 export interface NormalizedModuleFederationOptions extends Omit<

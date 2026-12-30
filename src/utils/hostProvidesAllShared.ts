@@ -175,6 +175,7 @@ const IGNORED_EXPERIMENTS = [
   'provideExternalRuntime',
   'ssrMode',
   'rolldownNativeScan',
+  'localRemotes',
 ] as const;
 /** Per-share options: version negotiation, aliasing and fallbacks do not exist in this mode. */
 const IGNORED_SHARE_OPTIONS = [

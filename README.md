@@ -606,6 +606,33 @@ The flag only applies to `vite dev`.
 
 The flag is experimental because it uses Rolldown's experimental `scan` API.
 
+## Local remotes in the host's dev server (`experiments.localRemotes`)
+
+`experiments.localRemotes` runs the Vite dev servers of remotes inside the host's, on the same port:
+
+```ts
+federation({
+  name: "host",
+  remotes: {
+    catalog: { type: "module", name: "catalog", entry: "https://cdn.example.com/catalog/remoteEntry.js" },
+    cart: { type: "module", name: "cart", entry: "https://cdn.example.com/cart/remoteEntry.js" },
+  },
+  dev: { remoteHmr: true },
+  experiments: {
+    // Directories with a `vite.config`, relative to the Vite root of the host.
+    localRemotes: { catalog: "../catalog" },
+  },
+});
+```
+
+`vite dev` loads `catalog` from source and `cart` from its `entry`. Build and preview ignore the option. Local remotes need no CORS, `server.origin` or port settings.
+
+- The host's Vite runs all local remotes, with the host's `mode`, `process.cwd()` and `process.env`.
+- `base` and the address, `cors`, `allowedHosts` and `proxy` settings of a remote's `server` do not apply. Add its proxies to the host.
+- A local remote that other local remotes use is local for them too, when the host lists it. Their own `localRemotes` are ignored.
+- SSR and types (`dts`) use the configured `entry`.
+- `experimental.bundledDev`, `experiments.hostProvidesAllShared` and a host in middleware mode without `server.middlewareMode.server` are not supported.
+
 ## Chunk import map (`build.chunkImportMap`, Vite 8.1+)
 
 With [`build.chunkImportMap`](https://vite.dev/config/build-options.html#build-chunkimportmap), an edited module renames only its own chunk, so the other chunks of a remote stay cached after a redeploy. Hosts and remotes can enable it independently of each other.

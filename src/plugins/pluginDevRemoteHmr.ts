@@ -126,6 +126,14 @@ function resolveHmrStrategy(
   return hasCrossFederationHmr(plugins) ? 'native' : 'full-reload';
 }
 
+/** Whether remote file changes reload the page instead of going through a framework's HMR. */
+export function usesFullReload(
+  { dev }: NormalizedModuleFederationOptions,
+  plugins: readonly VitePluginLike[]
+): boolean {
+  return isRemoteHmrEnabled(dev) && resolveHmrStrategy(dev, plugins) === 'full-reload';
+}
+
 export function shouldIgnoreFile(file: string, options: NormalizedModuleFederationOptions) {
   return (
     file.includes('/node_modules/') ||

@@ -11,6 +11,7 @@ import pluginChunkImportMap from './plugins/pluginChunkImportMap';
 import pluginDevRemoteHmr, { shouldIgnoreFile } from './plugins/pluginDevRemoteHmr';
 import pluginExternalRuntimeCore from './plugins/pluginExternalRuntimeCore';
 import pluginLazyConsumeOnlyShares from './plugins/pluginLazyConsumeOnlyShares';
+import pluginLocalRemotes from './plugins/pluginLocalRemotes';
 import pluginManifest from './plugins/pluginMFManifest';
 import pluginModuleParseEnd, {
   createModuleParseController,
@@ -33,6 +34,7 @@ import { pluginSSRRemoteEntry } from './plugins/pluginSSRRemoteEntry';
 import pluginVarRemoteEntry from './plugins/pluginVarRemoteEntry';
 import pluginSsrRuntimeInit from './plugins/pluginSsrRuntimeInit';
 import aliasToArrayPlugin from './utils/aliasToArrayPlugin';
+import { bindContainerScope } from './utils/containerScope';
 import { watchFileEvents } from './utils/devServerHost';
 import { escapeRegExp } from './utils/regexEscape';
 import { isServerContext } from './utils/remoteConsumerTarget';
@@ -1018,14 +1020,15 @@ function createEarlyVirtualModulesPlugin(
           // Many imports resolve to the same wrapper during one optimization pass.
           // Start fresh on the next pass; load hooks still refresh environment-specific code.
           const preparedShares = new Map<string, ShareItem>();
-          const writeSharedModules = (source: string, shareItem: ShareItem) => {
+          const writeSharedModules = bindContainerScope((source: string, shareItem: ShareItem) => {
             if (preparedShares.get(source) === shareItem) return;
             writeLoadShareModule(source, shareItem, _command, options);
             if (shareItem.shareConfig.import !== false) {
               writePreBuildLibPath(source, shareItem, options);
             }
             preparedShares.set(source, shareItem);
-          };
+          });
+          const isSharedDependency = bindContainerScope(isSharedPackageDependency);
           if (isRolldown) {
             optimizeDeps.rolldownOptions ??= {};
             const optimizerPlugins = [optimizeDeps.rolldownOptions.plugins ?? []].flat();
@@ -1070,7 +1073,7 @@ function createEarlyVirtualModulesPlugin(
                   !reactDomSelfReference &&
                   ((importerPackage === getPackageName(key) &&
                     keepsOwnPackageEdge(source, importer, key, shared, root)) ||
-                    (importerPackage && isSharedPackageDependency(key, importerPackage)))
+                    (importerPackage && isSharedDependency(key, importerPackage)))
                 )
                   return;
                 if (isAssetLikeImport(source)) return;
@@ -1142,7 +1145,7 @@ function createEarlyVirtualModulesPlugin(
                     keepsOwnPackageEdge(args.path, args.importer, key, shared, root)
                   )
                     return;
-                  if (importerPackage && isSharedPackageDependency(key, importerPackage)) return;
+                  if (importerPackage && isSharedDependency(key, importerPackage)) return;
                   addUsedShares(args.path, options);
                   addBundledPackage(args.importer, options);
                   if (args.kind === 'import-statement' || args.kind === 'dynamic-import') {
@@ -2193,6 +2196,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       },
     },
     ...loadPluginDts(options),
+    ...pluginLocalRemotes(options, mfUserOptions.experiments?.localRemotes),
     pluginDevRemoteHmr(options),
     {
       // Some frameworks (e.g. TanStack Start) assume the bundle has exactly one

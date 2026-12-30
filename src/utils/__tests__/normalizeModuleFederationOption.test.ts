@@ -9,6 +9,7 @@ import {
   resolveSharedVersions,
 } from '../normalizeModuleFederationOptions';
 import { getInstalledPackageJson, setPackageDetectionCwd } from '../packageUtils';
+import { getFederationScopeKey } from '../../virtualModules/virtualModuleScope';
 
 const { mfErrorSpy, mfWarnSpy } = vi.hoisted(() => ({
   mfErrorSpy: vi.fn(),
@@ -31,6 +32,16 @@ describe('normalizeModuleFederationOption', () => {
     name: 'test-module',
     shareStrategy: 'loaded-first',
   };
+
+  it('keeps experiments.localRemotes out of the names of generated modules', () => {
+    const options = normalizeModuleFederationOptions(minimalOptions);
+    const local = normalizeModuleFederationOptions({
+      ...minimalOptions,
+      experiments: { localRemotes: { catalog: '../catalog' } },
+    });
+
+    expect(getFederationScopeKey(local)).toBe(getFederationScopeKey(options));
+  });
 
   it('should set default values', () => {
     expect(normalizeModuleFederationOptions(minimalOptions)).toEqual({
