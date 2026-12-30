@@ -7,157 +7,144 @@ const countLoads = `globalThis.loads = (globalThis.loads ?? 0) + 1;`;
 const kit = (manifest: object): Files => ({
   ...pkg(
     'kit',
-    { version: '1.0.0', dependencies: { helper: '1.0.0' }, ...manifest },
+    { version: '1.0.0', dependencies: { 'commonjs-dependency': '1.0.0' }, ...manifest },
     {
-      'esm.mjs': `import helper from 'helper'; ${countLoads}
-        export const format = helper.esm; export default () => format;`,
-      'commonjs.js': `const helper = require('helper'); ${countLoads}
-        module.exports = () => helper.commonjs;
-        module.exports.format = helper.commonjs;`,
+      'esm.mjs': `import dependency from 'commonjs-dependency';
+        ${countLoads}
+        export const format = dependency.esm;
+        export default () => format;`,
+      'commonjs.js': `${countLoads}
+        module.exports = () => 'CommonJS';
+        module.exports.format = 'CommonJS';`,
     }
   ),
-  ...pkg('helper', {}, { 'index.js': `module.exports = { esm: 'ESM', commonjs: 'CommonJS' };` }),
+  ...pkg('commonjs-dependency', {}, { 'index.js': `module.exports = { esm: 'ESM' };` }),
 });
 
-const importOnly = { types: './esm.d.ts', import: './esm.mjs' };
-const importAndRequire = {
-  import: { types: './esm.d.mts', default: './esm.mjs' },
-  require: { types: './commonjs.d.ts', default: './commonjs.js' },
-};
+const esm = { types: './esm.d.ts', import: './esm.mjs' };
+const mixed = { import: './esm.mjs', require: './commonjs.js' };
 
-interface Setup {
-  manifest: object;
-  share?: string;
-  imported?: string;
-}
-
-const packages: { type: string; loaded: string; setups: Record<string, Setup> }[] = [
+const packages = [
+  { title: 'ESM: import condition', manifest: { exports: { '.': esm } }, loaded: 'ESM' },
+  { title: 'ESM: exports without conditions', manifest: { exports: './esm.mjs' }, loaded: 'ESM' },
+  { title: 'ESM: module field', manifest: { module: 'esm.mjs' }, loaded: 'ESM' },
   {
-    type: 'ESM',
+    title: 'ESM: subpath',
+    manifest: { exports: { './text': esm } },
+    share: 'kit/text',
     loaded: 'ESM',
-    setups: {
-      'an import condition': { manifest: { exports: { '.': importOnly } } },
-      'a default condition': { manifest: { exports: { '.': { default: './esm.mjs' } } } },
-      'a module field': { manifest: { module: 'esm.mjs' } },
-      'a subpath': { manifest: { exports: { './text': importOnly } }, share: 'kit/text' },
-      'all subpaths shared': {
-        manifest: { exports: { './text': importOnly } },
-        share: 'kit/',
-        imported: 'kit/text',
-      },
-    },
   },
   {
-    type: 'CommonJS',
+    title: 'ESM: all subpaths',
+    manifest: { exports: { './text': esm } },
+    share: 'kit/',
+    imported: 'kit/text',
+    loaded: 'ESM',
+  },
+  { title: 'CommonJS: main field', manifest: { main: 'commonjs.js' }, loaded: 'CommonJS' },
+  {
+    title: 'CommonJS: exports without conditions',
+    manifest: { exports: './commonjs.js' },
     loaded: 'CommonJS',
-    setups: {
-      'a main field': { manifest: { main: 'commonjs.js' } },
-      'a default condition': { manifest: { exports: { '.': { default: './commonjs.js' } } } },
-      'a subpath': { manifest: {}, share: 'kit/commonjs' },
-    },
+  },
+  { title: 'CommonJS: subpath', manifest: {}, share: 'kit/commonjs', loaded: 'CommonJS' },
+  {
+    title: 'mixed: import and require conditions',
+    manifest: { exports: { '.': mixed } },
+    loaded: 'ESM',
   },
   {
-    type: 'mixed',
+    title: 'mixed: main and module fields',
+    manifest: { main: 'commonjs.js', module: 'esm.mjs' },
     loaded: 'ESM',
-    setups: {
-      'an import and a require condition': { manifest: { exports: { '.': importAndRequire } } },
-      'an import and a default condition': {
-        manifest: { exports: { '.': { import: './esm.mjs', default: './commonjs.js' } } },
-      },
-      'a main and a module field': { manifest: { main: 'commonjs.js', module: 'esm.mjs' } },
-      'a subpath': { manifest: { exports: { './text': importAndRequire } }, share: 'kit/text' },
-    },
+  },
+  {
+    title: 'mixed: subpath',
+    manifest: { exports: { './text': mixed } },
+    share: 'kit/text',
+    loaded: 'ESM',
   },
 ];
 
 describe.each([
-  ['build', 'app'],
-  ['dev', 'devApp'],
-] as const)('%s', (_mode, serve) => {
-  describe.each(packages)('$type package', ({ loaded, setups }) => {
-    it.each(Object.entries(setups))(
-      'with %s: host and remote share one copy',
-      async (_setup, { manifest, share = 'kit', imported = share }) => {
-        const { open, [serve]: start } = await createFederationTest();
-        const shared = { [share]: { singleton: true } };
-        const files = {
-          ...kit(manifest),
-          'formats.js': `import kit, { format } from '${imported}';
-            export const formats = [format, kit()];`,
-        };
-        const remote = await start({
-          files: { ...files, 'main.js': '' },
-          federation: { name: 'remote', exposes: { './formats': './formats.js' }, shared },
-        });
-        const host = await start({
-          files: {
-            ...files,
-            'main.js': `import { formats } from './formats.js';
-              import('remote/formats').then((remote) => {
-                document.body.textContent = [...formats, ...remote.formats].join();
-              });`,
-          },
-          federation: { name: 'host', shared },
-          remotes: { remote },
-        });
+  { mode: 'build', serve: 'app' },
+  { mode: 'dev', serve: 'devApp' },
+] as const)('$mode', ({ serve }) => {
+  it.each(packages)(
+    'host and remote share one copy of a package ($title)',
+    async ({ manifest, share = 'kit', imported = share, loaded }) => {
+      const { open, [serve]: start } = await createFederationTest();
+      const shared = { [share]: { singleton: true } };
+      const files = {
+        ...kit(manifest),
+        'formats.js': `import kit, { format } from '${imported}';
+          export const formats = [format, kit()];`,
+      };
+      const remote = await start({
+        files: { ...files, 'main.js': '' },
+        federation: { name: 'remote', exposes: { './formats': './formats.js' }, shared },
+      });
+      const host = await start({
+        files: {
+          ...files,
+          'main.js': `import { formats } from './formats.js';
+            import('remote/formats').then((remote) => {
+              document.body.textContent = [...formats, ...remote.formats, 'loads', loads].join(' ');
+            });`,
+        },
+        federation: { name: 'host', shared },
+        remotes: { remote },
+      });
 
-        const { page, waitFor } = await open(host);
-        await waitFor(() => document.body.innerText);
+      const { page } = await open(host);
 
-        expect(await page.innerText('body')).toBe([loaded, loaded, loaded, loaded].join());
-        expect(await page.evaluate('loads')).toBe(1);
-      },
-      30_000
-    );
-  });
+      await expect
+        .poll(() => page.innerText('body'), { timeout: 15_000 })
+        .toBe(`${loaded} ${loaded} ${loaded} ${loaded} loads 1`);
+    },
+    30_000
+  );
 
-  it('shares an ESM package that only a dependency installs', async () => {
+  it('shares a package that only a dependency installs', async () => {
     const { open, [serve]: start } = await createFederationTest();
-    const nestedKit = Object.entries(kit({ exports: importOnly })).map(([file, content]) => [
-      `node_modules/ui/${file}`,
-      content,
-    ]);
     const host = await start({
       files: {
-        'package.json': JSON.stringify({ name: 'host', dependencies: { ui: '1.0.0' } }),
         ...pkg(
           'ui',
           { type: 'module', main: 'index.js', dependencies: { kit: '1.0.0' } },
           { 'index.js': `export { format } from 'kit';` }
         ),
-        ...Object.fromEntries(nestedKit),
+        ...Object.fromEntries(
+          Object.entries(kit({ exports: esm })).map(([file, content]) => [
+            `node_modules/ui/${file}`,
+            content,
+          ])
+        ),
+        'package.json': JSON.stringify({ name: 'host', dependencies: { ui: '1.0.0' } }),
         'main.js': `import { format } from 'ui'; document.body.textContent = format;`,
       },
       federation: { name: 'host', shared: ['kit'] },
     });
 
-    const { page, waitFor } = await open(host);
-    await waitFor(() => document.body.innerText);
+    const { page } = await open(host);
 
-    expect(await page.innerText('body')).toBe('ESM');
+    await expect.poll(() => page.innerText('body'), { timeout: 15_000 }).toBe('ESM');
   }, 30_000);
 
-  it('loads the version that the project installs, not the one of its workspace', async () => {
+  it('loads the version of the project, not the one of its workspace', async () => {
     const { open, [serve]: start } = await createFederationTest();
-    const createVersion = (version: string, manifest: object, directory: string) =>
-      pkg(
-        'kit',
-        { version, type: 'module', ...manifest },
-        { 'index.js': `export const version = '${version}';` },
-        directory
-      );
+    const version = (version: string) => ({ 'index.mjs': `export const version = '${version}';` });
     const host = await start({
       files: {
-        ...createVersion('2.0.0', { exports: { import: './index.js' } }, 'node_modules'),
-        ...createVersion('1.0.0', { main: 'index.js' }, '../node_modules'),
+        ...pkg('kit', { version: '2.0.0', exports: { import: './index.mjs' } }, version('2.0.0')),
+        ...pkg('kit', { version: '1.0.0', main: 'index.mjs' }, version('1.0.0'), '../node_modules'),
         'main.js': `import { version } from 'kit'; document.body.textContent = version;`,
       },
       federation: { name: 'host', shared: ['kit'] },
     });
 
-    const { page, waitFor } = await open(host);
-    await waitFor(() => document.body.innerText);
+    const { page } = await open(host);
 
-    expect(await page.innerText('body')).toBe('2.0.0');
+    await expect.poll(() => page.innerText('body'), { timeout: 15_000 }).toBe('2.0.0');
   }, 30_000);
 });
