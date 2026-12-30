@@ -322,23 +322,27 @@ export default function (
         controller.entriesSeeded = true;
         scheduleParseCompletionCheck(controller);
       },
-      load(id) {
-        // Only the remote entry imports these exposes, and it waits for the barrier. They are
-        // loaded from here because Rolldown ignores `this.load` in buildStart. If one fails, the
-        // remote entry's import reports it.
-        const requested = new Set([id]);
-        for (const expose of unloadedExposes.splice(0)) {
-          loadModuleGraph(this, expose, requested).catch(() => {});
-        }
-        controller.lastLoadedModule = id;
-        if (excludeFn(id)) {
-          return;
-        }
-        clearSettleTimeout(controller);
-        if (idleTimeout) resetIdleTimeout(controller, idleTimeout);
-        controller.parseStartSet.add(id);
-        controller.loadedSet.add(id);
-        scheduleFailureProbe(controller, this);
+      load: {
+        // Before other plugins, which may load a module themselves and fail.
+        order: 'pre',
+        handler(id) {
+          // Only the remote entry imports these exposes, and it waits for the barrier. They are
+          // loaded from here because Rolldown ignores `this.load` in buildStart. If one fails, the
+          // remote entry's import reports it.
+          const requested = new Set([id]);
+          for (const expose of unloadedExposes.splice(0)) {
+            loadModuleGraph(this, expose, requested).catch(() => {});
+          }
+          controller.lastLoadedModule = id;
+          if (excludeFn(id)) {
+            return;
+          }
+          clearSettleTimeout(controller);
+          if (idleTimeout) resetIdleTimeout(controller, idleTimeout);
+          controller.parseStartSet.add(id);
+          controller.loadedSet.add(id);
+          scheduleFailureProbe(controller, this);
+        },
       },
     },
     {
