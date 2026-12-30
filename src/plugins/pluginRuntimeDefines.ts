@@ -3,12 +3,13 @@
  * features that are switched off, so that the bundler can remove their code. Server environments
  * get their own values.
  */
+import type { UserConfig } from 'vite';
 import { mfWarn } from '../utils/logger';
 import type {
   ModuleFederationOptions,
   NormalizedModuleFederationOptions,
 } from '../utils/normalizeModuleFederationOptions';
-import { hasPackageDependency } from '../utils/packageUtils';
+import { getIsRolldown, hasPackageDependency } from '../utils/packageUtils';
 import {
   applyRuntimeCapabilityDefines,
   getRuntimeCapabilityConfigurationWarnings,
@@ -23,19 +24,28 @@ type RuntimeDefineContext = {
   defaultDisableSnapshot?: boolean;
 };
 
+function getOptimizerDefine(config: UserConfig, isRolldown: boolean): DefineConfig {
+  const optimizeDeps = (config.optimizeDeps ??= {});
+  if (!isRolldown) return ((optimizeDeps.esbuildOptions ??= {}).define ??= {});
+  const rolldownOptions = (optimizeDeps.rolldownOptions ??= {});
+  return ((rolldownOptions.transform ??= {}).define ??= {});
+}
+
 function applyBuildTimeRuntimeDefines(
   define: DefineConfig,
   options: NormalizedModuleFederationOptions,
-  { target, isAstro, defaultDisableSnapshot }: RuntimeDefineContext
+  { target, isAstro, defaultDisableSnapshot }: RuntimeDefineContext,
+  capabilityDefine = define
 ): void {
   const envTargetDefineValue = !options.target && isAstro ? 'undefined' : JSON.stringify(target);
 
   if (!('ENV_TARGET' in define)) {
     define.ENV_TARGET = envTargetDefineValue;
   }
-  applyRuntimeCapabilityDefines(define, options, {
+  applyRuntimeCapabilityDefines(capabilityDefine, options, {
     defaultDisableSnapshot,
     onConflict: mfWarn,
+    userDefine: define,
   });
 
   if (options.target && define.ENV_TARGET !== JSON.stringify(options.target)) {
@@ -57,7 +67,7 @@ export default function pluginRuntimeDefines(
   return {
     name: 'module-federation-runtime-defines',
     enforce: 'post',
-    config(config) {
+    config(config, { command }) {
       const isAstro = hasPackageDependency('astro');
       // Resolve target: explicit option > SSR detection > 'web'
       // (Environment API server/ssr targets are set in configEnvironment.)
@@ -65,11 +75,22 @@ export default function pluginRuntimeDefines(
 
       if (!config.define) config.define = {};
       const userSetEnvTarget = 'ENV_TARGET' in config.define;
-      applyBuildTimeRuntimeDefines(config.define, options, {
-        target: resolvedTarget,
-        isAstro,
-        defaultDisableSnapshot: resolvedTarget === 'node' ? true : undefined,
-      });
+      // The dev client assigns every define to the window, which all federated apps share.
+      // Capabilities belong to this app only, so they go into its pre-bundled runtime.
+      const capabilityDefine =
+        command === 'serve' && !config.experimental?.bundledDev
+          ? getOptimizerDefine(config, getIsRolldown(this))
+          : undefined;
+      applyBuildTimeRuntimeDefines(
+        config.define,
+        options,
+        {
+          target: resolvedTarget,
+          isAstro,
+          defaultDisableSnapshot: resolvedTarget === 'node' ? true : undefined,
+        },
+        capabilityDefine
+      );
       inheritedEnvTarget = userSetEnvTarget ? undefined : config.define.ENV_TARGET;
 
       for (const warning of getRuntimeCapabilityConfigurationWarnings(options)) {

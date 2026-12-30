@@ -86,6 +86,25 @@ describe('runtime capability optimization', () => {
     });
   });
 
+  it('lets user defines win over capabilities that are written elsewhere', () => {
+    const define = {};
+    const onConflict = vi.fn();
+
+    applyRuntimeCapabilityDefines(
+      define,
+      normalizeOptions({ disableRemote: true, disableShared: true }),
+      { onConflict, userDefine: { FEDERATION_OPTIMIZE_NO_SHARED: 'false' } }
+    );
+
+    expect(define).toEqual({
+      FEDERATION_OPTIMIZE_NO_REMOTE: 'true',
+      FEDERATION_HAS_EXPOSES: 'false',
+    });
+    expect(onConflict).toHaveBeenCalledWith(
+      expect.stringContaining('FEDERATION_OPTIMIZE_NO_SHARED define')
+    );
+  });
+
   it('preserves existing defines and reports only conflicting explicit options', () => {
     const onConflict = vi.fn();
     const define = {
