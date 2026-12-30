@@ -1,3 +1,6 @@
+/**
+ * Converts `resolve.alias` to its array form, so that other plugins can add aliases to it.
+ */
 import type { VitePlugin } from './viteTypes';
 
 export default {

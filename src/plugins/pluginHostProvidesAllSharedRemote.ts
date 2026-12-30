@@ -1,3 +1,12 @@
+/**
+ * Remote side of `experiments.hostProvidesAllShared`. The remote ships only its own code:
+ *
+ * - one fixed-name, signature-preserving entry per expose (`./Button` → `Button.js`), so
+ *   the host can map `<remote>/Button` to a stable URL;
+ * - every shared key, and every configured remote, stays an external bare import that the
+ *   host's import map resolves at runtime;
+ * - a standard `mf-manifest.json` without `remoteEntry`, listing each expose's entry file.
+ */
 import * as path from 'node:path';
 import type { Rollup } from 'vite';
 import packageJson from '../../package.json' with { type: 'json' };
@@ -40,15 +49,6 @@ if (typeof document !== "undefined") ${JSON.stringify(urls)}.forEach((url) => {
 `;
 }
 
-/**
- * Remote side of `experiments.hostProvidesAllShared`. The remote ships only its own code:
- *
- * - one fixed-name, signature-preserving entry per expose (`./Button` → `Button.js`), so
- *   the host can map `<remote>/Button` to a stable URL;
- * - every shared key, and every configured remote, stays an external bare import that the
- *   host's import map resolves at runtime;
- * - a standard `mf-manifest.json` without `remoteEntry`, listing each expose's entry file.
- */
 export function pluginHostProvidesAllSharedRemote(
   options: NormalizedModuleFederationOptions
 ): VitePlugin {

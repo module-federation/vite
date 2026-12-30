@@ -1,3 +1,12 @@
+/**
+ * Host side of `experiments.hostProvidesAllShared`. The host provides every shared key:
+ *
+ * 1. one re-export module per shared key, emitted in a build as a `preserveSignature:
+ *    'strict'` entry chunk that the bundler dedupes with the host's own imports, and served
+ *    in dev as a virtual module; either way host and remotes land on one module instance;
+ * 2. an import map in `index.html` pointing each shared key at that module and each remote
+ *    expose at the entry listed in the remote's `mf-manifest.json`.
+ */
 import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
@@ -113,15 +122,6 @@ function importMapTag(imports: Record<string, string>): HtmlTagDescriptor {
   };
 }
 
-/**
- * Host side of `experiments.hostProvidesAllShared`. The host provides every shared key:
- *
- * 1. one re-export module per shared key, emitted in a build as a `preserveSignature:
- *    'strict'` entry chunk that the bundler dedupes with the host's own imports, and served
- *    in dev as a virtual module; either way host and remotes land on one module instance;
- * 2. an import map in `index.html` pointing each shared key at that module and each remote
- *    expose at the entry listed in the remote's `mf-manifest.json`.
- */
 export function pluginHostProvidesAllSharedHost(
   options: NormalizedModuleFederationOptions
 ): VitePlugin {

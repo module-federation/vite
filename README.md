@@ -628,7 +628,7 @@ federation({
 `vite dev` loads `catalog` from source and `cart` from its `entry`. Build and preview ignore the option. Local remotes need no CORS, `server.origin` or port settings.
 
 - The host's Vite runs all local remotes, with the host's `mode`, `process.cwd()` and `process.env`.
-- `base` and the address, `cors`, `allowedHosts` and `proxy` settings of a remote's `server` do not apply. Add its proxies to the host.
+- `base` and the address, `cors`, `allowedHosts`, `proxy` and `forwardConsole` settings of a remote's `server` do not apply. Add its proxies to the host.
 - A local remote that other local remotes use is local for them too, when the host lists it. Their own `localRemotes` are ignored.
 - SSR and types (`dts`) use the configured `entry`.
 - `experimental.bundledDev`, `experiments.hostProvidesAllShared` and a host in middleware mode without `server.middlewareMode.server` are not supported.
