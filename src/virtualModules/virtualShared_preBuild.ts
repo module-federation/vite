@@ -99,8 +99,8 @@ function getDefaultOrNamespaceExpression(namespace: string): string {
 function getPreBuildDefaultExport(namespace: string, isBundled = true): string {
   const defaultExport = getDefaultOrNamespaceExpression(namespace);
   if (isBundled) return `export default ${defaultExport};`;
-  // Vite 8 treats virtual modules as ES module files in dev, but not in builds. There, the default
-  // import of a CommonJS module is its `module.exports`, also if that has a `default` itself.
+  // In dev, but not in builds, Vite 8 treats virtual modules as ES module files, which get the whole
+  // `module.exports` as the default import, even if the package was compiled from ESM.
   return `const __mfDefault = ${defaultExport};
     export default (__mfDefault.__esModule && __mfDefault.default) || __mfDefault;`;
 }

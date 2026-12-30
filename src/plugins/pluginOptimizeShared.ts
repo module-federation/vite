@@ -146,19 +146,11 @@ export default function pluginOptimizeShared(
               // The raw id is external to the optimizer, then resolved by the
               // federation virtual-module plugin when the file is served.
               const source = JSON.stringify(loadSharePath);
-              return (
-                'import * as __mfShared from ' +
-                source +
-                ';\n' +
-                'export * from ' +
-                source +
-                ';\n' +
-                'const __mfDefault = __mfShared.default ?? __mfShared;\n' +
-                'export default __mfDefault;' +
-                (exportsFunction(sourcePackage)
-                  ? "\nexport { __mfDefault as 'module.exports' };"
-                  : '')
-              );
+              return `import * as __mfShared from ${source};
+export * from ${source};
+const __mfDefault = __mfShared.default ?? __mfShared;
+export default __mfDefault;
+${exportsFunction(sourcePackage) ? `export { __mfDefault as 'module.exports' };` : ''}`;
             },
             resolveId(source, importer, resolveOptions?: { kind?: string }) {
               if (createViteEncodedIdPrefixRegExp('virtual:mf:').test(source)) {
@@ -177,16 +169,12 @@ export default function pluginOptimizeShared(
               )
                 return;
               if (isAssetLikeImport(source)) return;
-              const shareItem = shared[key];
               if (resolveOptions?.kind !== 'entry-point') addUsedShares(source, options);
               addBundledPackage(importer, options);
-              if (resolveOptions?.kind?.startsWith('require')) {
-                writeSharedModules(source, shareItem);
-                return { id: `module-federation:optimized-require-${source}` };
-              }
-              const loadSharePath = getLoadShareModulePath(source, options);
-              writeSharedModules(source, shareItem);
-              return { id: loadSharePath, external: true };
+              writeSharedModules(source, shared[key]);
+              return resolveOptions?.kind?.startsWith('require')
+                ? { id: `module-federation:optimized-require-${source}` }
+                : { id: getLoadShareModulePath(source, options), external: true };
             },
           });
         } else {
