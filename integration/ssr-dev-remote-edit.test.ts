@@ -57,5 +57,9 @@ it.runIf(Number(version.split('.')[0]) >= 8).each([true, 'full-reload'] as const
 
     await catalog.server.close();
     expect(await getPage()).toMatch('Lamp, 12 EUR');
+
+    await catalog.writeFiles({ 'price.js': `export const price = '15 EUR';` });
+    await catalog.restart();
+    await expect.poll(getPage, { timeout: 5000 }).toMatch('Lamp, 15 EUR');
   }
 );

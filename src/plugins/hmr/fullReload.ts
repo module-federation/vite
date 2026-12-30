@@ -227,7 +227,7 @@ export function setupHostRelay(
 
     try {
       const metadataResponse = await fetch(endpoint);
-      if (!metadataResponse.ok) {
+      if (metadataResponse.status >= 500) {
         mfWarn(
           `Failed to fetch remote HMR metadata from "${remoteName}": ${metadataResponse.status}`
         );
@@ -235,13 +235,15 @@ export function setupHostRelay(
         return;
       }
 
-      const metadata = (await metadataResponse.json()) as {
+      const metadata = (await metadataResponse.json().catch(() => ({}))) as {
         remote?: string;
         event?: string;
         wsUrl?: string;
       };
       if (metadata.event !== REMOTE_HMR_EVENT || !metadata.wsUrl) {
-        mfWarn(`Remote "${remoteName}" returned unexpected HMR metadata shape`);
+        mfWarn(
+          `Remote "${remoteName}" does not announce its edits. Enable \`dev.remoteHmr\` in the remote if it runs in dev.`
+        );
         return;
       }
 
