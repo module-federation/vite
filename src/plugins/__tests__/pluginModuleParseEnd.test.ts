@@ -796,6 +796,19 @@ describe('pluginModuleParseEnd', () => {
       ['a syntax error', 'const = ;', {}, /Unexpected token/],
       ['a missing import', 'import "./missing.js";', {}, /missing\.js/],
       ['a plugin that fails to load', '', failing('load'), /boom/],
+      [
+        'an earlier plugin that fails to load',
+        '',
+        {
+          plugins: [
+            {
+              name: 'fail',
+              load: { order: 'pre' as const, handler: failing('load').plugins[0].load },
+            },
+          ],
+        },
+        /boom/,
+      ],
       ['a plugin that fails to transform', '', failing('transform'), /boom/],
     ])('reports %s without waiting for the idle timeout', async (_, bad, vite, message) => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
