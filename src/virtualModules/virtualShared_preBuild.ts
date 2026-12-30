@@ -2468,7 +2468,7 @@ export function writeLoadShareModule(
     recordCoalescability(pkg, edges.none, command, shareItem.shareConfig, coalescableLoadShares);
     loadShareCacheMap[pkg].writeSync(
       `
-    ${getRuntimeInitPromiseBootstrapCode(false, runtimeInitOwnerImportId)}
+    ${getRuntimeInitPromiseBootstrapCode(runtimeInitOwnerImportId)}
     ${importLine}
     ${sharedCacheHelperCode}
     ${exportLine}
@@ -2600,7 +2600,7 @@ export function writeLoadShareModule(
   let exportLine: string;
   let initBlock = '';
   if (usesDeferredTreeShakingFallback) {
-    importLine = `${getRuntimeInitPromiseBootstrapCode(false, runtimeInitOwnerImportId)}\n    ${importLine}`;
+    importLine = `${getRuntimeInitPromiseBootstrapCode(runtimeInitOwnerImportId)}\n    ${importLine}`;
     exportLine = generateLazyWorkspaceSingletonExports(
       edges,
       namedExports,
@@ -2614,7 +2614,7 @@ export function writeLoadShareModule(
       liveNamedExports
     );
   } else if (usesDeferredEntryInjectedSingletonFallback) {
-    importLine = `${getRuntimeInitPromiseBootstrapCode(false, runtimeInitOwnerImportId)}\n    ${importLine}`;
+    importLine = `${getRuntimeInitPromiseBootstrapCode(runtimeInitOwnerImportId)}\n    ${importLine}`;
     exportLine = generateLazyWorkspaceSingletonExports(
       edges,
       namedExports,
@@ -2638,7 +2638,7 @@ export function writeLoadShareModule(
       liveNamedExports
     );
   } else if (usesDeferredSingletonFallback) {
-    importLine = `${getRuntimeInitPromiseBootstrapCode(false, runtimeInitOwnerImportId)}\n    ${importLine}`;
+    importLine = `${getRuntimeInitPromiseBootstrapCode(runtimeInitOwnerImportId)}\n    ${importLine}`;
     exportLine = generateLazyWorkspaceSingletonExports(
       edges,
       namedExports,

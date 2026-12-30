@@ -161,7 +161,7 @@ ${options.bundleAllCSS ? '' : '      return;\n'}`
           }
           const exportModule = {}
           Object.assign(exportModule, importModule)
-          ${reactIslandExposes.size ? `if (isIsland) { ${generateReactIslandBrowserDefinition(true)} }` : ''}
+          ${reactIslandExposes.size ? `if (isIsland) { ${generateReactIslandBrowserDefinition()} }` : ''}
           Object.defineProperty(exportModule, "__esModule", {
             value: true,
             enumerable: false

@@ -191,15 +191,15 @@ describe('virtualRuntimeInitStatus', () => {
     expect(share['default:react-18:react']).toBeUndefined();
   });
 
-  it('promise bootstrap with enableSsrInit resolves to SSR no-op runtime', async () => {
-    const { getRuntimeInitPromiseBootstrapCode } = await import('../virtualRuntimeInitStatus');
+  it('bootstrap with enableSsrInit resolves to SSR no-op runtime', async () => {
+    const { getRuntimeInitBootstrapCode } = await import('../virtualRuntimeInitStatus');
 
     const result = runCode<{ initPromise: Promise<{ loadRemote: Function; loadShare: Function }> }>(
-      getRuntimeInitPromiseBootstrapCode(true, 'virtual:runtimeInit').replaceAll(
+      getRuntimeInitBootstrapCode(true, 'virtual:runtimeInit').replaceAll(
         'import.meta.env.SSR',
         'true'
       ),
-      'return { initPromise, hasInitResolve: typeof initResolve !== "undefined" };'
+      'return globalThis[globalKey];'
     );
 
     await expect(
@@ -208,14 +208,13 @@ describe('virtualRuntimeInitStatus', () => {
     await expect(
       result.initPromise.then((runtime) => runtime.loadShare())
     ).resolves.toBeUndefined();
-    expect((result as any).hasInitResolve).toBe(false);
   });
 
-  it('promise bootstrap without enableSsrInit leaves initPromise pending', async () => {
+  it('promise bootstrap leaves initPromise pending', async () => {
     const { getRuntimeInitPromiseBootstrapCode } = await import('../virtualRuntimeInitStatus');
 
     const result = runCode<{ initPromise: Promise<unknown> }>(
-      getRuntimeInitPromiseBootstrapCode(false, 'virtual:runtimeInit'),
+      getRuntimeInitPromiseBootstrapCode('virtual:runtimeInit'),
       'return { initPromise };'
     );
 
@@ -232,12 +231,9 @@ describe('virtualRuntimeInitStatus', () => {
     const { getRuntimeInitPromiseBootstrapCode, getRuntimeInitResolveBootstrapCode } =
       await import('../virtualRuntimeInitStatus');
 
-    runCode(
-      getRuntimeInitPromiseBootstrapCode(false, 'virtual:runtimeInit'),
-      'return initPromise;'
-    );
+    runCode(getRuntimeInitPromiseBootstrapCode('virtual:runtimeInit'), 'return initPromise;');
     const initResolve = runCode<Function>(
-      getRuntimeInitResolveBootstrapCode(false, 'virtual:runtimeInit'),
+      getRuntimeInitResolveBootstrapCode('virtual:runtimeInit'),
       'return initResolve;'
     );
 
@@ -248,8 +244,8 @@ describe('virtualRuntimeInitStatus', () => {
     const { getRuntimeInitPromiseBootstrapCode, getRuntimeInitResolveBootstrapCode } =
       await import('../virtualRuntimeInitStatus');
 
-    const promiseCode = getRuntimeInitPromiseBootstrapCode(false, 'virtual:runtimeInit');
-    const resolveCode = getRuntimeInitResolveBootstrapCode(false, 'virtual:runtimeInit');
+    const promiseCode = getRuntimeInitPromiseBootstrapCode('virtual:runtimeInit');
+    const resolveCode = getRuntimeInitResolveBootstrapCode('virtual:runtimeInit');
 
     expect(promiseCode).toContain('__mfPromiseGlobalKey');
     expect(promiseCode).toContain('const initPromise = __mfPromiseState.initPromise;');

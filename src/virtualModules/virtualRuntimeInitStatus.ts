@@ -81,29 +81,10 @@ function getDeferredInitPromiseCode() {
   });`;
 }
 
-// enableSsrInit controls whether the server-side MF runtime initialisation block
-// is emitted in dev remote wrappers. Gating is centralized in getSsrCapabilities()
-// (Vite 8+ dev ModuleRunner; build/preview uses HTTP fetch via ssrEntryLoader).
-function getSsrNoopResolveCode(
-  enableSsrInit: boolean,
-  hostInitImportId?: string,
-  initResolveExpression = 'initResolve',
-  ssrRemotes: SsrRuntimeRemote[] = []
-) {
-  if (!enableSsrInit) return '';
-
-  const hostInitResolveCode = hostInitImportId
-    ? `import(${toSafeJsLiteral(hostInitImportId)})
-      .then(function(mod) { return mod.hostInitPromise; })
-      .then(function(runtime) {
-        ${initResolveExpression}(runtime);
-        return true;
-      })
-      .catch(function() {
-        return false;
-      })`
-    : 'Promise.resolve(false)';
-
+// The server-side MF runtime initialisation block of dev remote wrappers.
+// Gating is centralized in getSsrCapabilities() (Vite 8+ dev ModuleRunner;
+// build/preview uses HTTP fetch via ssrEntryLoader).
+function getSsrNoopResolveCode(hostInitImportId: string, ssrRemotes: SsrRuntimeRemote[] = []) {
   // On the server, initialise a real MF runtime with ssrEntryLoader so that
   // loadRemote triggers loadEntry and ssrEntryLoader can fetch the SSR remote
   // entry via ModuleRunner (Vite 8+). The runtime is configured with the same
@@ -116,7 +97,15 @@ function getSsrNoopResolveCode(
   const remotesJson = toSafeJsLiteral(ssrRemotes);
   return `if (${SERVER_ENV_GUARD}) {
     var _noop = { loadRemote: function() { return Promise.resolve(undefined); }, loadShare: function() { return Promise.resolve(undefined); } };
-    ${hostInitResolveCode}.then(function(resolved) {
+    import(${toSafeJsLiteral(hostInitImportId)})
+      .then(function(mod) { return mod.hostInitPromise; })
+      .then(function(runtime) {
+        globalThis[globalKey].initResolve(runtime);
+        return true;
+      })
+      .catch(function() {
+        return false;
+      }).then(function(resolved) {
       if (resolved) return;
       return import(/* @vite-ignore */ '@module-federation/runtime').then(function(runtimeMod) {
         return import(/* @vite-ignore */ '@module-federation/vite/ssrEntryLoader').then(
@@ -125,9 +114,9 @@ function getSsrNoopResolveCode(
         );
       }).then(function(pair) {
         var runtime = pair[0].init({ name: '__mf_ssr_host__', remotes: ${remotesJson}, shared: {}, plugins: pair[1] });
-        ${initResolveExpression}(runtime);
+        globalThis[globalKey].initResolve(runtime);
       }, function() {
-        ${initResolveExpression}(_noop);
+        globalThis[globalKey].initResolve(_noop);
       });
     });
   }`;
@@ -137,7 +126,6 @@ function getRuntimeInitStateBootstrapCode(options: {
   globalKeyVar: string;
   stateVar: string;
   exposedProperty: 'initPromise' | 'initResolve';
-  enableSsrInit: boolean;
   ownerImportId: string;
 }) {
   return `
@@ -150,7 +138,6 @@ if (!${options.stateVar}) {
     initResolve,
     initReject,
   };
-  ${getSsrNoopResolveCode(options.enableSsrInit, options.ownerImportId)}
 }
 const ${options.exposedProperty} = ${options.stateVar}.${options.exposedProperty};
 `;
@@ -183,7 +170,7 @@ ${
     ? `
 if (${SERVER_ENV_GUARD} && !globalThis[globalKey].ssrInitStarted) {
   globalThis[globalKey].ssrInitStarted = true;
-  ${getSsrNoopResolveCode(enableSsrInit, hostInitImportId, 'globalThis[globalKey].initResolve', ssrRemotes)}
+  ${getSsrNoopResolveCode(hostInitImportId, ssrRemotes)}
 }`
     : ''
 }
@@ -229,12 +216,11 @@ for (const __mfShareKey of Object.keys(__mfModuleCache.share)) {
 // Build-time shared/remotes shims only need initPromise.
 // Keep this bootstrap text distinct from remoteEntry's initResolve bootstrap,
 // otherwise Rolldown can dedupe them and recreate the loadShare deadlock.
-export function getRuntimeInitPromiseBootstrapCode(enableSsrInit: boolean, ownerImportId: string) {
+export function getRuntimeInitPromiseBootstrapCode(ownerImportId: string) {
   return getRuntimeInitStateBootstrapCode({
     globalKeyVar: '__mfPromiseGlobalKey',
     stateVar: '__mfPromiseState',
     exposedProperty: 'initPromise',
-    enableSsrInit,
     ownerImportId,
   });
 }
@@ -242,12 +228,11 @@ export function getRuntimeInitPromiseBootstrapCode(enableSsrInit: boolean, owner
 // Build-time remoteEntry only needs initResolve.
 // It intentionally differs from the initPromise bootstrap so bundlers don't
 // merge remoteEntry and loadShare onto the same shared runtime snippet.
-export function getRuntimeInitResolveBootstrapCode(enableSsrInit: boolean, ownerImportId: string) {
+export function getRuntimeInitResolveBootstrapCode(ownerImportId: string) {
   return getRuntimeInitStateBootstrapCode({
     globalKeyVar: '__mfResolveGlobalKey',
     stateVar: '__mfResolveState',
     exposedProperty: 'initResolve',
-    enableSsrInit,
     ownerImportId,
   });
 }
