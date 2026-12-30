@@ -810,6 +810,52 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     `);
   });
 
+  it('a share of the host that an expose only needs in a lazily imported module', async () => {
+    const charts = pkg('charts', {}, { 'index.js': `export const draw = () => 'chart';` });
+    const requests = await recordPageLoad({
+      remotes: {
+        remote: {
+          files: {
+            ...charts,
+            'main.js': '',
+            'widget.js': `export const loadChart = () => import('./chart.js');`,
+            'chart.js': `import { draw } from 'charts'; export const value = draw();`,
+          },
+          federation: {
+            exposes: { './Widget': './widget.js' },
+            shared: { charts: { import: false } },
+          },
+        },
+      },
+      host: {
+        files: {
+          ...charts,
+          'main.js': `import('remote/Widget')
+            .then(({ loadChart }) => loadChart())
+            .then(({ value }) => document.body.textContent = value);`,
+        },
+        federation: { shared: ['charts'] },
+      },
+      result: 'chart',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "12 requests in 6 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            remote/widget.js (preloaded)
+              host/__prebuild__charts__prebuild__.js
+                remote/chart.js"
+    `);
+  });
+
   it('a remote that uses the React of the host with its own react-dom', async () => {
     const requests = await recordPageLoad({
       remotes: {
