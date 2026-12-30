@@ -1,3 +1,8 @@
+/**
+ * Generates the types of a remote and downloads the types of the remotes of a host (`dts`).
+ *
+ * In dev, a separate process does this and repeats it when a file changes.
+ */
 import fs from 'fs';
 import os from 'os';
 import type { IncomingMessage, ServerResponse } from 'http';

@@ -1,3 +1,10 @@
+/**
+ * Adds an entry of federation to the app: the remote entry, or `hostInit`, which starts the host.
+ *
+ * A build emits the entry as a chunk, dev serves it from a URL. `hostInit` also has to run before
+ * the app, so it is injected into the HTML or in front of the app's own entry
+ * (`hostInitInjectLocation`).
+ */
 import { isDevFileRequest, stripQueryAndHash, toRelativeImport } from '../utils/pathNormalization';
 import * as fs from 'fs';
 import * as path from 'node:path';

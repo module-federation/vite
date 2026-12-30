@@ -63,7 +63,7 @@ export function createModuleParseController() {
   };
 }
 
-type ModuleParseController = ReturnType<typeof createModuleParseController>;
+export type ModuleParseController = ReturnType<typeof createModuleParseController>;
 
 /**
  * Settles once a file requires `source`. Vite 5-7's CommonJS plugin loads a required module before

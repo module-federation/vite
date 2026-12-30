@@ -1,3 +1,14 @@
+/**
+ * Points imports of a share at the generated wrapper that gets it from the share scope.
+ *
+ * - `generateLocalSharedImportMap` keeps the list of used shares and their local copies up to date.
+ * - `proxyPreBuildShared` writes the wrappers for the resolved config and collects the exports of a
+ *   share that are used.
+ * - `proxyPreBuildShared:tree-shaking-graph` keeps the tree-shaken copy of a share apart from the
+ *   full one.
+ * - `proxyPreBuildShared:resolve-shared-loadShare` resolves an import of a share to its wrapper.
+ * - `proxyPreBuildShared:resolve-prebuild` resolves the local copy that a wrapper falls back to.
+ */
 import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'fs';
 import type { Dirent } from 'fs';
 import { isBuiltin } from 'module';
@@ -850,7 +861,7 @@ export function proxySharedModule(options: {
         // The deadlock that previously occurred here (localSharedImportMap
         // referencing prebuild modules → Vite re-optimization → deadlock)
         // is now prevented by adding prebuild IDs to optimizeDeps.include
-        // in the config hook (createEarlyVirtualModulesPlugin), so Vite
+        // in the config hook (pluginConfiguredShares), so Vite
         // pre-bundles them upfront without triggering re-optimization.
         Object.keys(shared).forEach((key) => {
           if (key.endsWith('/') || getSharedRequest(key, shared[key]).endsWith('/')) return;

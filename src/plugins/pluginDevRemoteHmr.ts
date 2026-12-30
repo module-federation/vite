@@ -1,3 +1,9 @@
+/**
+ * Shows edits in a remote in the host during dev (`dev.remoteHmr`).
+ *
+ * An adapter connects the hot updates of a framework across both dev servers. Without one, the
+ * remote tells the host to reload the page.
+ */
 import type { HtmlTagDescriptor, Plugin } from 'vite';
 import {
   hasRemotes,
@@ -7,7 +13,7 @@ import {
 import { reactAdapter } from './hmr/react';
 import { vueAdapter } from './hmr/vue';
 import {
-  setupHostFullReloadRelay,
+  setupHostRelay,
   setupRemoteBroadcast,
   setupRemoteMetadataEndpoint,
 } from './hmr/fullReload';
@@ -110,7 +116,8 @@ function isRemoteHmrEnabled(dev: NormalizedModuleFederationOptions['dev']) {
 /**
  * `'native'` — a matched framework adapter owns HMR through Vite's native
  * channel (e.g. React Fast Refresh via the `/@react-refresh` proxy, Vue's
- * patched `__VUE_HMR_RUNTIME__`). The broadcast/relay path stays idle.
+ * patched `__VUE_HMR_RUNTIME__`). The broadcast/relay path only keeps the
+ * server of an SSR host up to date.
  *
  * `'full-reload'` — no adapter matched, or the user explicitly opted in with
  * `remoteHmr: 'full-reload'` to bypass adapters: the plugin's broadcast/relay
@@ -200,13 +207,14 @@ export default function pluginDevRemoteHmr(options: NormalizedModuleFederationOp
     configureServer(server) {
       devServer = server;
       if (!isRemoteHmrEnabled(options.dev)) return;
+      const fullReload = strategy === 'full-reload';
       if (isRemote) {
         for (const adapter of adapters) {
           adapter.remote?.configureServer?.({ server, options });
         }
         setupRemoteMetadataEndpoint(server, options);
 
-        if (strategy === 'full-reload') setupRemoteBroadcast(server, options);
+        setupRemoteBroadcast(server, options, fullReload);
       }
 
       if (isHost) {
@@ -214,7 +222,9 @@ export default function pluginDevRemoteHmr(options: NormalizedModuleFederationOp
           adapter.host?.configureServer?.({ server, options });
         }
 
-        if (strategy === 'full-reload') setupHostFullReloadRelay(server, options);
+        if (fullReload || server.config.appType === 'custom') {
+          setupHostRelay(server, options, fullReload);
+        }
       }
     },
     resolveId(id) {

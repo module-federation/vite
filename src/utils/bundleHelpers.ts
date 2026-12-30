@@ -12,7 +12,7 @@ type SystemProxyInfo = {
   >;
 };
 
-function isOutputChunk(chunk: CodeBundle[string]): chunk is CodeChunk {
+export function isOutputChunk(chunk: CodeBundle[string]): chunk is CodeChunk {
   return chunk.type === 'chunk';
 }
 

@@ -1,3 +1,7 @@
+/**
+ * Writes a second remote entry that sets a global variable (`varFilename`), for hosts that load
+ * remotes with a script tag.
+ */
 import { findRemoteEntryFile } from '../utils/bundleHelpers';
 import { createModuleFederationError, mfWarn } from '../utils/logger';
 import { isValidJsIdentifier, toSafeJsLiteral } from '../utils/serializeRuntimeOptions';
