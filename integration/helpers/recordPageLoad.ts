@@ -166,7 +166,10 @@ async function recordRequests(page: Page, appNames: Map<string, string>) {
       delivered = request;
       await route.fulfill({ response });
     } else {
-      held.set(request, () => route.fulfill({ response }));
+      held.set(request, async () => {
+        await route.fulfill({ response });
+        await (await route.request().response())?.finished();
+      });
       delivering ??= deliverHeldResponses();
     }
   }
