@@ -1,7 +1,7 @@
 import path from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'http';
 import type { HtmlTagDescriptor, MinimalPluginContextWithoutEnvironment } from 'vite';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import pluginDevRemoteHmr, { shouldIgnoreFile } from '../pluginDevRemoteHmr';
 import { normalizeModuleFederationOptions } from '../../utils/normalizeModuleFederationOptions';
 import { callHook } from '../../utils/__tests__/viteHookHelpers';
@@ -519,6 +519,36 @@ describe('pluginDevRemoteHmr', () => {
     expect(socket.close).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['an error', new Response('Not Found', { status: 404 })],
+    ['a page', new Response('<html></html>')],
+  ])('warns once about a remote without HMR that answers with %s', async (_answer, response) => {
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    const fetchMock = vi.fn(async () => response.clone());
+    vi.stubGlobal('fetch', fetchMock);
+    const { server, close } = createServer();
+
+    runConfigureServer(
+      pluginDevRemoteHmr(
+        normalizeModuleFederationOptions({
+          name: 'host-app',
+          dev: { remoteHmr: true },
+          exposes: {},
+          remotes: { remoteApp: 'remoteApp@http://remote.example/remoteEntry.js' },
+        })
+      ),
+      server
+    );
+    await vi.advanceTimersByTimeAsync(5000);
+    close();
+
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(mfWarn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining('Remote "remoteApp" does not announce its edits')
+    );
+  });
+
   it('triggers full reload for host local file changes', async () => {
     const fetchMock = vi.fn(async () => ({
       ok: true,
@@ -605,7 +635,7 @@ describe('pluginDevRemoteHmr', () => {
       virtualModuleDir: '__mf__virtual',
     } as const;
 
-    it('suppresses broadcast when React plugin is detected', () => {
+    it('broadcasts without reloading the page when React plugin is detected', () => {
       const { server, emit } = createServer({
         config: { plugins: [{ name: 'vite:react-refresh' }] },
       });
@@ -616,7 +646,9 @@ describe('pluginDevRemoteHmr', () => {
         server
       );
       emit('change', '/src/Button.tsx');
-      expect(server.ws.send).not.toHaveBeenCalled();
+      expect(server.ws.send).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ event: 'mf:remote-native-update' })
+      );
     });
 
     it('broadcasts when no React plugin is detected', () => {
@@ -648,7 +680,7 @@ describe('pluginDevRemoteHmr', () => {
       expect(server.ws.send).toHaveBeenCalled();
     });
 
-    it('suppresses broadcast when Vue plugin is detected', () => {
+    it('broadcasts without reloading the page when Vue plugin is detected', () => {
       const { server, emit } = createServer({
         config: { plugins: [{ name: 'vite:vue' }] },
       });
@@ -662,10 +694,12 @@ describe('pluginDevRemoteHmr', () => {
         server
       );
       emit('change', '/src/Button.vue');
-      expect(server.ws.send).not.toHaveBeenCalled();
+      expect(server.ws.send).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ event: 'mf:remote-native-update' })
+      );
     });
 
-    it('suppresses broadcast when Vue JSX plugin is detected', () => {
+    it('broadcasts without reloading the page when Vue JSX plugin is detected', () => {
       const { server, emit } = createServer({
         config: { plugins: [{ name: 'vite:vue-jsx' }] },
       });
@@ -679,7 +713,9 @@ describe('pluginDevRemoteHmr', () => {
         server
       );
       emit('change', '/src/Button.tsx');
-      expect(server.ws.send).not.toHaveBeenCalled();
+      expect(server.ws.send).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ event: 'mf:remote-native-update' })
+      );
     });
   });
 
