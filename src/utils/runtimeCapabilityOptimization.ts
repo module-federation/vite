@@ -30,6 +30,8 @@ const RUNTIME_CAPABILITIES = [
 type RuntimeCapabilityDefineOptions = {
   defaultDisableSnapshot?: boolean;
   onConflict?: (message: string) => void;
+  /** Vite's own `define`, where a value set by the user wins. */
+  userDefine?: DefineConfig;
 };
 
 function isEquivalentBooleanDefine(value: unknown, expected: boolean): boolean {
@@ -39,7 +41,7 @@ function isEquivalentBooleanDefine(value: unknown, expected: boolean): boolean {
 export function applyRuntimeCapabilityDefines(
   define: DefineConfig,
   options: NormalizedModuleFederationOptions,
-  { defaultDisableSnapshot, onConflict }: RuntimeCapabilityDefineOptions = {}
+  { defaultDisableSnapshot, onConflict, userDefine = define }: RuntimeCapabilityDefineOptions = {}
 ): void {
   for (const capability of RUNTIME_CAPABILITIES) {
     const explicitValue = options[capability.option];
@@ -50,22 +52,23 @@ export function applyRuntimeCapabilityDefines(
 
     if (desiredValue === undefined) continue;
 
-    if (!(capability.define in define)) {
+    const existing = capability.define in userDefine ? userDefine : define;
+    if (!(capability.define in existing)) {
       define[capability.define] = JSON.stringify(desiredValue);
       continue;
     }
 
     if (
       explicitValue !== undefined &&
-      !isEquivalentBooleanDefine(define[capability.define], explicitValue)
+      !isEquivalentBooleanDefine(existing[capability.define], explicitValue)
     ) {
       onConflict?.(
-        `${capability.define} define (${define[capability.define]}) differs from ${capability.option} option (${explicitValue}). The existing define will not be overridden.`
+        `${capability.define} define (${existing[capability.define]}) differs from ${capability.option} option (${explicitValue}). The existing define will not be overridden.`
       );
     }
   }
 
-  if (!('FEDERATION_HAS_EXPOSES' in define)) {
+  if (!('FEDERATION_HAS_EXPOSES' in userDefine) && !('FEDERATION_HAS_EXPOSES' in define)) {
     define['FEDERATION_HAS_EXPOSES'] = JSON.stringify(isRemoteContainer(options));
   }
 }
