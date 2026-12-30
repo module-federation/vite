@@ -795,6 +795,7 @@ describe('pluginModuleParseEnd', () => {
     it.each([
       ['a syntax error', 'const = ;', {}, /Unexpected token/],
       ['a missing import', 'import "./missing.js";', {}, /missing\.js/],
+      ['a missing package', 'import "missing-package";', {}, /missing-package/],
       ['a plugin that fails to load', '', failing('load'), /boom/],
       [
         'an earlier plugin that fails to load',
@@ -820,6 +821,40 @@ describe('pluginModuleParseEnd', () => {
       );
 
       expect(Date.now() - start).toBeLessThan(5000);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('builds with a missing package that the config allows', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      onTestFinished(() => warn.mockRestore());
+
+      await buildApp({
+        ...project('import "missing-package";'),
+        vite: { build: { rollupOptions: { input: 'src/main.js', onwarn() {} } } },
+      });
+
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('keeps waiting for a slow virtual module', async () => {
+      const virtual = {
+        name: 'virtual',
+        resolveId: (id: string) => (id === 'virtual-module' ? '\0virtual-module' : null),
+        async load(id: string) {
+          if (id !== '\0virtual-module') return;
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          return 'import { b } from "dep"; console.log(b);';
+        },
+      };
+      const options = project(
+        'import "virtual-module";',
+        'export const a = 1; export const b = 2;'
+      );
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      onTestFinished(() => warn.mockRestore());
+
+      await buildApp({ ...options, vite: { plugins: [virtual], ...input } });
+
       expect(warn).not.toHaveBeenCalled();
     });
 

@@ -385,7 +385,10 @@ export default function (
           controller.pendingProbes.set(pendingId, () => {
             void resolveInternally(this, pendingId, id)
               .then((resolved) => {
-                if (!resolved?.external) return;
+                const isExternal = resolved
+                  ? resolved.external
+                  : !controller.loadedSet.has(pendingId);
+                if (!isExternal) return;
                 controller.externalSet.add(pendingId);
                 controller.parseStartSet.delete(pendingId);
                 // The dropped id may have been the last one the barrier waited on.
