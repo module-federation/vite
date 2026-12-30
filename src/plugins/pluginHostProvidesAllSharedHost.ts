@@ -12,6 +12,7 @@ import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import type { HtmlTagDescriptor, IndexHtmlTransformContext, ResolveFn } from 'vite';
 import { disableServerChunkImportMap, findChunkImportMap } from '../utils/chunkImportMap';
+import { markNotCacheable } from '../utils/persistentCache';
 import {
   collectRemoteImports,
   isRemoteSpecifier,
@@ -157,20 +158,27 @@ export function pluginHostProvidesAllSharedHost(
         });
       }
     },
-    resolveId(id) {
-      if (id.startsWith(SHARE_MODULE_PREFIX)) return id;
-      if (!isRemoteSpecifier(id, remoteKeys)) return null;
-      // Build: keep the bare specifier for the browser's import map. Dev: import analysis
-      // would turn a bare id into a URL, so resolve straight to the URL the map points at.
-      return { id: isBuild ? id : (remoteImports[id] ?? id), external: true };
+    resolveId: {
+      cache: true,
+      handler(id) {
+        if (id.startsWith(SHARE_MODULE_PREFIX)) return id;
+        if (!isRemoteSpecifier(id, remoteKeys)) return null;
+        if (!isBuild) markNotCacheable(this);
+        // Build: keep the bare specifier for the browser's import map. Dev: import analysis
+        // would turn a bare id into a URL, so resolve straight to the URL the map points at.
+        return { id: isBuild ? id : (remoteImports[id] ?? id), external: true };
+      },
     },
-    async load(id) {
-      if (!id.startsWith(SHARE_MODULE_PREFIX)) return null;
-      const key = id.slice(SHARE_MODULE_PREFIX.length);
-      const entry = resolveEntry
-        ? await resolveEntry(key)
-        : (await this.resolve(key, undefined, { skipSelf: true }))?.id;
-      return shareModuleCode(key, detectShareShape(key, entry && stripQueryAndHash(entry), root));
+    load: {
+      cache: true,
+      async handler(id) {
+        if (!id.startsWith(SHARE_MODULE_PREFIX)) return null;
+        const key = id.slice(SHARE_MODULE_PREFIX.length);
+        const entry = resolveEntry
+          ? await resolveEntry(key)
+          : (await this.resolve(key, undefined, { skipSelf: true }))?.id;
+        return shareModuleCode(key, detectShareShape(key, entry && stripQueryAndHash(entry), root));
+      },
     },
     transformIndexHtml: {
       order: 'post',

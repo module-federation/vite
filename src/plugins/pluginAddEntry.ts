@@ -6,6 +6,7 @@
  * (`hostInitInjectLocation`).
  */
 import { isDevFileRequest, stripQueryAndHash, toRelativeImport } from '../utils/pathNormalization';
+import { addCacheKeyInput, markNotCacheable } from '../utils/persistentCache';
 import * as fs from 'fs';
 import * as path from 'node:path';
 import { isCSSRequest, type Environment, type Rolldown, type Rollup, type UserConfig } from 'vite';
@@ -62,6 +63,7 @@ import {
   isDynamicOnlyRemote,
   LOAD_REMOTE_TAG,
 } from '../virtualModules/virtualRemotes';
+import { getFederationScopeKey, getLocalOwnerId } from '../virtualModules/virtualModuleScope';
 import { getPendingSharesPath, getUsedShares } from '../virtualModules/virtualRemoteEntry';
 import {
   getLoadShareModulePath,
@@ -1222,33 +1224,42 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           );
         },
       },
-      resolveId(id) {
-        const normalizedId = normalizeDevHtmlProxyId(id);
-        if (normalizedId.startsWith(DEV_HTML_PROXY_PREFIX)) {
-          return id;
-        }
+      resolveId: {
+        cache: true,
+        handler(id) {
+          const normalizedId = normalizeDevHtmlProxyId(id);
+          if (normalizedId.startsWith(DEV_HTML_PROXY_PREFIX)) {
+            return id;
+          }
+        },
       },
-      load(id) {
-        const proxy = parseDevHtmlProxy(id);
-        if (proxy?.init !== getDevInitSrc()) return;
-        const source = getBootstrapSource(proxy.init, proxy.entry, false, {
-          isBundled: this.environment?.config?.isBundled === true,
-        });
-        return warmupDevEntryGraph(proxy.entry).then(() => source);
+      load: {
+        cache: true,
+        handler(id) {
+          const proxy = parseDevHtmlProxy(id);
+          if (proxy?.init !== getDevInitSrc()) return;
+          const source = getBootstrapSource(proxy.init, proxy.entry, false, {
+            isBundled: this.environment?.config?.isBundled === true,
+          });
+          return warmupDevEntryGraph(proxy.entry).then(() => source);
+        },
       },
-      transform(code, id) {
-        if (id.includes('node_modules') || inject !== 'html' || htmlFilePath) {
-          return;
-        }
+      transform: {
+        cache: true,
+        handler(code, id) {
+          if (id.includes('node_modules') || inject !== 'html' || htmlFilePath) {
+            return;
+          }
 
-        if (id.includes('.svelte-kit') && id.includes('internal.js')) {
-          return code.replace(
-            /<head>/g,
-            '<head><script type=\\"module\\" src=\\"' +
-              sanitizeDevEntryPath(devEntryPath) +
-              '\\"></script>'
-          );
-        }
+          if (id.includes('.svelte-kit') && id.includes('internal.js')) {
+            return code.replace(
+              /<head>/g,
+              '<head><script type=\\"module\\" src=\\"' +
+                sanitizeDevEntryPath(devEntryPath) +
+                '\\"></script>'
+            );
+          }
+        },
       },
     },
     {
@@ -1322,7 +1333,13 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         }
       },
       options(inputOptions) {
-        if (!isBundledDevRemote || !isClientEnvironment(this)) return;
+        inputOptions = addCacheKeyInput(inputOptions, () => [
+          getFederationScopeKey(federationOptions),
+          getLocalOwnerId(federationOptions),
+          entryFiles,
+          !!htmlFilePath && fs.existsSync(htmlFilePath),
+        ]);
+        if (!isBundledDevRemote || !isClientEnvironment(this)) return inputOptions;
         const input = inputOptions.input;
         if (typeof input === 'object' && input !== null && !Array.isArray(input)) {
           return { ...inputOptions, input: { ...input, [entryName]: getEntryPath() } };
@@ -1743,189 +1760,195 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           return virtualEntryCode.get(id);
         },
       },
-      transform(code, id, transformOptions) {
-        if (skipSvelteKitSsrBuild(this)) return;
-        // The remoteEntry chunk is emitted in buildStart and reached through a
-        // dynamic import, so a build never needs the side-effect import in the
-        // app entry. Worse, that static import makes Rolldown move the entry
-        // module into a shared chunk and leave a re-export facade behind as
-        // `remoteEntry.js`: one extra request on a remote's critical path
-        // (#1292). Only hostInit still injects.
-        if (viteConfig?.command === 'build' && !waitsForInit) return;
-        if (isSvelteKitServerModule(id)) return;
-        // The re-imported entry is reached only through a dynamic import, so a
-        // package `sideEffects: false` would tree-shake its body (#1414).
-        const reimported = hasEntryBootstrapParam(id)
-          ? { code, map: null, moduleSideEffects: true as const }
-          : undefined;
-        const projectId = resolveProjectId(id);
-        const wrappers = entryWrappersByConfig.get(viteConfig)?.get(projectId) ?? [];
-        // Only another federation instance can still have to wrap the re-imported entry.
-        if (
-          reimported &&
-          (!waitsForInit || wrappers.every((options) => options === federationOptions))
-        )
-          return reimported;
-        if (normalizeModuleId(id).endsWith('.html')) return;
-        if (skipTransformIds.has(projectId)) return;
-        // Only inject into client-side modules. In Vite 8 multi-environment mode
-        // this transform also runs for ssr/server environments — injecting there
-        // would set clientInjected=true and prevent the real client injection.
-        if (isServerBuildContext(this, viteConfig) || transformOptions?.ssr) return;
-        const isVinext = hasPackageDependency('vinext');
-        if (
-          isVinext &&
-          inject === 'html' &&
-          id.includes('virtual:vite-rsc/remove-duplicate-server-css')
-        ) {
-          const namespaceReactImport = `import * as React from 'react';`;
-          if (code.includes(namespaceReactImport)) return;
-          const rewritten = code.replace(
-            /import\s+React\s+from\s+['"]react['"];?/,
-            namespaceReactImport
-          );
-          return rewritten === code ? undefined : mapCodeToCodeWithSourcemap(rewritten);
-        }
-
-        if (
-          isVinext &&
-          inject === 'html' &&
-          (id.includes('virtual:vite-rsc/entry-browser') ||
-            id.includes('virtual:vinext-app-browser-entry'))
-        ) {
-          const injection = `import ${JSON.stringify(getEntryPath())};\n`;
-          if (code.includes(injection.trim())) {
-            clientInjected = true;
-            return;
+      transform: {
+        cache: true,
+        handler(code, id, transformOptions) {
+          if (skipSvelteKitSsrBuild(this)) return;
+          // The remoteEntry chunk is emitted in buildStart and reached through a
+          // dynamic import, so a build never needs the side-effect import in the
+          // app entry. Worse, that static import makes Rolldown move the entry
+          // module into a shared chunk and leave a re-export facade behind as
+          // `remoteEntry.js`: one extra request on a remote's critical path
+          // (#1292). Only hostInit still injects.
+          if (viteConfig?.command === 'build' && !waitsForInit) return;
+          if (isSvelteKitServerModule(id)) return;
+          // The re-imported entry is reached only through a dynamic import, so a
+          // package `sideEffects: false` would tree-shake its body (#1414).
+          const reimported = hasEntryBootstrapParam(id)
+            ? { code, map: null, moduleSideEffects: true as const }
+            : undefined;
+          const projectId = resolveProjectId(id);
+          const wrappers = entryWrappersByConfig.get(viteConfig)?.get(projectId) ?? [];
+          // Only another federation instance can still have to wrap the re-imported entry.
+          if (
+            reimported &&
+            (!waitsForInit || wrappers.every((options) => options === federationOptions))
+          )
+            return reimported;
+          if (normalizeModuleId(id).endsWith('.html')) return;
+          if (skipTransformIds.has(projectId)) return;
+          // Only inject into client-side modules. In Vite 8 multi-environment mode
+          // this transform also runs for ssr/server environments — injecting there
+          // would set clientInjected=true and prevent the real client injection.
+          if (isServerBuildContext(this, viteConfig) || transformOptions?.ssr) return;
+          const isVinext = hasPackageDependency('vinext');
+          if (
+            isVinext &&
+            inject === 'html' &&
+            id.includes('virtual:vite-rsc/remove-duplicate-server-css')
+          ) {
+            const namespaceReactImport = `import * as React from 'react';`;
+            if (code.includes(namespaceReactImport)) return;
+            const rewritten = code.replace(
+              /import\s+React\s+from\s+['"]react['"];?/,
+              namespaceReactImport
+            );
+            return rewritten === code ? undefined : mapCodeToCodeWithSourcemap(rewritten);
           }
-          clientInjected = true;
-          return insertWithSourcemap(code, 0, injection, id);
-        }
 
-        const isNuxtMountEntry =
-          _command === 'serve' &&
-          inject === 'entry' &&
-          waitsForInit &&
-          !clientInjected &&
-          /(?:^|\/)nuxt\/dist\/app\/entry\.js(?:\?|$)/.test(id) &&
-          code.includes('vueApp.mount(vueAppRootContainer);');
-        if (isNuxtMountEntry) {
-          clientInjected = true;
-          const injection = `await import(${JSON.stringify(getEntryPath())}).then(({ initHost }) => initHost());\n      `;
-          const mountIndex = code.indexOf('vueApp.mount(vueAppRootContainer);');
-          return insertWithSourcemap(code, mountIndex, injection, id);
-        }
-
-        // SSR hosts without index.html (Nitro, TanStack Start) and
-        // hostInitInjectLocation:'entry' have no rollup input in dev. Match the
-        // client module that hydrates/mounts the app so host init runs before
-        // hydrateRoot / app.mount — required for @module-federation/bridge-*
-        // remotes that call getInstance() on first render. Covers React
-        // (hydrateRoot / createRoot / ReactDOM.render) and Vue clients. Vue
-        // entries frequently mount via `app.mount('#app')` while the
-        // createApp/createSSRApp call lives in a separate module, so match a
-        // selector-string mount on its own as well as a co-located createApp.
-        const isReactRouterEntry = isReactRouterClientEntry(id);
-        const isHydrationEntryFallback =
-          inject === 'entry' &&
-          entryFiles.length === 0 &&
-          (!htmlFilePath || !fs.existsSync(htmlFilePath)) &&
-          !clientInjected &&
-          !isFederationInternalVirtualId(id) &&
-          !id.includes('node_modules') &&
-          (!code.includes('HydratedRouter') || isReactRouterEntry) &&
-          (id.startsWith('\0') || /\.(js|ts|mjs|vue|jsx|tsx)(\?|$)/.test(id)) &&
-          (/hydrateRoot|createRoot|ReactDOM\.render/.test(code) ||
-            /\.mount\s*\(\s*['"#]/.test(code) ||
-            (/\.mount\s*\(/.test(code) && /createSSRApp|createApp/.test(code))) &&
-          // Cheapest-last: this can do a synchronous fs.existsSync, so only pay
-          // for it once every other, cheaper candidacy check has already passed.
-          !isWorkspaceSourceId(id);
-
-        const isNuxtEntryAsyncModule =
-          /(?:^|\/)nuxt\/dist\/app\/entry\.async\.js(?:\?|$)/.test(id) && code.includes('entry();');
-        const isNuxtClientEntryFallback =
-          _command === 'serve' &&
-          inject === 'entry' &&
-          (!htmlFilePath || !fs.existsSync(htmlFilePath)) &&
-          !clientInjected &&
-          !hasEntryBootstrapParam(id) &&
-          !id.includes('node_modules/.vite') &&
-          isNuxtEntryAsyncModule &&
-          !entryFiles.some((file) => projectId === file);
-
-        // Nuxt dev loads entry.async.js as the HTML module script; wrapping it in
-        // the async host-init bootstrap sets clientInjected before entry.js is
-        // processed, so the mount-time init injection never runs and Vue stays inert.
-        const skipNuxtDevEntryAsyncInject = _command === 'serve' && isNuxtEntryAsyncModule;
-
-        const shouldInject =
-          !skipNuxtDevEntryAsyncInject &&
-          // Stylesheet inputs (e.g. an Angular theme) and single-file component styles cannot run JS.
-          !isCSSRequest(id) &&
-          (injectedTransformIds.has(projectId) ||
-            (injectEntry() && entryFiles.some((file) => projectId === file)) ||
-            // Fallback for SSR frameworks (e.g. Nuxt) that bypass transformIndexHtml.
-            (_command === 'serve' &&
-              inject === 'html' &&
-              !isVinext &&
-              !clientInjected &&
-              !skipHtmlDevFallback &&
-              !id.startsWith('\0') &&
-              !id.includes('node_modules') &&
-              /\.(js|ts|mjs|vue|jsx|tsx)(\?|$)/.test(id)) ||
-            // Fallback for frameworks (e.g. TanStack Start) that manage their own
-            // client entry and never populate rollupOptions.input in dev. Inject
-            // into the module that mounts/hydrates the React app — identified by
-            // the presence of hydrateRoot, createRoot, or ReactDOM.render calls.
-            // TanStack Start inlines client.tsx into a virtual entry module, so
-            // we also match virtual IDs (id.startsWith('\0')) that contain the
-            // hydration call.
-            isHydrationEntryFallback ||
-            // React Router v8 hides its framework client entry from bundler
-            // inputs. Match the documented entry filename in dev and build;
-            // source matching can select an imported helper and erase exports.
-            (inject === 'entry' && waitsForInit && isReactRouterEntry) ||
-            isNuxtClientEntryFallback);
-        if (shouldInject) {
-          clientInjected = true;
-          injectedTransformIds.add(projectId);
-          // Non-hostInit injections only need a side-effect import. Host-init
-          // bootstrap must await initHost() before the app entry runs — in both
-          // build and serve — so bridge-react remotes do not hit
-          // "Module Federation runtime is not initialized" on first paint.
-          if (!waitsForInit) {
-            // The code is already another instance's bootstrap.
-            if (wrappers.length > 0) return;
+          if (
+            isVinext &&
+            inject === 'html' &&
+            (id.includes('virtual:vite-rsc/entry-browser') ||
+              id.includes('virtual:vinext-app-browser-entry'))
+          ) {
             const injection = `import ${JSON.stringify(getEntryPath())};\n`;
+            if (code.includes(injection.trim())) {
+              clientInjected = true;
+              return;
+            }
+            clientInjected = true;
             return insertWithSourcemap(code, 0, injection, id);
           }
-          // Replacing another instance's bootstrap would drop it: wrap the entry it re-imports,
-          // so that the instances initialize in plugin order.
-          if (!wrappers.includes(federationOptions)) {
-            wrappers.push(federationOptions);
-            const entryWrappers = entryWrappersByConfig.get(viteConfig) ?? new Map();
-            entryWrappersByConfig.set(viteConfig, entryWrappers.set(projectId, wrappers));
+
+          const isNuxtMountEntry =
+            _command === 'serve' &&
+            inject === 'entry' &&
+            waitsForInit &&
+            !clientInjected &&
+            /(?:^|\/)nuxt\/dist\/app\/entry\.js(?:\?|$)/.test(id) &&
+            code.includes('vueApp.mount(vueAppRootContainer);');
+          if (isNuxtMountEntry) {
+            markNotCacheable(this);
+            clientInjected = true;
+            const injection = `await import(${JSON.stringify(getEntryPath())}).then(({ initHost }) => initHost());\n      `;
+            const mountIndex = code.indexOf('vueApp.mount(vueAppRootContainer);');
+            return insertWithSourcemap(code, mountIndex, injection, id);
           }
-          // Every wrapping instance adds the param once.
-          const depth = id.split(ENTRY_BOOTSTRAP_PARAM).length - 1;
-          if (wrappers.indexOf(federationOptions) !== depth) return reimported;
-          let entrySrc = id.includes('?')
-            ? `${id}&${ENTRY_BOOTSTRAP_QUERY.slice(1)}`
-            : `${id}${ENTRY_BOOTSTRAP_QUERY}`;
-          // A `\0` entry's own load hook only matches its exact id, so serve
-          // the re-imported copy from here (#1413).
-          if (entrySrc.startsWith('\0')) {
-            virtualEntryCode.set(entrySrc, code);
-            entrySrc = toViteEncodedId(entrySrc.slice(1));
+
+          // SSR hosts without index.html (Nitro, TanStack Start) and
+          // hostInitInjectLocation:'entry' have no rollup input in dev. Match the
+          // client module that hydrates/mounts the app so host init runs before
+          // hydrateRoot / app.mount — required for @module-federation/bridge-*
+          // remotes that call getInstance() on first render. Covers React
+          // (hydrateRoot / createRoot / ReactDOM.render) and Vue clients. Vue
+          // entries frequently mount via `app.mount('#app')` while the
+          // createApp/createSSRApp call lives in a separate module, so match a
+          // selector-string mount on its own as well as a co-located createApp.
+          const isReactRouterEntry = isReactRouterClientEntry(id);
+          const isHydrationEntryCandidate =
+            inject === 'entry' &&
+            entryFiles.length === 0 &&
+            (!htmlFilePath || !fs.existsSync(htmlFilePath)) &&
+            !isFederationInternalVirtualId(id) &&
+            !id.includes('node_modules') &&
+            (!code.includes('HydratedRouter') || isReactRouterEntry) &&
+            (id.startsWith('\0') || /\.(js|ts|mjs|vue|jsx|tsx)(\?|$)/.test(id)) &&
+            (/hydrateRoot|createRoot|ReactDOM\.render/.test(code) ||
+              /\.mount\s*\(\s*['"#]/.test(code) ||
+              (/\.mount\s*\(/.test(code) && /createSSRApp|createApp/.test(code))) &&
+            // Cheapest-last: this can do a synchronous fs.existsSync, so only pay
+            // for it once every other, cheaper candidacy check has already passed.
+            !isWorkspaceSourceId(id);
+          const isHydrationEntryFallback = isHydrationEntryCandidate && !clientInjected;
+
+          const isNuxtEntryAsyncModule =
+            /(?:^|\/)nuxt\/dist\/app\/entry\.async\.js(?:\?|$)/.test(id) &&
+            code.includes('entry();');
+          const isNuxtClientEntryFallback =
+            _command === 'serve' &&
+            inject === 'entry' &&
+            (!htmlFilePath || !fs.existsSync(htmlFilePath)) &&
+            !clientInjected &&
+            !hasEntryBootstrapParam(id) &&
+            !id.includes('node_modules/.vite') &&
+            isNuxtEntryAsyncModule &&
+            !entryFiles.some((file) => projectId === file);
+
+          // Nuxt dev loads entry.async.js as the HTML module script; wrapping it in
+          // the async host-init bootstrap sets clientInjected before entry.js is
+          // processed, so the mount-time init injection never runs and Vue stays inert.
+          const skipNuxtDevEntryAsyncInject = _command === 'serve' && isNuxtEntryAsyncModule;
+
+          const shouldInject =
+            !skipNuxtDevEntryAsyncInject &&
+            // Stylesheet inputs (e.g. an Angular theme) and single-file component styles cannot run JS.
+            !isCSSRequest(id) &&
+            (injectedTransformIds.has(projectId) ||
+              (injectEntry() && entryFiles.some((file) => projectId === file)) ||
+              // Fallback for SSR frameworks (e.g. Nuxt) that bypass transformIndexHtml.
+              (_command === 'serve' &&
+                inject === 'html' &&
+                !isVinext &&
+                !clientInjected &&
+                !skipHtmlDevFallback &&
+                !id.startsWith('\0') &&
+                !id.includes('node_modules') &&
+                /\.(js|ts|mjs|vue|jsx|tsx)(\?|$)/.test(id)) ||
+              // Fallback for frameworks (e.g. TanStack Start) that manage their own
+              // client entry and never populate rollupOptions.input in dev. Inject
+              // into the module that mounts/hydrates the React app — identified by
+              // the presence of hydrateRoot, createRoot, or ReactDOM.render calls.
+              // TanStack Start inlines client.tsx into a virtual entry module, so
+              // we also match virtual IDs (id.startsWith('\0')) that contain the
+              // hydration call.
+              isHydrationEntryFallback ||
+              // React Router v8 hides its framework client entry from bundler
+              // inputs. Match the documented entry filename in dev and build;
+              // source matching can select an imported helper and erase exports.
+              (inject === 'entry' && waitsForInit && isReactRouterEntry) ||
+              isNuxtClientEntryFallback);
+          if (shouldInject || isHydrationEntryCandidate) markNotCacheable(this);
+          if (shouldInject) {
+            clientInjected = true;
+            injectedTransformIds.add(projectId);
+            // Non-hostInit injections only need a side-effect import. Host-init
+            // bootstrap must await initHost() before the app entry runs — in both
+            // build and serve — so bridge-react remotes do not hit
+            // "Module Federation runtime is not initialized" on first paint.
+            if (!waitsForInit) {
+              // The code is already another instance's bootstrap.
+              if (wrappers.length > 0) return;
+              const injection = `import ${JSON.stringify(getEntryPath())};\n`;
+              return insertWithSourcemap(code, 0, injection, id);
+            }
+            // Replacing another instance's bootstrap would drop it: wrap the entry it re-imports,
+            // so that the instances initialize in plugin order.
+            if (!wrappers.includes(federationOptions)) {
+              wrappers.push(federationOptions);
+              const entryWrappers = entryWrappersByConfig.get(viteConfig) ?? new Map();
+              entryWrappersByConfig.set(viteConfig, entryWrappers.set(projectId, wrappers));
+            }
+            // Every wrapping instance adds the param once.
+            const depth = id.split(ENTRY_BOOTSTRAP_PARAM).length - 1;
+            if (wrappers.indexOf(federationOptions) !== depth) return reimported;
+            let entrySrc = id.includes('?')
+              ? `${id}&${ENTRY_BOOTSTRAP_QUERY.slice(1)}`
+              : `${id}${ENTRY_BOOTSTRAP_QUERY}`;
+            // A `\0` entry's own load hook only matches its exact id, so serve
+            // the re-imported copy from here (#1413).
+            if (entrySrc.startsWith('\0')) {
+              virtualEntryCode.set(entrySrc, code);
+              entrySrc = toViteEncodedId(entrySrc.slice(1));
+            }
+            const bootstrap = getBootstrapSource(getEntryPath(), entrySrc, false, {
+              skipRemotePreload: _command === 'serve' && isNuxtEntryAsyncModule,
+              isBundled: _command === 'serve' && this.environment?.config?.isBundled === true,
+            });
+            return mapCodeToCodeWithSourcemap(bootstrap);
           }
-          const bootstrap = getBootstrapSource(getEntryPath(), entrySrc, false, {
-            skipRemotePreload: _command === 'serve' && isNuxtEntryAsyncModule,
-            isBundled: _command === 'serve' && this.environment?.config?.isBundled === true,
-          });
-          return mapCodeToCodeWithSourcemap(bootstrap);
-        }
-        return reimported;
+          return reimported;
+        },
       },
     },
   ];

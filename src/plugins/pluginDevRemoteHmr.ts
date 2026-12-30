@@ -227,16 +227,20 @@ export default function pluginDevRemoteHmr(options: NormalizedModuleFederationOp
         }
       }
     },
-    resolveId(id) {
-      if (!isRemote || !isRemoteHmrEnabled(options.dev)) return;
-      for (const adapter of adapters) {
-        const resolved = adapter.remote?.resolveId?.(id);
-        if (resolved) return resolved;
-      }
+    resolveId: {
+      cache: true,
+      handler(id) {
+        if (!isRemote || !isRemoteHmrEnabled(options.dev)) return;
+        for (const adapter of adapters) {
+          const resolved = adapter.remote?.resolveId?.(id);
+          if (resolved) return resolved;
+        }
+      },
     },
     load: {
       // Before the framework plugin's own runtime module (plugin-react).
       order: 'pre',
+      cache: true,
       handler(id) {
         if (!isRemote || !isRemoteHmrEnabled(options.dev) || !root) return;
         const isBundled = this.environment?.config?.isBundled === true;
@@ -248,6 +252,7 @@ export default function pluginDevRemoteHmr(options: NormalizedModuleFederationOp
     },
     transform: {
       order: 'post',
+      cache: true,
       handler(code, id) {
         if (!isRemote) return;
         const isHmrEnabled = isRemoteHmrEnabled(options.dev);

@@ -19,6 +19,7 @@ vi.mock('../../utils/packageUtils', () => ({
   localSourcePackages: new Set(),
   getInstalledPackageEntry: getInstalledPackageEntryMock,
   getPackageDetectionCwd: vi.fn(() => '/repo'),
+  isPackageNameDecodable: () => true,
   resolveImportPath: vi.fn((specifier: string) => `/repo/node_modules/${specifier}/index.js`),
 }));
 

@@ -12,6 +12,7 @@
 import * as path from 'node:path';
 import { isCSSRequest } from 'vite';
 import { findRemoteEntryFile } from '../utils/bundleHelpers';
+import { markNotCacheable } from '../utils/persistentCache';
 import {
   disableServerChunkImportMap,
   type FileReference,
@@ -131,9 +132,15 @@ export default function pluginChunkImportMap(
       name: 'module-federation-chunk-import-map-css',
       apply: 'build',
       applyToEnvironment: ({ config: { build } }) => !!build.chunkImportMap && !build.cssCodeSplit,
-      transform(code, id) {
-        // Vite 5 has no environments, so it does not skip this plugin.
-        if (this.environment && isCSSRequest(id)) cssSources.set(id, code);
+      transform: {
+        cache: true,
+        handler(code, id) {
+          // Vite 5 has no environments, so it does not skip this plugin.
+          if (this.environment && isCSSRequest(id)) {
+            cssSources.set(id, code);
+            markNotCacheable(this);
+          }
+        },
       },
     },
     {

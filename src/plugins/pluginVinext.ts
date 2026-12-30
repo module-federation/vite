@@ -25,22 +25,25 @@ export function pluginVinextReactServerAlias(): VitePlugin[] {
       name: 'module-federation-vinext-react-server-build-alias',
       apply: 'build',
       enforce: 'pre',
-      resolveId(id) {
-        const reactServerEntryMap: Record<string, string> = {
-          'react/jsx-runtime': 'react/cjs/react-jsx-runtime.production.js',
-          'react/jsx-dev-runtime': 'react/cjs/react-jsx-dev-runtime.production.js',
-          'react/compiler-runtime': 'react/cjs/react-compiler-runtime.production.js',
-        };
-        if (!(id in reactServerEntryMap)) return;
-        const environmentName = this.environment?.name;
-        if (!environmentName || environmentName === 'client') return;
+      resolveId: {
+        cache: true,
+        handler(id) {
+          const reactServerEntryMap: Record<string, string> = {
+            'react/jsx-runtime': 'react/cjs/react-jsx-runtime.production.js',
+            'react/jsx-dev-runtime': 'react/cjs/react-jsx-dev-runtime.production.js',
+            'react/compiler-runtime': 'react/cjs/react-compiler-runtime.production.js',
+          };
+          if (!(id in reactServerEntryMap)) return;
+          const environmentName = this.environment?.name;
+          if (!environmentName || environmentName === 'client') return;
 
-        const target = reactServerEntryMap[id];
-        const projectRequire = createRequire(
-          pathToFileURL(path.join(process.cwd(), 'package.json'))
-        );
-        const reactPackageJson = projectRequire.resolve('react/package.json');
-        return path.join(path.dirname(reactPackageJson), target.replace(/^react\//, ''));
+          const target = reactServerEntryMap[id];
+          const projectRequire = createRequire(
+            pathToFileURL(path.join(process.cwd(), 'package.json'))
+          );
+          const reactPackageJson = projectRequire.resolve('react/package.json');
+          return path.join(path.dirname(reactPackageJson), target.replace(/^react\//, ''));
+        },
       },
     },
   ];

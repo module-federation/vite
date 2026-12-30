@@ -8,9 +8,10 @@ import {
   hasRemotes,
   type NormalizedModuleFederationOptions,
 } from '../utils/normalizeModuleFederationOptions';
+import { markNotCacheable, restoreCachedModules } from '../utils/persistentCache';
 import { resolveRemoteConsumer } from '../utils/remoteConsumerTarget';
 import { getSsrCapabilities, isSsrConfig } from '../utils/ssrCapabilities';
-import { getInstalledPackageEntry } from '../utils/packageUtils';
+import { getInstalledPackageEntry, isPackageNameDecodable } from '../utils/packageUtils';
 import { filterId } from '../utils/pathNormalization';
 import { escapeRegExp } from '../utils/regexEscape';
 import {
@@ -20,6 +21,7 @@ import {
   resolveReactIslandConsumerId,
 } from '../utils/reactIsland';
 import { addUsedRemote, getRemoteVirtualModule } from '../virtualModules';
+import { getOwnedRemoteRequest } from '../virtualModules/virtualRemotes';
 import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
 import { getTargetEnvironment } from '../virtualModules/targetEnvironment';
 import type { HookContext, ViteConfig, VitePlugin } from '../utils/viteTypes';
@@ -56,6 +58,26 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
     (remoteAlias) => new RegExp(`^${escapeRegExp(remoteAlias)}(?:[/?]|$)`)
   );
 
+  const findRemoteAlias = (source: string) =>
+    Object.keys(remotes).find((alias) => source === alias || source.startsWith(`${alias}/`));
+
+  function registerRemote(pluginContext: HookContext, source: string, remoteName: string) {
+    const consumer = resolveRemoteConsumer(pluginContext, hasMultiEnvironment);
+    const remoteModule = getRemoteVirtualModule(
+      source,
+      options,
+      getTargetEnvironment(viteConfig, pluginContext),
+      enableSsrInit,
+      consumer
+    );
+    addUsedRemote(remoteName, source, options);
+    if (!isPackageNameDecodable(remoteModule.name)) markNotCacheable(pluginContext);
+    // Return the same "\0" id the virtual-module resolver produces so a
+    // Rolldown lazy-compilation wrapper (Vite bundled dev) re-resolving this
+    // id registers the module under the id the importer already holds.
+    return remoteModule.getResolvedId();
+  }
+
   function resolveRemoteId(
     pluginContext: HookContext,
     source: string,
@@ -68,19 +90,7 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
         return installedPackageEntry;
       }
     }
-    const consumer = resolveRemoteConsumer(pluginContext, hasMultiEnvironment);
-    const remoteModule = getRemoteVirtualModule(
-      source,
-      options,
-      getTargetEnvironment(viteConfig, pluginContext),
-      enableSsrInit,
-      consumer
-    );
-    addUsedRemote(remoteName, source, options);
-    // Return the same "\0" id the virtual-module resolver produces so a
-    // Rolldown lazy-compilation wrapper (Vite bundled dev) re-resolving this
-    // id registers the module under the id the importer already holds.
-    return remoteModule.getResolvedId();
+    return registerRemote(pluginContext, source, remoteName);
   }
 
   return {
@@ -109,6 +119,7 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
       ).enableSsrInitBootstrap;
     },
     resolveId: {
+      cache: true,
       filter: { id: [FEDERATION_ID_RE, ...remoteSpecifiers] },
       handler(source, importer) {
         const resolvedIslandConsumerId = resolveReactIslandConsumerId(source);
@@ -116,6 +127,7 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
 
         const islandRemoteId = getReactIslandImportRemoteId(source);
         if (islandRemoteId) {
+          markNotCacheable(this);
           for (const remoteAlias of Object.keys(remotes)) {
             if (islandRemoteId !== remoteAlias && !islandRemoteId.startsWith(`${remoteAlias}/`)) {
               continue;
@@ -126,11 +138,19 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
         }
 
         if (!filterId(source)) return;
-        for (const remoteAlias of Object.keys(remotes)) {
-          if (source !== remoteAlias && !source.startsWith(`${remoteAlias}/`)) continue;
-          return resolveRemoteId(this, source, importer, remoteAlias);
-        }
+        const remoteAlias = findRemoteAlias(source);
+        if (remoteAlias) return resolveRemoteId(this, source, importer, remoteAlias);
       },
+    },
+
+    options(inputOptions) {
+      return restoreCachedModules(inputOptions, ({ importedIds, dynamicallyImportedIds }) => {
+        for (const importedId of [...importedIds, ...dynamicallyImportedIds]) {
+          const source = getOwnedRemoteRequest(importedId, options);
+          const remoteAlias = source && findRemoteAlias(source);
+          if (remoteAlias) registerRemote(this, source, remoteAlias);
+        }
+      });
     },
 
     load: {

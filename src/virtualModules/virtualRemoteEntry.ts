@@ -30,7 +30,7 @@ import { getTreeShakingExportUsage } from '../utils/treeShaking';
 import VirtualModule, { MF_OWNER_INFIX, normalizeVirtualModuleId } from '../utils/VirtualModule';
 import type { TargetEnvironment } from './targetEnvironment';
 import { getVirtualExposesId } from './virtualExposes';
-import { getVirtualModuleScopeKey } from './virtualModuleScope';
+import { getLocalOwnerId, getVirtualModuleScopeKey } from './virtualModuleScope';
 import { getUsedRemotesMap } from './virtualRemotes';
 import {
   getRuntimeInitBootstrapCode,
@@ -87,16 +87,8 @@ export function getExposePreloadsPlaceholder(options: NormalizedModuleFederation
   return `__MF_EXPOSE_PRELOADS__${getVirtualModuleScopeKey(options)}`;
 }
 
-const localOwnerIds = new WeakMap<NormalizedModuleFederationOptions, number>();
-let nextLocalOwnerId = 1;
-
 function getLocalOwnerKey(options: NormalizedModuleFederationOptions) {
-  let ownerId = localOwnerIds.get(options);
-  if (!ownerId) {
-    ownerId = nextLocalOwnerId++;
-    localOwnerIds.set(options, ownerId);
-  }
-  return `${options.internalName}${MF_OWNER_INFIX}${ownerId}`;
+  return `${options.internalName}${MF_OWNER_INFIX}${getLocalOwnerId(options)}`;
 }
 
 export function getLocalSharedImportMapPath(options: NormalizedModuleFederationOptions) {

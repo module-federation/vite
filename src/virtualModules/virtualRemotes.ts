@@ -5,6 +5,7 @@ import { SERVER_ENV_GUARD } from '../utils/ssrCapabilities';
 import VirtualModule, { MF_OWNER_INFIX } from '../utils/VirtualModule';
 import type { TargetEnvironment } from './targetEnvironment';
 import { getHostAutoInitPath } from './virtualRemoteEntry';
+import { getLocalOwnerId } from './virtualModuleScope';
 import {
   getModuleCacheGlobalKey,
   getRuntimeInitBootstrapCode,
@@ -28,17 +29,6 @@ const remoteModuleMetadata = new WeakMap<
     options: NormalizedModuleFederationOptions;
   }
 >();
-const remoteOptionsIds = new WeakMap<NormalizedModuleFederationOptions, number>();
-let nextRemoteOptionsId = 1;
-
-function getRemoteOptionsId(options: NormalizedModuleFederationOptions): number {
-  let id = remoteOptionsIds.get(options);
-  if (id === undefined) {
-    id = nextRemoteOptionsId++;
-    remoteOptionsIds.set(options, id);
-  }
-  return id;
-}
 export const LOAD_REMOTE_TAG = '__loadRemote__';
 
 export function getRemoteVirtualModule(
@@ -61,7 +51,7 @@ export function getRemoteVirtualModule(
     // code (notably without the client host-init import). Keep the historical
     // id for legacy/unified graphs.
     const consumerName = consumer === 'unified' ? remote : `${remote}__mf_consumer__${consumer}`;
-    const virtualName = `${consumerName}${MF_OWNER_INFIX}${getRemoteOptionsId(options)}`;
+    const virtualName = `${consumerName}${MF_OWNER_INFIX}${getLocalOwnerId(options)}`;
     const virtual = new VirtualModule(virtualName, LOAD_REMOTE_TAG, '.js', options.internalName);
     virtual.writeSync(generateRemotes(remote, options, environment, enableSsrInit, consumer));
     remoteModuleMetadata.set(virtual, { remote, enableSsrInit, consumer, options });
@@ -91,6 +81,16 @@ export function invalidateServerRemote(
       if (wrapper) moduleGraph.invalidateModule(wrapper);
     }
   }
+}
+
+export function getOwnedRemoteRequest(
+  id: string,
+  options: NormalizedModuleFederationOptions
+): string | undefined {
+  const name = VirtualModule.findName(LOAD_REMOTE_TAG, id);
+  const suffix = `${MF_OWNER_INFIX}${getLocalOwnerId(options)}`;
+  if (!name?.endsWith(suffix)) return;
+  return name.slice(0, -suffix.length).replace(/__mf_consumer__\w+$/, '');
 }
 
 export function getRemoteRequest(id: string): string | undefined {

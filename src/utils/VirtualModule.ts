@@ -77,6 +77,7 @@ export default class VirtualModule {
   private scopeName: string;
 
   static findName(tag: VirtualModuleTag, str: string = ''): string | undefined {
+    if (!str.includes(tag)) return;
     if (!patternMap[tag])
       patternMap[tag] = new RegExp(`(.*${packageNameEncode(tag)}(.+?)${packageNameEncode(tag)}.*)`);
     const moduleName = (normalizeVirtualModuleId(str).match(patternMap[tag]) || [])[2];

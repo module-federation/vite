@@ -57,6 +57,18 @@ const ownerIdFilenames = new Map<bigint, string | undefined>();
 
 const scopeKeys = new WeakMap<object, string>();
 
+const localOwnerIds = new WeakMap<NormalizedModuleFederationOptions, number>();
+let nextLocalOwnerId = 1;
+
+export function getLocalOwnerId(options: NormalizedModuleFederationOptions) {
+  let ownerId = localOwnerIds.get(options);
+  if (!ownerId) {
+    ownerId = nextLocalOwnerId++;
+    localOwnerIds.set(options, ownerId);
+  }
+  return ownerId;
+}
+
 export function getFederationScopeKey(
   options: Pick<NormalizedModuleFederationOptions, 'internalName'> &
     Partial<NormalizedModuleFederationOptions>

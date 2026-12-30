@@ -392,6 +392,10 @@ export function packageNameEncode(name: string) {
   return hashedName;
 }
 
+export function isPackageNameDecodable(name: string) {
+  return substitutePackageName(name).length <= MF_HASHED_NAME_THRESHOLD;
+}
+
 function substitutePackageName(name: string) {
   return name
     .replace(/@/g, '_mf_0_')

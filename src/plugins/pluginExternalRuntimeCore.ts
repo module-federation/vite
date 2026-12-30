@@ -245,14 +245,20 @@ export default function pluginExternalRuntimeCore(): VitePlugin {
         );
       }
     },
-    resolveId(source, importer) {
-      if (!isRuntimeCoreId(source)) return;
-      if (isSsrRemoteRuntimeImporter(importer)) return;
-      return EXTERNAL_RUNTIME_CORE_VIRTUAL_ID;
+    resolveId: {
+      cache: true,
+      handler(source, importer) {
+        if (!isRuntimeCoreId(source)) return;
+        if (isSsrRemoteRuntimeImporter(importer)) return;
+        return EXTERNAL_RUNTIME_CORE_VIRTUAL_ID;
+      },
     },
-    async load(id) {
-      if (id !== EXTERNAL_RUNTIME_CORE_VIRTUAL_ID) return;
-      return getShimCode();
+    load: {
+      cache: true,
+      async handler(id) {
+        if (id !== EXTERNAL_RUNTIME_CORE_VIRTUAL_ID) return;
+        return getShimCode();
+      },
     },
   };
 }
