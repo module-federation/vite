@@ -1,7 +1,9 @@
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { build as viteBuild } from 'vite';
 import pluginModuleParseEnd, { createModuleParseController } from '../pluginModuleParseEnd';
+import { pkg } from '../../utils/__tests__/tempProject';
+import { buildApp } from '../../utils/__tests__/viteHarness';
 import { callHook } from '../../utils/__tests__/viteHookHelpers';
 import { isSharedEntryLookup } from '../../utils/sharedSource';
 
@@ -762,5 +764,69 @@ describe('pluginModuleParseEnd', () => {
 
     expect(entryParsed).toBe(true);
     expect(resolvedBeforeEntry).toBe(false);
+  });
+
+  describe('failed builds', () => {
+    const project = (bad: string, dep = 'export const a = 1;') => ({
+      files: {
+        ...pkg('dep', { main: 'index.js' }, { 'index.js': dep }),
+        'src/main.js': 'import { a } from "dep"; import "./bad.js"; console.log(a);',
+        'src/bad.js': bad,
+      },
+      federation: {
+        exposes: { './main': './src/main.js' },
+        moduleParseIdleTimeout: 10,
+        shared: { dep: { singleton: true, import: false as const } },
+      },
+    });
+    const input = { build: { rollupOptions: { input: 'src/main.js' } } };
+    const failing = (hook: 'load' | 'transform') => ({
+      plugins: [
+        {
+          name: 'fail',
+          [hook]: (...args: string[]) => {
+            if (args.at(hook === 'load' ? 0 : 1)?.endsWith('bad.js')) throw new Error('boom');
+          },
+        },
+      ],
+    });
+
+    // Rolldown holds an error back until the barrier opens.
+    it.each([
+      ['a syntax error', 'const = ;', {}, /Unexpected token/],
+      ['a missing import', 'import "./missing.js";', {}, /missing\.js/],
+      ['a plugin that fails to load', '', failing('load'), /boom/],
+      ['a plugin that fails to transform', '', failing('transform'), /boom/],
+    ])('reports %s without waiting for the idle timeout', async (_, bad, vite, message) => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      onTestFinished(() => warn.mockRestore());
+      const start = Date.now();
+
+      await expect(buildApp({ ...project(bad), vite: { ...vite, ...input } })).rejects.toThrow(
+        message
+      );
+
+      expect(Date.now() - start).toBeLessThan(5000);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('keeps waiting for a slow module', async () => {
+      const slow = {
+        name: 'slow',
+        async transform(_code: string, id: string) {
+          if (!id.endsWith('bad.js')) return;
+          await new Promise((resolve) => setTimeout(resolve, 1000));
+          return 'import { b } from "dep"; console.log(b);';
+        },
+      };
+      const options = project('', 'export const a = 1; export const b = 2;');
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      onTestFinished(() => warn.mockRestore());
+
+      await buildApp({ ...options, vite: { plugins: [slow], ...input } });
+
+      // An incomplete analysis would be discarded with a warning.
+      expect(warn).not.toHaveBeenCalled();
+    });
   });
 });

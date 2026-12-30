@@ -16,20 +16,27 @@ export type ParseCompletion =
   | { complete: true; reason: 'graph-complete' }
   | {
       complete: false;
-      reason: 'initial' | 'timeout' | 'idle-timeout' | 'build-end';
+      reason: 'initial' | 'timeout' | 'idle-timeout' | 'build-end' | 'build-failed';
     };
+
+/** Quiet time after which pending modules are checked for failures. */
+const FAILURE_PROBE_DELAY = 200;
 
 export function createModuleParseController() {
   return {
     resolve: null as ((value: ParseCompletion) => void) | null,
     parseTimeout: null as ReturnType<typeof setTimeout> | null,
     settleTimeout: null as ReturnType<typeof setTimeout> | null,
+    failureTimeout: null as ReturnType<typeof setTimeout> | null,
     parsePromise: Promise.resolve<ParseCompletion>({
       complete: false,
       reason: 'initial',
     }),
     parseStartSet: new Set<string>(),
     parseEndSet: new Set<string>(),
+    // Modules that reached our load hook, and those already checked for failures.
+    loadedSet: new Set<string>(),
+    failureProbed: new Set<string>(),
     // Rollup loads chunks other plugins emit while `buildStart` is still resolving
     // the entries below; the barrier must not complete on those alone.
     entriesSeeded: false,
@@ -84,11 +91,21 @@ function clearSettleTimeout(controller: ModuleParseController) {
   }
 }
 
+function clearFailureTimeout(controller: ModuleParseController) {
+  if (controller.failureTimeout) {
+    clearTimeout(controller.failureTimeout);
+    controller.failureTimeout = null;
+  }
+}
+
 function resetParseState(controller: ModuleParseController) {
   clearParseTimeout(controller);
   clearSettleTimeout(controller);
+  clearFailureTimeout(controller);
   controller.parseStartSet = new Set();
   controller.parseEndSet = new Set();
+  controller.loadedSet = new Set();
+  controller.failureProbed = new Set();
   controller.entriesSeeded = false;
   controller.externalSet = new Set();
   controller.resolutionProbed = new Set();
@@ -103,6 +120,7 @@ function resetParseState(controller: ModuleParseController) {
     controller.resolve = (result) => {
       clearParseTimeout(controller);
       clearSettleTimeout(controller);
+      clearFailureTimeout(controller);
       resolve(result);
     };
   });
@@ -133,6 +151,43 @@ function resetIdleTimeout(controller: ModuleParseController, timeout: number) {
     );
     controller.resolve?.({ complete: false, reason: 'idle-timeout' });
   }, timeout * 1000);
+}
+
+interface FailureProbeContext {
+  meta?: { rolldownVersion?: string };
+  load(options: { id: string }): Promise<unknown>;
+}
+
+/**
+ * Rolldown reports a failed module only after all other modules are loaded, including the ones
+ * that wait for this barrier. No hook tells us about the failure, so every build error would be
+ * held back until the idle timeout.
+ *
+ * `this.load` settles once a module is done, whether it succeeded or not. When the build goes
+ * quiet, ask for the modules that are still pending: one that settles without a `moduleParsed`
+ * has failed. A module that is only slow keeps its promise, and the barrier, open.
+ */
+function scheduleFailureProbe(controller: ModuleParseController, ctx: FailureProbeContext) {
+  // Rollup (Vite 5-7) aborts the build on the first error.
+  if (!ctx.meta?.rolldownVersion) return;
+  clearFailureTimeout(controller);
+  const { parsePromise } = controller;
+  controller.failureTimeout = setTimeout(() => {
+    controller.failureTimeout = null;
+    for (const id of controller.loadedSet) {
+      if (controller.parseEndSet.has(id) || controller.failureProbed.has(id)) continue;
+      controller.failureProbed.add(id);
+      const settled = () => {
+        // `moduleParsed` can arrive just after the promise settles.
+        setTimeout(() => {
+          const rebuilt = controller.parsePromise !== parsePromise;
+          if (rebuilt || controller.parseEndSet.has(id)) return;
+          controller.resolve?.({ complete: false, reason: 'build-failed' });
+        }, FAILURE_PROBE_DELAY);
+      };
+      ctx.load({ id }).then(settled, settled);
+    }
+  }, FAILURE_PROBE_DELAY);
 }
 
 function scheduleParseCompletionCheck(controller: ModuleParseController) {
@@ -282,6 +337,8 @@ export default function (
         clearSettleTimeout(controller);
         if (idleTimeout) resetIdleTimeout(controller, idleTimeout);
         controller.parseStartSet.add(id);
+        controller.loadedSet.add(id);
+        scheduleFailureProbe(controller, this);
       },
     },
     {
@@ -389,9 +446,10 @@ export default function (
           controller.pendingProbes.delete(id);
         }
         scheduleParseCompletionCheck(controller);
+        scheduleFailureProbe(controller, this);
       },
-      buildEnd() {
-        controller.resolve?.({ complete: false, reason: 'build-end' });
+      buildEnd(error) {
+        controller.resolve?.({ complete: false, reason: error ? 'build-failed' : 'build-end' });
       },
     },
   ];
