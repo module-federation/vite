@@ -13,7 +13,7 @@ import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from 'f
 import type { Dirent } from 'fs';
 import { isBuiltin } from 'module';
 import * as path from 'node:path';
-import type { Environment, Rollup, SSRTarget } from 'vite';
+import type { Environment, Rollup } from 'vite';
 import { normalizePathForImport } from '../utils/buildPaths';
 import { findModuleImportDescriptors } from '../utils/htmlEntryUtils';
 import { mfWarn } from '../utils/logger';
@@ -61,14 +61,12 @@ import {
   type ResolveOptions,
 } from '../utils/sharedSource';
 import { PromiseStore } from '../utils/PromiseStore';
-import { getSharedExportConditions } from '../utils/sharedExportConditions';
 import {
   addBundledPackage,
   getWorkspacePackageNameFromFile,
   workspacePackageNameCache,
 } from '../utils/shareDependents';
 import { isServerContext } from '../utils/remoteConsumerTarget';
-import { isServerEnvironment } from '../utils/ssrCapabilities';
 import VirtualModule, { assertModuleFound, type VirtualModuleTag } from '../utils/VirtualModule';
 import {
   collectTreeShakingImports,
@@ -104,6 +102,7 @@ import {
   stripTreeShakingGraphQuery,
 } from '../virtualModules';
 import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
+import { getClientEnvironment, getTargetEnvironment } from '../virtualModules/targetEnvironment';
 import type { MfCommand } from '../utils/ssrCapabilities';
 import type { DevServer, HookContext, ViteConfig, VitePlugin } from '../utils/viteTypes';
 import type { ParseCompletion } from './pluginModuleParseEnd';
@@ -609,7 +608,7 @@ export function proxySharedModule(options: {
     getParsePromise = () => Promise.resolve(undefined),
     onConsumeOnlyRequire,
   } = options;
-  let _config: ViteConfig | undefined;
+  let _config: ViteConfig;
   // Vite 5 has no environment object; its instances share the resolved config.
   const getBuildImportAnalysis = (environment?: Environment) =>
     getImportAnalysis(environment ?? _config ?? options);
@@ -617,10 +616,6 @@ export function proxySharedModule(options: {
   // Shares the map held when a parse timeout forced it out early (#1610).
   let sharesInForcedMap: Set<string> | undefined;
   let useDirectReactImport = false;
-  let isProduction = false;
-  let rootResolveConditions: string[] | undefined;
-  let ssrResolveConditions: string[] | undefined;
-  let ssrTarget: SSRTarget = 'node';
   const savePrebuild = new PromiseStore<string>();
   let devServer: DevServer | undefined;
   // resolveId fires once per importing module. The loadShare virtual module,
@@ -640,32 +635,20 @@ export function proxySharedModule(options: {
   const hasAnalyzableShares = Object.values(shared).some((share) =>
     shouldAnalyzeSharedExports(share)
   );
-  const getRuntimeDependencyConditions = (
-    context: HookContext,
-    resolveOptions: Pick<ResolveOptions, 'ssr'>
-  ): string[] => {
-    const environment = context.environment;
-    const environmentConfig = environment?.config;
-    const isSsr =
-      resolveOptions.ssr === true ||
-      Boolean(_config?.build?.ssr) ||
-      isServerEnvironment(environment?.name, environmentConfig);
-    return getSharedExportConditions({
-      environmentConditions: environmentConfig?.resolve?.conditions,
-      isProduction: environmentConfig?.isProduction ?? isProduction,
-      isSsr,
-      rootConditions: rootResolveConditions,
-      ssrConditions: ssrResolveConditions,
-      ssrTarget,
-    });
-  };
+  const getEnvironment = (context: HookContext, resolveOptions?: Pick<ResolveOptions, 'ssr'>) =>
+    getTargetEnvironment(_config, context, resolveOptions);
   const sharedSourceResolver = createSharedSourceResolver(shared, (context, resolveOptions) => ({
     root: _config?.root || getPackageDetectionCwd(),
-    conditions: getRuntimeDependencyConditions(context, resolveOptions),
+    conditions: getEnvironment(context, resolveOptions).exportConditions,
   }));
   const materializeLoadShare = (shareSource: string, key: string) => {
     materializedLoadShareSources.add(shareSource);
-    writeLoadShareModule(shareSource, shared[key], _command, federationOptions);
+    writeLoadShareModule(
+      shareSource,
+      shared[key],
+      federationOptions,
+      getClientEnvironment(_command)
+    );
     if (shared[key].shareConfig.import !== false) {
       writePreBuildLibPath(shareSource, shared[key], federationOptions);
     }
@@ -681,11 +664,7 @@ export function proxySharedModule(options: {
     materializeLoadShare(shareSource, key);
   };
   const refreshTreeShakingForEnvironment = (context: HookContext) =>
-    refreshTreeShakingModules(
-      federationOptions,
-      _command,
-      getRuntimeDependencyConditions(context, {})
-    );
+    refreshTreeShakingModules(federationOptions, getEnvironment(context));
 
   const normalizeTreeShakingOutputPath = (value: string) => {
     const normalized = normalizePathForImport(value);
@@ -796,7 +775,7 @@ export function proxySharedModule(options: {
               }
               return generateLocalSharedImportMap(
                 federationOptions,
-                getRuntimeDependencyConditions(this, {})
+                getEnvironment(this).exportConditions
               );
             });
           }
@@ -842,14 +821,6 @@ export function proxySharedModule(options: {
       },
       configResolved(config) {
         _config = config;
-        isProduction = config.isProduction;
-        rootResolveConditions = config.resolve?.conditions
-          ? [...config.resolve.conditions]
-          : undefined;
-        ssrResolveConditions = config.ssr?.resolve?.conditions
-          ? [...config.ssr.resolve.conditions]
-          : undefined;
-        ssrTarget = config.ssr?.target ?? 'node';
         if (_command === 'build' && isRemoteContainer(federationOptions)) {
           let observers = sharedImportObservers.get(config);
           if (!observers) sharedImportObservers.set(config, (observers = new Set()));
@@ -863,6 +834,7 @@ export function proxySharedModule(options: {
         // is now prevented by adding prebuild IDs to optimizeDeps.include
         // in the config hook (pluginConfiguredShares), so Vite
         // pre-bundles them upfront without triggering re-optimization.
+        const environment = getClientEnvironment(_command);
         Object.keys(shared).forEach((key) => {
           if (key.endsWith('/') || getSharedRequest(key, shared[key]).endsWith('/')) return;
           const runtimeKey = getSharedRuntimeKey(key, shared[key]);
@@ -870,7 +842,7 @@ export function proxySharedModule(options: {
             addConfiguredShare(runtimeKey, federationOptions);
             return;
           }
-          writeLoadShareModule(runtimeKey, shared[key], _command, federationOptions);
+          writeLoadShareModule(runtimeKey, shared[key], federationOptions, environment);
           // Skip prebuild for shared deps with import: false — the host must
           // provide them, so no local fallback source is needed.
           if (shared[key].shareConfig.import !== false) {
@@ -879,7 +851,7 @@ export function proxySharedModule(options: {
           addConfiguredShare(runtimeKey, federationOptions);
         });
         writeLocalSharedImportMap(federationOptions);
-        refreshHostAutoInit(federationOptions);
+        refreshHostAutoInit(federationOptions, environment);
       },
       watchChange() {
         sharedSourceResolver.clear();
@@ -963,7 +935,7 @@ export function proxySharedModule(options: {
         const projectResolvedSource = sourceToken
           ? tryResolveFromProjectRoot(
               cleanSource,
-              getRuntimeDependencyConditions(this, resolveOptions)
+              getEnvironment(this, resolveOptions).exportConditions
             ) || cleanSource
           : cleanSource;
         const resolved = await this.resolve(projectResolvedSource, cleanImporter, {
@@ -1063,7 +1035,7 @@ export function proxySharedModule(options: {
               ? isSharedPackageRuntimeDependency(
                   runtimeDependencyRequest,
                   importerPackage,
-                  getRuntimeDependencyConditions(this, resolveOptions)
+                  getEnvironment(this, resolveOptions).exportConditions
                 )
               : isSharedPackageDependency(request, importerPackage);
             if (keepsOrdinaryEdge) return;

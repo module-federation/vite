@@ -4,7 +4,6 @@ import { SERVER_ENV_GUARD } from '../utils/ssrCapabilities';
 import { isReactServerConditions } from '../utils/sharedExportConditions';
 import { toSafeJsLiteral } from '../utils/serializeRuntimeOptions';
 import { getFederationScopeKey } from './virtualModuleScope';
-import type { MfCommand } from '../utils/ssrCapabilities';
 
 const runtimeInitModules = new WeakMap<NormalizedModuleFederationOptions, VirtualModule>();
 const MODULE_CACHE_GLOBAL_KEY = '__mf_module_cache__';
@@ -238,17 +237,16 @@ export function getRuntimeInitResolveBootstrapCode(ownerImportId: string) {
 }
 
 export function writeRuntimeInitStatus(
-  command: MfCommand,
+  isBundled: boolean,
   enableSsrInit: boolean,
   hostInitImportId: string,
   options: NormalizedModuleFederationOptions,
   ssrRemotes: SsrRuntimeRemote[]
 ) {
-  const exportStatement =
-    command === 'build'
-      ? `const { initPromise, initResolve, initReject, moduleCache } = globalThis[globalKey];
+  const exportStatement = isBundled
+    ? `const { initPromise, initResolve, initReject, moduleCache } = globalThis[globalKey];
 export { initPromise, initResolve, initReject, moduleCache };`
-      : `module.exports = globalThis[globalKey];`;
+    : `module.exports = globalThis[globalKey];`;
 
   const ownerImportId = getRuntimeInitStatusImportId(options);
   getRuntimeInitModule(options).writeSync(`

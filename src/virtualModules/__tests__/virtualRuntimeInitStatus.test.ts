@@ -257,12 +257,12 @@ describe('virtualRuntimeInitStatus', () => {
   it('writes ESM exports for build and CommonJS exports for serve', async () => {
     const { writeRuntimeInitStatus } = await import('../virtualRuntimeInitStatus');
 
-    writeRuntimeInitStatus('build', false, 'virtual:hostInit', options, []);
+    writeRuntimeInitStatus(true, false, 'virtual:hostInit', options, []);
     expect(writeSyncSpy.mock.calls.at(-1)?.[0]).toContain(
       'export { initPromise, initResolve, initReject, moduleCache };'
     );
 
-    writeRuntimeInitStatus('serve', false, 'virtual:hostInit', options, []);
+    writeRuntimeInitStatus(false, false, 'virtual:hostInit', options, []);
     expect(writeSyncSpy.mock.calls.at(-1)?.[0]).toContain(
       'module.exports = globalThis[globalKey];'
     );
@@ -271,7 +271,7 @@ describe('virtualRuntimeInitStatus', () => {
   it('serializes SSR remotes into build init code', async () => {
     const { writeRuntimeInitStatus } = await import('../virtualRuntimeInitStatus');
 
-    writeRuntimeInitStatus('build', true, 'virtual:hostInit', options, [
+    writeRuntimeInitStatus(true, true, 'virtual:hostInit', options, [
       {
         alias: 'remote',
         name: 'remote',

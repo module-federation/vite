@@ -66,7 +66,9 @@ function hostInitWithBatches(
     .generateLocalSharedImportMap(normalizedOptionsMock)
     .match(/const shareBatches = (.*);/)![1];
   return mod
-    .generateHostAutoInitCode('"virtual:remoteEntry"', command, normalizedOptionsMock)
+    .generateHostAutoInitCode('"virtual:remoteEntry"', normalizedOptionsMock, {
+      isBundled: command === 'build',
+    })
     .replace('[...shareBatches]', batches);
 }
 
@@ -211,8 +213,8 @@ async function getRuntimeBridgeLoader(
       shareScope: 'default',
       shareStrategy: 'version-first',
     } as any,
-    'virtual:exposes',
-    'serve'
+    { isBundled: false },
+    'virtual:exposes'
   );
   const lifecycleStateCode = code.slice(
     code.indexOf('const __mfRuntimeShareLoadIdKey ='),
@@ -1086,20 +1088,18 @@ describe('virtualRemoteEntry', () => {
 
     const serverInit = mod.generateHostAutoInitCode(
       '"virtual:remoteEntry"',
-      'build',
-      normalizedOptionsMock
+      normalizedOptionsMock,
+      { isBundled: true }
     );
     const clientInit = mod.generateHostAutoInitCode(
       '"virtual:remoteEntry"',
-      'build',
       normalizedOptionsMock,
-      ['browser']
+      { isBundled: true, exportConditions: ['browser'] }
     );
     const workerInit = mod.generateHostAutoInitCode(
       '"virtual:remoteEntry"',
-      'build',
       normalizedOptionsMock,
-      ['worker', 'browser']
+      { isBundled: true, exportConditions: ['worker', 'browser'] }
     );
     expect(serverInit).toContain('const localFactory = await share.get()');
     expect(clientInit).not.toContain('const localFactory = await share.get()');
@@ -1236,7 +1236,7 @@ describe('virtualRemoteEntry', () => {
       shareStrategy: 'version-first',
     } as any;
 
-    const code = mod.generateRemoteEntry(options, 'virtual:exposes', 'build');
+    const code = mod.generateRemoteEntry(options, { isBundled: true }, 'virtual:exposes');
 
     // init() seeds a consume-only share unless it is lazy
     expect(code).toContain(
@@ -1251,11 +1251,11 @@ describe('virtualRemoteEntry', () => {
       code.indexOf('initResolve(initRes)')
     );
     // a standalone container still seeds it at hostInit: there is no import() to bridge behind
-    expect(mod.generateHostAutoInitCode(options, 'build', normalizedOptionsMock)).toContain(
-      'if (!share || (share.materialize === false && !share.lazy)) return;'
-    );
+    expect(
+      mod.generateHostAutoInitCode(options, normalizedOptionsMock, { isBundled: true })
+    ).toContain('if (!share || (share.materialize === false && !share.lazy)) return;');
 
-    expect(mod.generateRemoteEntry(options, 'virtual:exposes', 'serve')).not.toContain(
+    expect(mod.generateRemoteEntry(options, { isBundled: false }, 'virtual:exposes')).not.toContain(
       'loadLazyShares'
     );
   });
@@ -1273,16 +1273,16 @@ describe('virtualRemoteEntry', () => {
       shareStrategy: 'version-first',
     } as any;
 
-    const code = mod.generateRemoteEntry(options, 'virtual:exposes', 'build');
+    const code = mod.generateRemoteEntry(options, { isBundled: true }, 'virtual:exposes');
 
     const hook = code.indexOf('if (!initRes.__mfKeepAdoptedProviders) {');
     expect(hook).toBeGreaterThan(-1);
     expect(hook).toBeLessThan(code.indexOf('initRes.initializeSharing('));
     expect(code).toContain('const versions = initRes.shareScopeMap?.[args.scope]?.[args.pkgName];');
     // hostInit reuses the same hook on the same instance
-    expect(mod.generateHostAutoInitCode(options, 'build', normalizedOptionsMock)).toContain(
-      'if (!runtime.__mfKeepAdoptedProviders) {'
-    );
+    expect(
+      mod.generateHostAutoInitCode(options, normalizedOptionsMock, { isBundled: true })
+    ).toContain('if (!runtime.__mfKeepAdoptedProviders) {');
   });
 
   it('lets a provider take the slot of an unloaded consume-only stub registered before it', async () => {
@@ -1298,8 +1298,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'build'
+      { isBundled: true },
+      'virtual:exposes'
     );
     const start = code.indexOf('if (!initRes.__mfKeepAdoptedProviders) {');
     let end = code.indexOf('{', start);
@@ -1358,8 +1358,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'build'
+      { isBundled: true },
+      'virtual:exposes'
     );
 
     // The resolveShare instrumentation swaps a stub for the provider this container selects
@@ -1702,7 +1702,7 @@ describe('virtualRemoteEntry', () => {
     mod.addUsedShares('@repro/host-only', normalizedOptionsMock);
     mod.addUsedShares('@repro/react-consumer', normalizedOptionsMock);
 
-    const buildCode = mod.generatePendingSharesCode('build', normalizedOptionsMock);
+    const buildCode = mod.generatePendingSharesCode(normalizedOptionsMock);
     // Wrappers of shares with a local fallback are listed; an import:false share has nothing to seed.
     expect(buildCode).toContain(
       'const __mfPendingShareImports = [["react", () => import("virtual:loadShare:react")], ["@repro/react-consumer", () => import("virtual:loadShare:@repro/react-consumer")]];'
@@ -1712,15 +1712,10 @@ describe('virtualRemoteEntry', () => {
       'if (__mfReadSharedCache(__mfModuleCache.share, cacheDescriptor) !== undefined) return;'
     );
 
-    const serveCode = mod.generatePendingSharesCode('serve', normalizedOptionsMock);
-    expect(serveCode).toContain('const __mfPendingShareImports = [];');
-
     // hostInit itself stays free of wrapper references (remote-entry isolation).
-    const hostInit = mod.generateHostAutoInitCode(
-      '"virtual:remoteEntry"',
-      'build',
-      normalizedOptionsMock
-    );
+    const hostInit = mod.generateHostAutoInitCode('"virtual:remoteEntry"', normalizedOptionsMock, {
+      isBundled: true,
+    });
     expect(hostInit).not.toContain('__loadShare__');
     expect(hostInit).not.toContain('preloadPendingShares');
   });
@@ -1733,7 +1728,7 @@ describe('virtualRemoteEntry', () => {
     mod.getUsedShares(normalizedOptionsMock).clear();
     mod.addUsedShares('react/jsx-runtime', normalizedOptionsMock);
 
-    const buildCode = mod.generatePendingSharesCode('build', normalizedOptionsMock);
+    const buildCode = mod.generatePendingSharesCode(normalizedOptionsMock);
 
     expect(buildCode).toContain(
       'const __mfPendingShareImports = [["react/jsx-runtime", () => import("virtual:loadShare:react/jsx-runtime")]];'
@@ -1755,7 +1750,7 @@ describe('virtualRemoteEntry', () => {
     mod.addUsedShares('react-dom', normalizedOptionsMock);
     mod.addUsedShares('react-dom/client', normalizedOptionsMock);
 
-    const buildCode = mod.generatePendingSharesCode('build', normalizedOptionsMock);
+    const buildCode = mod.generatePendingSharesCode(normalizedOptionsMock);
 
     expect(buildCode).toContain(
       '["react-dom/client", () => import("virtual:loadShare:react-dom/client")]'
@@ -1778,7 +1773,7 @@ describe('virtualRemoteEntry', () => {
       hostInitInjectLocation: 'entry' as const,
       shared: normalizedSharedMock(),
     };
-    const buildCode = mod.generatePendingSharesCode('build', remoteOptions as any);
+    const buildCode = mod.generatePendingSharesCode(remoteOptions as any);
 
     expect(buildCode).toContain(
       '["react-dom/client", () => import("virtual:loadShare:react-dom/client")]'
@@ -1786,9 +1781,6 @@ describe('virtualRemoteEntry', () => {
     expect(buildCode).toContain('const __mfRendererShare = "react-dom/client";');
     expect(buildCode).toContain('const __mfRendererParent = "react-dom";');
     expect(buildCode).toContain('pkg !== __mfRendererShare');
-    expect(mod.generatePendingSharesCode('serve', remoteOptions as any)).toContain(
-      'const __mfPendingShareImports = [];'
-    );
 
     const hostOptions = {
       name: 'host',
@@ -1796,7 +1788,7 @@ describe('virtualRemoteEntry', () => {
       hostInitInjectLocation: 'entry' as const,
       shared: normalizedSharedMock(),
     };
-    const hostCode = mod.generatePendingSharesCode('build', hostOptions as any);
+    const hostCode = mod.generatePendingSharesCode(hostOptions as any);
     const hostImports = hostCode.slice(
       hostCode.indexOf('const __mfPendingShareImports'),
       hostCode.indexOf('export async function preloadPendingShares')
@@ -1812,7 +1804,7 @@ describe('virtualRemoteEntry', () => {
     mod.getUsedShares(normalizedOptionsMock).clear();
     mod.addUsedShares('react-dom/client', normalizedOptionsMock);
 
-    const buildCode = mod.generatePendingSharesCode('build', {
+    const buildCode = mod.generatePendingSharesCode({
       name: 'remote',
       exposes: { './App': './src/App.jsx' },
       hostInitInjectLocation: 'entry',
@@ -1834,7 +1826,7 @@ describe('virtualRemoteEntry', () => {
     mod.getUsedShares(normalizedOptionsMock).clear();
     mod.addUsedShares('lit/decorators.js', normalizedOptionsMock);
 
-    const buildCode = mod.generatePendingSharesCode('build', normalizedOptionsMock);
+    const buildCode = mod.generatePendingSharesCode(normalizedOptionsMock);
 
     expect(buildCode).toContain('const __mfPendingShareImports = [];');
     expect(buildCode).not.toContain('virtual:loadShare:lit/decorators.js');
@@ -1853,7 +1845,7 @@ describe('virtualRemoteEntry', () => {
     mod.addUsedShares('eager-shared', normalizedOptionsMock);
 
     const localMap = mod.generateLocalSharedImportMap(normalizedOptionsMock);
-    const buildCode = mod.generatePendingSharesCode('build', normalizedOptionsMock);
+    const buildCode = mod.generatePendingSharesCode(normalizedOptionsMock);
 
     // The import map already imports the eager share statically, so it is evaluated before the entry
     // either way; seeding it as well would only make it a dynamic entry, and so a chunk of its own.
@@ -1872,11 +1864,9 @@ describe('virtualRemoteEntry', () => {
     mod.getUsedShares(normalizedOptionsMock).clear();
     mod.addUsedShares('react', normalizedOptionsMock);
 
-    const hostInit = mod.generateHostAutoInitCode(
-      '"virtual:remoteEntry"',
-      'build',
-      normalizedOptionsMock
-    );
+    const hostInit = mod.generateHostAutoInitCode('"virtual:remoteEntry"', normalizedOptionsMock, {
+      isBundled: true,
+    });
 
     // Hosts on one page share the module cache: a later host must not swap the
     // singleton another host's react-dom is already bound to.
@@ -1910,8 +1900,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'build'
+      { isBundled: true },
+      'virtual:exposes'
     );
 
     // The provider-init map is page-wide, so the awaited module may be another
@@ -2091,7 +2081,7 @@ describe('virtualRemoteEntry', () => {
 
     const mod = await import('../virtualRemoteEntry');
 
-    mod.writeHostAutoInit('virtual:test-remote-entry', 'build', normalizedOptionsMock);
+    mod.writeHostAutoInit('virtual:test-remote-entry', normalizedOptionsMock, { isBundled: true });
 
     expect(writeSyncSpy).toHaveBeenCalled();
     const generatedCode = getLastCallFirstArg<string>(writeSyncSpy);
@@ -2118,8 +2108,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'build'
+      { isBundled: true },
+      'virtual:exposes'
     );
 
     expect(code).toContain('const __mfKeepRegisteredShares = (scopeName, scope) => {');
@@ -2144,11 +2134,9 @@ describe('virtualRemoteEntry', () => {
     mod.getUsedShares(normalizedOptionsMock).clear();
     mod.addUsedShares('host-only', normalizedOptionsMock);
 
-    const hostInit = mod.generateHostAutoInitCode(
-      '"virtual:remoteEntry"',
-      'build',
-      normalizedOptionsMock
-    );
+    const hostInit = mod.generateHostAutoInitCode('"virtual:remoteEntry"', normalizedOptionsMock, {
+      isBundled: true,
+    });
 
     expect(hostInit).toContain('if (share.shareConfig?.import === false) {');
     expect(hostInit).toContain('__mfHasUsableProvider(');
@@ -2451,8 +2439,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: ['default', 'scope1'],
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'build'
+      { isBundled: true },
+      'virtual:exposes'
     );
 
     expect(code).toContain('const shareScopeNames = Array.isArray(["default","scope1"])');
@@ -2486,8 +2474,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'loaded-first',
       } as any,
-      'virtual:exposes',
-      'build'
+      { isBundled: true },
+      'virtual:exposes'
     );
 
     const pluginCode = code.slice(
@@ -2548,8 +2536,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'build'
+      { isBundled: true },
+      'virtual:exposes'
     );
 
     expect(code).toContain('const __mfResolveGlobalKey =');
@@ -2571,8 +2559,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
 
     // Shim must guard against existing runtime
@@ -2601,8 +2589,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
 
     expect(code).toContain('const shouldRetrySharedInitError = true &&');
@@ -2626,8 +2614,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'build'
+      { isBundled: true },
+      'virtual:exposes'
     );
 
     expect(code).toContain('const shouldRetrySharedInitError = false &&');
@@ -2648,8 +2636,8 @@ describe('virtualRemoteEntry', () => {
           shareScope,
           shareStrategy: 'version-first',
         } as any,
-        'virtual:exposes',
-        'serve'
+        { isBundled: false },
+        'virtual:exposes'
       );
 
       // Retrying initializeSharing() re-fetched an offline remote's manifest 20 times.
@@ -2672,8 +2660,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
 
     expect(code).toContain('.catch((e) => { localSharedImportMapPromise = undefined; throw e; })');
@@ -2693,8 +2681,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'build'
+      { isBundled: true },
+      'virtual:exposes'
     );
 
     // A dynamic import next to the static one would make Rollup warn, even if it is unreachable.
@@ -2735,8 +2723,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'build'
+      { isBundled: true },
+      'virtual:exposes'
     );
 
     const initializeSharing = code.indexOf('initRes.initializeSharing(');
@@ -2763,8 +2751,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'build'
+      { isBundled: true },
+      'virtual:exposes'
     );
 
     expect(code).toMatch(
@@ -2793,8 +2781,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'build'
+      { isBundled: true },
+      'virtual:exposes'
     );
 
     expect(code).toContain('getRemoteEntry');
@@ -2859,8 +2847,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'build'
+      { isBundled: true },
+      'virtual:exposes'
     );
     const treeResolutionStart = code.indexOf('// Resolve tree-enabled shares through the Runtime');
     const treeResolutionEnd = code.indexOf(
@@ -2969,11 +2957,9 @@ describe('virtualRemoteEntry', () => {
     });
     const mod = await import('../virtualRemoteEntry');
 
-    const code = mod.generateHostAutoInitCode(
-      '"virtual:remoteEntry"',
-      'build',
-      normalizedOptionsMock
-    );
+    const code = mod.generateHostAutoInitCode('"virtual:remoteEntry"', normalizedOptionsMock, {
+      isBundled: true,
+    });
 
     expect(code).not.toContain('runtime.loadRemote(');
   });
@@ -3000,8 +2986,8 @@ describe('virtualRemoteEntry', () => {
           shareScope: 'default',
           shareStrategy,
         } as any,
-        'virtual:exposes',
-        'build'
+        { isBundled: true },
+        'virtual:exposes'
       );
 
       expect(code).toContain('if (shared === undefined && __mfInitPromise)');
@@ -3044,8 +3030,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'build'
+      { isBundled: true },
+      'virtual:exposes'
     );
 
     const guardStart = code.indexOf('let __mfInitPromise;');
@@ -3090,11 +3076,9 @@ describe('virtualRemoteEntry', () => {
     mod.addUsedShares('@repro/shared-lib', normalizedOptionsMock);
     mod.addUsedShares('@repro/shared-lib/media', normalizedOptionsMock);
 
-    const code = mod.generateHostAutoInitCode(
-      '"virtual:remoteEntry"',
-      'build',
-      normalizedOptionsMock
-    );
+    const code = mod.generateHostAutoInitCode('"virtual:remoteEntry"', normalizedOptionsMock, {
+      isBundled: true,
+    });
 
     expect(code).toContain(
       'const {usedShared, shareBatches} = await remoteEntry.getLocalSharedImportMap()'
@@ -3206,8 +3190,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
 
     const seedOrderMatch = code.match(/const __mfSeedOrder = (\[[^\]]*\]);/);
@@ -3264,7 +3248,7 @@ describe('virtualRemoteEntry', () => {
         '@repro/shared-lib/media': share('@repro/shared-lib/media'),
       },
     } as any;
-    mod.writeHostAutoInit(undefined, 'build', options);
+    mod.writeHostAutoInit(undefined, options, { isBundled: true });
     mod.addConfiguredShare('@repro/shared-lib', options);
     mod.addConfiguredShare('@repro/shared-lib/media', options);
     mod.addUsedShares('@repro/core', options);
@@ -3302,8 +3286,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
 
     const batchesMatch = code.match(/const __mfSeedBatches = (\[.*?\]);\n/);
@@ -3333,8 +3317,8 @@ describe('virtualRemoteEntry', () => {
           shareScope: 'default',
           shareStrategy: 'version-first',
         } as any,
-        'virtual:exposes',
-        command
+        { isBundled: command === 'build' },
+        'virtual:exposes'
       );
 
       expect(code).toMatch(/const \{ (?:initResolve, )?initReject \} = /);
@@ -3374,8 +3358,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
     const seedCode = getRuntimeSeedCode(code);
     const deferredResolutionCode = getRuntimeDeferredResolutionCode(code);
@@ -3469,8 +3453,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
     const seedCode = getRuntimeSeedCode(code);
     const deferredResolutionCode = getRuntimeDeferredResolutionCode(code);
@@ -3557,8 +3541,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
     const seedCode = getRuntimeSeedCode(code);
     const deferredResolutionCode = getRuntimeDeferredResolutionCode(code);
@@ -3642,8 +3626,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
 
     const seedCode = getRuntimeSeedCode(code);
@@ -3711,8 +3695,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
     const seedCode = getRuntimeSeedCode(code);
     const deferredResolutionCode = getRuntimeDeferredResolutionCode(code);
@@ -3796,8 +3780,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'loaded-first',
       } as any,
-      'virtual:exposes',
-      'build'
+      { isBundled: true },
+      'virtual:exposes'
     );
     expect(code).toContain('const __mfSeedPrerequisites = ');
     const seedCode = getRuntimeSeedCode(code);
@@ -3876,8 +3860,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'loaded-first',
       } as any,
-      'virtual:exposes',
-      'build'
+      { isBundled: true },
+      'virtual:exposes'
     );
     const attempted: string[] = [];
     const usedShared = {
@@ -3950,8 +3934,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
     const seedCode = getRuntimeSeedCode(code);
     const deferredResolutionCode = getRuntimeDeferredResolutionCode(code);
@@ -4055,8 +4039,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'build'
+      { isBundled: true },
+      'virtual:exposes'
     );
     const hostRenderer = { marker: 'host-react-dom-client' };
     const externalProvider = { from: 'host', lib: () => hostRenderer };
@@ -4134,7 +4118,7 @@ describe('virtualRemoteEntry', () => {
       shareScope: 'default',
       shareStrategy: 'loaded-first',
     } as any;
-    const code = mod.generateRemoteEntry(options, 'virtual:exposes', 'build');
+    const code = mod.generateRemoteEntry(options, { isBundled: true }, 'virtual:exposes');
     const links: { href: string }[] = [];
     const external =
       page.external === 'host'
@@ -4188,7 +4172,7 @@ describe('virtualRemoteEntry', () => {
   it('preloads a requested expose once, before init has settled', async () => {
     const mod = await import('../virtualRemoteEntry');
     const code = mod
-      .generateRemoteEntry(normalizedOptionsMock, 'virtual:exposes', 'build')
+      .generateRemoteEntry(normalizedOptionsMock, { isBundled: true }, 'virtual:exposes')
       .replace(
         `"${mod.getExposePreloadsPlaceholder(normalizedOptionsMock)}"`,
         '{"./Card":["./Card.js","./ui.js"],"./Other":["./Other.js"]}'
@@ -4238,8 +4222,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'build'
+      { isBundled: true },
+      'virtual:exposes'
     );
     const localDep = { marker: 'local-dep' };
     // A Vite host registered dep@1.1.0 but never loaded it: no lib, loading or loaded.
@@ -4303,8 +4287,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'build'
+      { isBundled: true },
+      'virtual:exposes'
     );
     const hostDep = { marker: 'host-dep' };
     // A Vite host seeded dep@1.1.0 into the module cache, but its Runtime record is not loaded yet.
@@ -4378,8 +4362,8 @@ describe('virtualRemoteEntry', () => {
           shareScope: 'default',
           shareStrategy: 'version-first',
         } as any,
-        'virtual:exposes',
-        'build'
+        { isBundled: true },
+        'virtual:exposes'
       );
       // A webpack remote registered dep, a webpack record without a version field, and never loaded it.
       const externalProvider = { from: 'wremote', get: () => Promise.resolve(() => ({})) };
@@ -4459,8 +4443,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
     const seedCode = getRuntimeSeedCode(code);
     const state = {
@@ -4538,8 +4522,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
     const seedCode = getRuntimeSeedCode(code);
     const state = {
@@ -4613,8 +4597,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
 
     const seedOrderMatch = code.match(/const __mfSeedOrder = (\[[^\]]*\]);/);
@@ -4686,11 +4670,9 @@ describe('virtualRemoteEntry', () => {
     mod.addUsedShares('vue', normalizedOptionsMock);
     mod.addUsedShares('some-dep', normalizedOptionsMock);
 
-    const code = mod.generateHostAutoInitCode(
-      '"virtual:remoteEntry"',
-      'build',
-      normalizedOptionsMock
-    );
+    const code = mod.generateHostAutoInitCode('"virtual:remoteEntry"', normalizedOptionsMock, {
+      isBundled: true,
+    });
 
     // Build mode must NOT generate static imports for import:false modules
     // to avoid bundler resolution failures on transitive dependencies.
@@ -4713,11 +4695,9 @@ describe('virtualRemoteEntry', () => {
     mod.getUsedShares(normalizedOptionsMock).clear();
     mod.addUsedShares('react', normalizedOptionsMock);
 
-    const code = mod.generateHostAutoInitCode(
-      '"virtual:remoteEntry"',
-      'serve',
-      normalizedOptionsMock
-    );
+    const code = mod.generateHostAutoInitCode('"virtual:remoteEntry"', normalizedOptionsMock, {
+      isBundled: false,
+    });
 
     expect(code).not.toContain('runtime.loadShare(pkg');
     expect(code).not.toContain('__mfHostInitShareBatches');
@@ -4732,11 +4712,9 @@ describe('virtualRemoteEntry', () => {
     for (const strategy of ['version-first', 'loaded-first'] as const) {
       optionsMock.shareStrategy = strategy;
       for (const command of ['serve', 'build'] as const) {
-        const code = mod.generateHostAutoInitCode(
-          '"virtual:remoteEntry"',
-          command,
-          normalizedOptionsMock
-        );
+        const code = mod.generateHostAutoInitCode('"virtual:remoteEntry"', normalizedOptionsMock, {
+          isBundled: command === 'build',
+        });
         const markLoaded = code.indexOf('provider.loaded = true;');
         expect(markLoaded).toBeGreaterThan(-1);
         // The seed only populates usedShared; the Runtime's registered provider is marked
@@ -4764,11 +4742,9 @@ describe('virtualRemoteEntry', () => {
     mod.getUsedShares(normalizedOptionsMock).clear();
     mod.addUsedShares('react', normalizedOptionsMock);
 
-    const code = mod.generateHostAutoInitCode(
-      '"virtual:remoteEntry"',
-      'serve',
-      normalizedOptionsMock
-    );
+    const code = mod.generateHostAutoInitCode('"virtual:remoteEntry"', normalizedOptionsMock, {
+      isBundled: false,
+    });
 
     expect(code).toContain(
       `__mfReadSharedCacheOwner(__mfModuleCache.share, cacheDescriptor) !== undefined &&
@@ -4902,8 +4878,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'loaded-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
 
     expect(code).toContain('remotes: []');
@@ -4940,8 +4916,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'loaded-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
 
     // A host's `import: false` share registers a scope entry whose get() throws "must be provided by
@@ -4989,8 +4965,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
 
     const runtimeInitCall = code.indexOf('const initRes = runtimeInit({');
@@ -5031,8 +5007,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'loaded-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
     const materializedBridgeCode = code.slice(
       code.indexOf('const __mfBridgeMaterializedProvider ='),
@@ -5068,8 +5044,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
     const materializedBridgeCode = code.slice(
       code.indexOf('const __mfBridgeMaterializedProvider ='),
@@ -5118,8 +5094,8 @@ describe('virtualRemoteEntry', () => {
           shareScope: 'default',
           shareStrategy: 'version-first',
         } as any,
-        'virtual:exposes',
-        command
+        { isBundled: command === 'build' },
+        'virtual:exposes'
       );
     const seedCode = (code: string) =>
       code.slice(
@@ -5147,11 +5123,9 @@ describe('virtualRemoteEntry', () => {
     mod.getUsedShares(normalizedOptionsMock).clear();
     mod.addUsedShares('some-dep', normalizedOptionsMock);
 
-    const code = mod.generateHostAutoInitCode(
-      '"virtual:remoteEntry"',
-      'serve',
-      normalizedOptionsMock
-    );
+    const code = mod.generateHostAutoInitCode('"virtual:remoteEntry"', normalizedOptionsMock, {
+      isBundled: false,
+    });
 
     // Serve mode should still pre-seed the cache (dev server resolves on-demand)
     expect(code).toContain(
@@ -5163,11 +5137,9 @@ describe('virtualRemoteEntry', () => {
   it('emits a scope-aware runtime shared cache descriptor helper', async () => {
     const mod = await import('../virtualRemoteEntry');
 
-    const code = mod.generateHostAutoInitCode(
-      '"virtual:remoteEntry"',
-      'serve',
-      normalizedOptionsMock
-    );
+    const code = mod.generateHostAutoInitCode('"virtual:remoteEntry"', normalizedOptionsMock, {
+      isBundled: false,
+    });
 
     expect(code).toContain('const normalizedScope = Array.isArray(scope) ? scope[0] : scope;');
     expect(code).toContain('const scopeName = normalizedScope || "default";');
@@ -5183,11 +5155,9 @@ describe('virtualRemoteEntry', () => {
     mod.getUsedShares(normalizedOptionsMock).clear();
     mod.addUsedShares('react', normalizedOptionsMock);
 
-    const code = mod.generateHostAutoInitCode(
-      '"virtual:remoteEntry"',
-      'build',
-      normalizedOptionsMock
-    );
+    const code = mod.generateHostAutoInitCode('"virtual:remoteEntry"', normalizedOptionsMock, {
+      isBundled: true,
+    });
 
     expect(code).toContain('const __mfGetSharedCacheDescriptor =');
     expect(code).toContain(
@@ -5208,11 +5178,9 @@ describe('virtualRemoteEntry', () => {
     mod.getUsedShares(normalizedOptionsMock).clear();
     mod.addUsedShares('react', normalizedOptionsMock);
 
-    const code = mod.generateHostAutoInitCode(
-      '"virtual:remoteEntry"',
-      'serve',
-      normalizedOptionsMock
-    );
+    const code = mod.generateHostAutoInitCode('"virtual:remoteEntry"', normalizedOptionsMock, {
+      isBundled: false,
+    });
 
     expect(code).toContain(
       '__mfReadSharedCacheOwner(__mfModuleCache.share, cacheDescriptor) !== undefined'
@@ -5240,8 +5208,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
 
     expect(code).toContain('const usedShare = usedShared?.[pkg];');
@@ -5577,8 +5545,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
     const materializedBridgeCode = code.slice(
       code.indexOf('const __mfBridgeMaterializedProvider ='),
@@ -6290,8 +6258,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
     const start = code.indexOf('const __mfBridgeExternalSharedProvider =');
     const end = code.indexOf('for (const batch of __mfMaterializedShareBatches)', start);
@@ -6536,8 +6504,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
 
     expect(code).toContain(
@@ -6569,8 +6537,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
 
     const initializeSharingCall = code.indexOf(
@@ -6918,8 +6886,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
 
     expect(code).not.toContain(
@@ -6954,8 +6922,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
 
     expect(code).toContain(
@@ -6997,8 +6965,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
 
     expect(code).toContain('const usedShare = usedShared?.[pkg];');
@@ -7063,8 +7031,8 @@ describe('virtualRemoteEntry', () => {
         shareScope: 'default',
         shareStrategy: 'version-first',
       } as any,
-      'virtual:exposes',
-      'serve'
+      { isBundled: false },
+      'virtual:exposes'
     );
 
     expect(code).toContain('const globalVersionsByPackage = Object.create(null);');

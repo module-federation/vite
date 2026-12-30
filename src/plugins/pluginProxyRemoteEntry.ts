@@ -42,6 +42,7 @@ import {
   isOwnedHostAutoInitId,
 } from '../virtualModules/virtualRemoteEntry';
 import type { ParseCompletion } from './pluginModuleParseEnd';
+import { getTargetEnvironment } from '../virtualModules/targetEnvironment';
 import type { HookContext, ViteConfig, VitePlugin } from '../utils/viteTypes';
 import type { MfCommand } from '../utils/ssrCapabilities';
 
@@ -124,9 +125,6 @@ export default function ({
 
   const isHostAutoInitId = (id: string) => isOwnedHostAutoInitId(id, options);
 
-  const getEnvironmentConditions = (context: HookContext): readonly string[] | undefined =>
-    context.environment?.config?.resolve?.conditions;
-
   const isSsrBuild = (context: HookContext): boolean => isServerBuildContext(context, viteConfig);
 
   const loadRemoteEntryCode = (
@@ -136,18 +134,22 @@ export default function ({
       if (_command === 'build') collectHostProvidedImports(context, options);
       return generateRemoteEntry(
         options,
+        getTargetEnvironment(viteConfig, context),
         virtualExposesId,
-        _command,
-        getEnvironmentConditions(context),
         isSsrBuild(context)
       );
     });
 
   const loadExposesCode = async (
-    context: Parameters<typeof refreshExposeRemoteDependencies>[0]
+    context: HookContext & Parameters<typeof refreshExposeRemoteDependencies>[0]
   ) => {
     await refreshExposeRemoteDependencies(context);
-    return generateExposes(options, exposeRemoteDependencies, _command, reactIslandExposes);
+    return generateExposes(
+      options,
+      getTargetEnvironment(viteConfig, context),
+      exposeRemoteDependencies,
+      reactIslandExposes
+    );
   };
 
   const resolveExpose = async (ctx: ResolveContext, source: string) =>

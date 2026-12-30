@@ -21,8 +21,8 @@ import {
 } from '../utils/reactIsland';
 import { addUsedRemote, getRemoteVirtualModule } from '../virtualModules';
 import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
-import type { HookContext, VitePlugin } from '../utils/viteTypes';
-import type { MfCommand } from '../utils/ssrCapabilities';
+import { getTargetEnvironment } from '../virtualModules/targetEnvironment';
+import type { HookContext, ViteConfig, VitePlugin } from '../utils/viteTypes';
 import type { EntryAlias } from '../utils/entryScan';
 
 function isNodeModulesImporter(importer?: string) {
@@ -47,7 +47,7 @@ function appendAlias(config: UserConfig, alias: EntryAlias) {
 }
 
 export default function (options: NormalizedModuleFederationOptions): VitePlugin {
-  let command: MfCommand;
+  let viteConfig: ViteConfig;
   let root = process.cwd();
   let enableSsrInit = false;
   let hasMultiEnvironment = false;
@@ -69,7 +69,13 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
       }
     }
     const consumer = resolveRemoteConsumer(pluginContext, hasMultiEnvironment);
-    const remoteModule = getRemoteVirtualModule(source, command, enableSsrInit, consumer, options);
+    const remoteModule = getRemoteVirtualModule(
+      source,
+      options,
+      getTargetEnvironment(viteConfig, pluginContext),
+      enableSsrInit,
+      consumer
+    );
     addUsedRemote(remoteName, source, options);
     // Return the same "\0" id the virtual-module resolver produces so a
     // Rolldown lazy-compilation wrapper (Vite bundled dev) re-resolving this
@@ -83,8 +89,7 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
     applyToEnvironment() {
       return true;
     },
-    config(config, { command: _command }) {
-      command = _command;
+    config(config) {
       root = config.root || process.cwd();
       Object.keys(remotes).forEach((remoteAlias) => {
         appendAlias(config, {
@@ -94,10 +99,11 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
       });
     },
     configResolved(config) {
+      viteConfig = config;
       hasMultiEnvironment = Boolean(config.environments?.ssr);
       enableSsrInit = getSsrCapabilities(
         parseInt(viteVersion, 10),
-        command,
+        config.command,
         hasRemotes(options),
         isSsrConfig(config)
       ).enableSsrInitBootstrap;

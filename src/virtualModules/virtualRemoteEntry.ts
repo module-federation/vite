@@ -28,6 +28,7 @@ import { getSharedRequest, getSharedRuntimeKey } from '../utils/sharedKeyMatcher
 import { SSR_ONLY_RUNTIME_PLUGINS } from '../utils/ssrCapabilities';
 import { getTreeShakingExportUsage } from '../utils/treeShaking';
 import VirtualModule, { MF_OWNER_INFIX, normalizeVirtualModuleId } from '../utils/VirtualModule';
+import type { TargetEnvironment } from './targetEnvironment';
 import { getVirtualExposesId } from './virtualExposes';
 import { getVirtualModuleScopeKey } from './virtualModuleScope';
 import { getUsedRemotesMap } from './virtualRemotes';
@@ -50,7 +51,6 @@ import {
   hasTreeShakingSharedProvider,
 } from './virtualShared_preBuild';
 import type * as vite from 'vite';
-import type { MfCommand } from '../utils/ssrCapabilities';
 import type { ShareStrategy } from '@module-federation/runtime/types';
 
 const usedSharesByOptions = new WeakMap<NormalizedModuleFederationOptions, Set<string>>();
@@ -584,7 +584,7 @@ function getMaterializedShares(options: NormalizedModuleFederationOptions) {
   const localImports = getLocalShareImports(orderedUsed, options);
   // A build proxies every import, so a subpath that a dependency imports is already materialized.
   // Following the rest would load fallbacks nothing uses (#1629).
-  const isBuild = hostAutoInitStates.get(options)?.command === 'build';
+  const isBundled = hostAutoInitStates.get(options)?.environment?.isBundled;
   const pending = [...shares];
   while (pending.length) {
     const pkg = pending.pop()!;
@@ -603,7 +603,7 @@ function getMaterializedShares(options: NormalizedModuleFederationOptions) {
     for (const dependency of getSharePackageDependencies(pkg, options)) {
       for (const sharedDependency of sharedKeysByPackage.get(dependency) ?? []) {
         if (shares.has(sharedDependency)) continue;
-        if (isBuild && sharedDependency !== dependency) continue;
+        if (isBundled && sharedDependency !== dependency) continue;
         if (getNormalizeShareItem(sharedDependency, options)?.scope !== share?.scope) continue;
         shares.add(sharedDependency);
         pending.push(sharedDependency);
@@ -1081,7 +1081,7 @@ function generateSkipUnreachableManifestsCode(runtimeVar: string) {
 function generateRuntimeSharedCacheSeedCode(
   shareStrategy: ShareStrategy,
   options: NormalizedModuleFederationOptions,
-  command: MfCommand = 'build'
+  isBundled: boolean
 ) {
   // Seeding a share evaluates its module graph, and every share proxy hit
   // during that evaluation must already be cached — the proxies defer their
@@ -1183,7 +1183,7 @@ function generateRuntimeSharedCacheSeedCode(
           return;
         }
         ${
-          command === 'serve'
+          !isBundled
             ? `// A pending webpack provider for this share, or for its package when this
         // is a subpath, is only bridged after init(). Seeding the local fallback now
         // would evaluate the package's dev proxy, which snapshots its exports, before
@@ -1391,14 +1391,14 @@ function getHostAutoInitSharedSeedItems(options: NormalizedModuleFederationOptio
 }
 
 function generateHostAutoInitSharedCacheSeedCode(
-  command: MfCommand = 'build',
+  isBundled: boolean,
   resolvedOptions: NormalizedModuleFederationOptions
 ) {
   // In build mode, skip seeding for import:false modules. The bundler would
   // attempt to resolve their transitive dependencies which may not be
   // accessible (e.g. under pnpm strict mode). The runtime.loadShare() loop
   // that follows will handle acquiring these modules at runtime instead.
-  if (command === 'build') return '';
+  if (isBundled) return '';
 
   return getHostAutoInitSharedSeedItems(resolvedOptions)
     .map(({ pkg, shareItem }) => {
@@ -1589,9 +1589,8 @@ function generateTreeShakingSnapshotPluginCode(enabled: boolean): string {
 
 export function generateRemoteEntry(
   options: NormalizedModuleFederationOptions,
+  { isBundled, exportConditions }: TargetEnvironment,
   virtualExposesId = getVirtualExposesId(options),
-  command: MfCommand = 'build',
-  exportConditions?: readonly string[],
   isSsrBuild = false
 ): string {
   const needsSharedProviderSelectionHelper = hasShared(options);
@@ -1602,12 +1601,11 @@ export function generateRemoteEntry(
   // The map holds metadata and dynamic imports, so the entry can carry it and save a
   // serial request. Kept apart where it imports providers (eager, treeShaking).
   const bundleSharedImportMap =
-    command === 'build' &&
+    isBundled &&
     !Object.values(options.shared).some(
       ({ shareConfig }) => shareConfig.eager || shareConfig.treeShaking
     );
-  const guardHostAutoInit =
-    command === 'build' && isRemoteContainer(options) && hasRemotes(options);
+  const guardHostAutoInit = isBundled && isRemoteContainer(options) && hasRemotes(options);
   const materializedShareBatches = toSafeJsLiteral(getShareBatches(options, false));
   const runtimeImports = [
     'init as runtimeInit',
@@ -1695,7 +1693,7 @@ export function generateRemoteEntry(
   ${bundleSharedImportMap ? `import {usedShared as __mfUsedShared, usedRemotes as __mfUsedRemotes, shareBatches as __mfShareBatches} from "${getLocalSharedImportMapPath(options)}"` : ''}
   const __mfModuleUrl = import.meta.url;
   ${
-    command === 'build'
+    isBundled
       ? getRuntimeInitResolveBootstrapCode(getRuntimeInitStatusImportId(options)) +
         '\n  const { initReject } = __mfResolveState;'
       : getRuntimeInitBootstrapCode(
@@ -1713,8 +1711,8 @@ export function generateRemoteEntry(
   };
   ${getRuntimeModuleCacheBootstrapCode(exportConditions)}
 
-  const __mfSharePreloads = ${JSON.stringify(command === 'build' ? getSharePreloadsPlaceholder(options) : {})};
-  const __mfExposePreloads = ${JSON.stringify(command === 'build' ? getExposePreloadsPlaceholder(options) : {})};
+  const __mfSharePreloads = ${JSON.stringify(isBundled ? getSharePreloadsPlaceholder(options) : {})};
+  const __mfExposePreloads = ${JSON.stringify(isBundled ? getExposePreloadsPlaceholder(options) : {})};
 
   const __mfPreloadModules = (files) => {
     if (typeof document === "undefined") return;
@@ -1744,7 +1742,7 @@ export function generateRemoteEntry(
   let localSharedImportMapPromise
   let __mfLateBridgeShared
   let __mfResolveRuntimeOnlyShares;
-  const shouldRetrySharedInitError = ${command !== 'build'} && ((error) => {
+  const shouldRetrySharedInitError = ${!isBundled} && ((error) => {
     const message = String((error && error.message) || error || '');
     return message.includes('Importing a module script failed') ||
       message.includes('Failed to fetch') ||
@@ -2616,7 +2614,7 @@ export function generateRemoteEntry(
         __mfWriteSharedCache(__mfModuleCache.share, cacheDescriptor, singleton.module, singleton.owner);
       }
     }
-    ${generateRuntimeSharedCacheSeedCode(options.shareStrategy, options, command)}
+    ${generateRuntimeSharedCacheSeedCode(options.shareStrategy, options, isBundled)}
     ${initializeSharingCode}
     __mfRestoreForeignSharedProviders();
     // Calling provider.get() marks a provider as loaded. Wait until the Runtime has
@@ -2805,7 +2803,7 @@ export function generateRemoteEntry(
       finish(__mfReadyDeferredSeedKeys.includes(pkg));
     }
     ${
-      command === 'build'
+      isBundled
         ? `// A consume-only share reached only through import() is bridged when that import runs
     // (see pluginLazyConsumeOnlyShares), through the same provider selection init() uses.
     const __mfLazyShareLoads = new Map();
@@ -2857,7 +2855,7 @@ export function generateRemoteEntry(
     if (__mfModuleCache.pendingShareLoads) {
       await Promise.all(__mfModuleCache.pendingShareLoads)
     }
-    const { missingShares } = ${command === 'build' ? '__mfResolveState' : 'globalThis[globalKey]'};
+    const { missingShares } = ${isBundled ? '__mfResolveState' : 'globalThis[globalKey]'};
     for (const pkg of missingShares ?? []) {
       missingShares.delete(pkg);
       console.warn(\`[Module Federation] Shared module "\${pkg}" has "import: false", but no provider was available. Add it to the host's shared config.\`);
@@ -2891,8 +2889,7 @@ export const HOST_AUTO_INIT_TAG = '__H_A_I__';
 interface HostAutoInitState {
   module: VirtualModule;
   remoteEntryId: string;
-  command: MfCommand;
-  exportConditions?: readonly string[];
+  environment?: TargetEnvironment;
 }
 
 const hostAutoInitStates = new WeakMap<NormalizedModuleFederationOptions, HostAutoInitState>();
@@ -2904,7 +2901,6 @@ function getHostAutoInitState(options: NormalizedModuleFederationOptions) {
     state = {
       module: new VirtualModule('hostAutoInit', HOST_AUTO_INIT_TAG, '', ownerKey),
       remoteEntryId: REMOTE_ENTRY_ID,
-      command: 'build',
     };
     hostAutoInitStates.set(options, state);
   }
@@ -2931,9 +2927,8 @@ const remoteImportCode = `
 
 export function generateHostAutoInitCode(
   remoteEntryImport: string,
-  _command: MfCommand = 'build',
   resolvedOptions: NormalizedModuleFederationOptions,
-  exportConditions?: readonly string[]
+  { isBundled, exportConditions }: TargetEnvironment
 ) {
   const shouldPreloadShares = resolvedOptions.shareStrategy !== 'loaded-first';
   const cacheOwner = toSafeJsLiteral(resolvedOptions.name);
@@ -2979,7 +2974,7 @@ export function generateHostAutoInitCode(
       if (!hostInitPromise) {
         hostInitPromise = (async () => {
           ${sharedCacheHelperCode}
-          ${generateHostAutoInitSharedCacheSeedCode(_command, resolvedOptions)}
+          ${generateHostAutoInitSharedCacheSeedCode(isBundled, resolvedOptions)}
           const remoteEntry = await import(${remoteEntryImport});
           const runtime = await remoteEntry.init();
           const {usedShared, shareBatches} = await remoteEntry.getLocalSharedImportMap();
@@ -3048,7 +3043,7 @@ export function generateHostAutoInitCode(
                 !keepsLocalShare &&
                 __mfReadSharedCache(__mfModuleCache.share, cacheDescriptor) !== undefined &&
                 ${
-                  _command === 'serve'
+                  !isBundled
                     ? // Same re-negotiation as build, so dev picks the same version (#1396).
                       `__mfReadSharedCacheOwner(__mfModuleCache.share, cacheDescriptor) !== undefined &&
                       !__mfHasAlternativeSharedVersion(pkg, share)`
@@ -3159,37 +3154,29 @@ export function generateHostAutoInitCode(
       return hostInitPromise;
     }
     hostInitPromise = initHost();
-    ${_command === 'build' && hasRemotes(resolvedOptions) ? remoteImportCode : ''}
+    ${isBundled && hasRemotes(resolvedOptions) ? remoteImportCode : ''}
     export { initHost, hostInitPromise };
     `;
 }
 export function writeHostAutoInit(
   remoteEntryId = REMOTE_ENTRY_ID,
-  command: MfCommand,
   options: NormalizedModuleFederationOptions,
-  exportConditions?: readonly string[]
+  environment: TargetEnvironment
 ) {
   const state = getHostAutoInitState(options);
   state.remoteEntryId = remoteEntryId;
-  state.command = command;
-  if (exportConditions !== undefined) state.exportConditions = exportConditions;
+  state.environment = environment;
   state.module.writeSync(
-    generateHostAutoInitCode(
-      toSafeJsLiteral(remoteEntryId),
-      command,
-      options,
-      state.exportConditions
-    ),
+    generateHostAutoInitCode(toSafeJsLiteral(remoteEntryId), options, environment),
     true
   );
 }
 export function refreshHostAutoInit(
   options: NormalizedModuleFederationOptions,
-  exportConditions?: readonly string[]
+  environment: TargetEnvironment
 ) {
   try {
-    const state = getHostAutoInitState(options);
-    writeHostAutoInit(state.remoteEntryId, state.command, options, exportConditions);
+    writeHostAutoInit(getHostAutoInitState(options).remoteEntryId, options, environment);
   } catch {
     // Some isolated unit tests exercise share/remote plugins without
     // initializing normalized federation options.
@@ -3212,41 +3199,27 @@ export function isOwnedHostAutoInitId(id: string, options: NormalizedModuleFeder
  * free of wrapper references.
  */
 export const PENDING_SHARES_TAG = '__P_S__';
-interface PendingSharesState {
-  module: VirtualModule;
-  command: MfCommand;
-}
-const pendingSharesStates = new WeakMap<NormalizedModuleFederationOptions, PendingSharesState>();
-function getPendingSharesState(options: NormalizedModuleFederationOptions) {
-  let state = pendingSharesStates.get(options);
-  if (!state) {
-    state = {
-      module: new VirtualModule('pendingShares', PENDING_SHARES_TAG, '', getLocalOwnerKey(options)),
-      command: 'build',
-    };
-    pendingSharesStates.set(options, state);
+const pendingSharesModules = new WeakMap<NormalizedModuleFederationOptions, VirtualModule>();
+function getPendingSharesModule(options: NormalizedModuleFederationOptions) {
+  let module = pendingSharesModules.get(options);
+  if (!module) {
+    module = new VirtualModule('pendingShares', PENDING_SHARES_TAG, '', getLocalOwnerKey(options));
+    pendingSharesModules.set(options, module);
   }
-  return state;
+  return module;
 }
 
-export function generatePendingSharesCode(
-  command: MfCommand = 'build',
-  resolvedOptions: NormalizedModuleFederationOptions
-) {
-  const pendingSharePkgs =
-    command === 'build'
-      ? getMaterializedShares(resolvedOptions).filter((pkg) => {
-          const shareItem = getShareItemForPreload(pkg, resolvedOptions);
-          if (!shareItem || pkg.endsWith('/')) return false;
-          // An eager share is already a static import of the local shared import map, so it is
-          // evaluated before the entry either way and the barrier has nothing to seed. Seeding it
-          // anyway is what makes every eager share a dynamic entry, and so a chunk of its own.
-          if (shareItem.shareConfig.eager) return false;
-          return shareItem.shareConfig.import !== false && !shareItem.shareConfig.treeShaking;
-        })
-      : [];
+export function generatePendingSharesCode(resolvedOptions: NormalizedModuleFederationOptions) {
+  const pendingSharePkgs = getMaterializedShares(resolvedOptions).filter((pkg) => {
+    const shareItem = getShareItemForPreload(pkg, resolvedOptions);
+    if (!shareItem || pkg.endsWith('/')) return false;
+    // An eager share is already a static import of the local shared import map, so it is
+    // evaluated before the entry either way and the barrier has nothing to seed. Seeding it
+    // anyway is what makes every eager share a dynamic entry, and so a chunk of its own.
+    if (shareItem.shareConfig.eager) return false;
+    return shareItem.shareConfig.import !== false && !shareItem.shareConfig.treeShaking;
+  });
   if (
-    command === 'build' &&
     shouldPreloadEntryDeferredReactDomClient(resolvedOptions) &&
     !pendingSharePkgs.includes(REACT_DOM_CLIENT_SHARE)
   ) {
@@ -3282,22 +3255,16 @@ export function generatePendingSharesCode(
     }
   `;
 }
-export function writePendingShares(command: MfCommand, options: NormalizedModuleFederationOptions) {
-  const state = getPendingSharesState(options);
-  state.command = command;
-  state.module.writeSync(generatePendingSharesCode(command, options), true);
-}
 export function refreshPendingShares(options: NormalizedModuleFederationOptions) {
   try {
-    const state = getPendingSharesState(options);
-    writePendingShares(state.command, options);
+    getPendingSharesModule(options).writeSync(generatePendingSharesCode(options), true);
   } catch {
     // Isolated unit tests exercise plugins without normalized federation options.
   }
 }
 export function getPendingSharesPath(options: NormalizedModuleFederationOptions) {
-  return getPendingSharesState(options).module.getImportId();
+  return getPendingSharesModule(options).getImportId();
 }
 export function isOwnedPendingSharesId(id: string, options: NormalizedModuleFederationOptions) {
-  return VirtualModule.findById(id) === getPendingSharesState(options).module;
+  return VirtualModule.findById(id) === getPendingSharesModule(options);
 }

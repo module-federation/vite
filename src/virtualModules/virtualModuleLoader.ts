@@ -5,14 +5,17 @@
  * conditions, its extensions, and whether it is a server. The loader keeps what it needs from the
  * Vite config and rewrites the wrapper for that environment.
  */
-import type { SSRTarget } from 'vite';
 import { findSharedKey } from '../utils/sharedKeyMatcher';
-import { getSharedExportConditions } from '../utils/sharedExportConditions';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import { getSharedExportUsage } from '../utils/treeShaking';
-import { isServerEnvironment, type MfCommand } from '../utils/ssrCapabilities';
 import VirtualModule from '../utils/VirtualModule';
 import { refreshRemoteModuleForEnvironment, writeLocalSharedImportMap } from '.';
+import {
+  getClientEnvironment,
+  getTargetEnvironment,
+  isSsrBuild,
+  type TargetEnvironment,
+} from './targetEnvironment';
 import { addUsedShares } from './virtualRemoteEntry';
 import {
   getCachedLoadSharePkg,
@@ -32,44 +35,14 @@ export type VirtualModuleLoader = ReturnType<typeof createVirtualModuleLoader>;
 
 export function createVirtualModuleLoader(options: NormalizedModuleFederationOptions) {
   const { shared } = options;
-  let command: MfCommand;
-  let isSsrBuild = false;
-  let isProduction = false;
-  let rootResolveConditions: string[] | undefined;
-  let ssrResolveConditions: string[] | undefined;
-  let ssrTarget: SSRTarget = 'node';
+  let config: ViteConfig;
 
-  const getLoadHookExportConditions = (context: HookContext, loadOptions?: LoadHookOptions) => {
-    const environment = context.environment;
-    const isSsr =
-      loadOptions?.ssr === true ||
-      isSsrBuild ||
-      isServerEnvironment(environment?.name, environment?.config);
-    return getSharedExportConditions({
-      environmentConditions: environment?.config?.resolve?.conditions,
-      isProduction: environment?.config?.isProduction ?? isProduction,
-      isSsr,
-      rootConditions: rootResolveConditions,
-      ssrConditions: ssrResolveConditions,
-      ssrTarget,
-    });
-  };
-
-  const refreshLoadRemoteModuleForEnvironment = (
-    id: string,
-    context: HookContext,
-    loadOptions?: LoadHookOptions
-  ) =>
-    refreshRemoteModuleForEnvironment(
-      id,
-      options,
-      getLoadHookExportConditions(context, loadOptions)
-    );
+  const refreshLoadRemoteModuleForEnvironment = (id: string, environment: TargetEnvironment) =>
+    refreshRemoteModuleForEnvironment(id, options, environment);
 
   const refreshPreBuildModuleForEnvironment = (
     id: string,
-    context: HookContext,
-    loadOptions?: LoadHookOptions
+    environment: TargetEnvironment
   ): SharedVirtualRefreshStatus => {
     const pkg = getCachedPreBuildPkg(id);
     if (!pkg) return 'not-applicable';
@@ -78,19 +51,13 @@ export function createVirtualModuleLoader(options: NormalizedModuleFederationOpt
     const requestedModule = VirtualModule.findById(id);
     const ownedModule = VirtualModule.findById(getPreBuildLibImportId(pkg, options));
     if (!requestedModule || requestedModule !== ownedModule) return 'not-owned';
-    writePreBuildLibPath(
-      pkg,
-      shared[key],
-      options,
-      getLoadHookExportConditions(context, loadOptions)
-    );
+    writePreBuildLibPath(pkg, shared[key], options, environment.exportConditions);
     return 'refreshed';
   };
 
   const refreshLoadShareModuleForEnvironment = (
     id: string,
-    context: HookContext,
-    loadOptions?: LoadHookOptions,
+    environment: TargetEnvironment,
     importFalseExportUsage?: ReturnType<typeof getSharedExportUsage>
   ): SharedVirtualRefreshStatus => {
     const pkg = getCachedLoadSharePkg(id);
@@ -100,15 +67,7 @@ export function createVirtualModuleLoader(options: NormalizedModuleFederationOpt
     const requestedModule = VirtualModule.findById(id);
     const ownedModule = VirtualModule.findById(getLoadShareModulePath(pkg, options));
     if (!requestedModule || requestedModule !== ownedModule) return 'not-owned';
-    writeLoadShareModule(
-      pkg,
-      shared[key],
-      command,
-      options,
-      getLoadHookExportConditions(context, loadOptions),
-      importFalseExportUsage,
-      context.environment?.config?.resolve?.extensions
-    );
+    writeLoadShareModule(pkg, shared[key], options, environment, importFalseExportUsage);
     return 'refreshed';
   };
 
@@ -116,7 +75,7 @@ export function createVirtualModuleLoader(options: NormalizedModuleFederationOpt
     materializeCachedLoadShareModule({
       id,
       shared: options.shared,
-      command,
+      environment: getClientEnvironment(config.command),
       findSharedKey,
       addUsedShares: (pkg) => addUsedShares(pkg, options),
       writeLocalSharedImportMap: () => writeLocalSharedImportMap(options),
@@ -124,27 +83,14 @@ export function createVirtualModuleLoader(options: NormalizedModuleFederationOpt
     });
 
   return {
-    setCommand(currentCommand: MfCommand) {
-      command = currentCommand;
-    },
-    setResolvedConfig(config: ViteConfig) {
-      isSsrBuild = command === 'build' && Boolean(config.build?.ssr);
-      rootResolveConditions = config.resolve?.conditions
-        ? [...config.resolve.conditions]
-        : undefined;
-      ssrResolveConditions = config.ssr?.resolve?.conditions
-        ? [...config.ssr.resolve.conditions]
-        : undefined;
-      ssrTarget = config.ssr?.target ?? 'node';
-      isProduction = config.isProduction;
-    },
-    get command() {
-      return command;
+    setResolvedConfig(resolvedConfig: ViteConfig) {
+      config = resolvedConfig;
     },
     get isSsrBuild() {
-      return isSsrBuild;
+      return isSsrBuild(config);
     },
-    getLoadHookExportConditions,
+    getEnvironment: (context: HookContext, loadOptions?: LoadHookOptions) =>
+      getTargetEnvironment(config, context, loadOptions),
     refreshLoadRemoteModuleForEnvironment,
     refreshPreBuildModuleForEnvironment,
     refreshLoadShareModuleForEnvironment,

@@ -41,7 +41,7 @@ describe('virtualRemoteEntry aliased shared dependencies', () => {
     });
     addUsedShares('react', options);
 
-    const code = generatePendingSharesCode('build', options);
+    const code = generatePendingSharesCode(options);
 
     expect(code).toContain('const __mfPendingShareImports = [["react", () => import("');
     expect(code).toContain('loadShare__react');

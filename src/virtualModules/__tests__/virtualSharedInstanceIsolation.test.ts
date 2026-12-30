@@ -71,13 +71,13 @@ describe('shared virtual module instance isolation', () => {
     const shareA = makeShareItem(false);
     const shareB = makeShareItem('react');
 
-    writeLoadShareModule('react', shareA, 'build', optionsA);
+    writeLoadShareModule('react', shareA, optionsA, { isBundled: true });
     writePreBuildLibPath('react', shareA, optionsA);
     const loadShareA = getLoadShareModulePath('react', optionsA);
     const preBuildA = getPreBuildLibImportId('react', optionsA);
     const loadShareCodeA = VirtualModule.findById(loadShareA)?.code;
 
-    writeLoadShareModule('react', shareB, 'build', optionsB);
+    writeLoadShareModule('react', shareB, optionsB, { isBundled: true });
     writePreBuildLibPath('react', shareB, optionsB);
     const loadShareB = getLoadShareModulePath('react', optionsB);
     const preBuildB = getPreBuildLibImportId('react', optionsB);
@@ -100,11 +100,11 @@ describe('shared virtual module instance isolation', () => {
     const devOptions = makeContainer();
     const share = shareItem('vue', { singleton: true });
 
-    writeLoadShareModule('vue', share, 'build', buildOptions);
+    writeLoadShareModule('vue', share, buildOptions, { isBundled: true });
     const id = getLoadShareModulePath('vue', buildOptions);
     expect(isCoalescableLoadShareWrapper('vue', buildOptions, id)).toBe(true);
 
-    writeLoadShareModule('vue', share, 'serve', devOptions);
+    writeLoadShareModule('vue', share, devOptions, { isBundled: false });
     expect(getLoadShareModulePath('vue', devOptions)).toBe(id);
     expect(isCoalescableLoadShareWrapper('vue', buildOptions, id)).toBe(true);
   });
@@ -114,8 +114,8 @@ describe('shared virtual module instance isolation', () => {
     const optionsB = makeOptions('same-name-host', 'secondaryRemoteEntry.js');
     const share = makeShareItem(false);
 
-    writeLoadShareModule('react', share, 'build', optionsA);
-    writeLoadShareModule('react', share, 'build', optionsB);
+    writeLoadShareModule('react', share, optionsA, { isBundled: true });
+    writeLoadShareModule('react', share, optionsB, { isBundled: true });
 
     const runtimeInitA = getRuntimeInitStatusImportId(optionsA);
     const runtimeInitB = getRuntimeInitStatusImportId(optionsB);
@@ -132,10 +132,10 @@ describe('shared virtual module instance isolation', () => {
   it('keeps runtime init ids stable for equivalent configs', () => {
     const optionsA = makeOptions('stable-host');
     const share = makeShareItem(false);
-    writeLoadShareModule('react', share, 'serve', optionsA);
+    writeLoadShareModule('react', share, optionsA, { isBundled: false });
     getRuntimeInitStatusImportId(makeOptions('unrelated-host'));
     const optionsB = makeOptions('stable-host');
-    writeLoadShareModule('react', share, 'serve', optionsB);
+    writeLoadShareModule('react', share, optionsB, { isBundled: false });
 
     expect(getRuntimeInitStatusImportId(optionsA)).toBe(getRuntimeInitStatusImportId(optionsB));
     expect(getLoadShareModulePath('react', optionsA)).toBe(
@@ -212,11 +212,11 @@ describe('shared virtual module instance isolation', () => {
   it('uses the same scoped init barrier in serve loadShare and remoteEntry modules', () => {
     const options = makeOptions();
     const share = makeShareItem(false);
-    writeLoadShareModule('react', share, 'serve', options);
+    writeLoadShareModule('react', share, options, { isBundled: false });
 
     const runtimeInit = getRuntimeInitStatusImportId(options);
     const loadShareCode = VirtualModule.findById(getLoadShareModulePath('react', options))?.code;
-    const remoteEntryCode = generateRemoteEntry(options, 'virtual:exposes', 'serve');
+    const remoteEntryCode = generateRemoteEntry(options, { isBundled: false }, 'virtual:exposes');
 
     expect(loadShareCode).toContain(`__mf_init__${runtimeInit}__`);
     expect(remoteEntryCode).toContain(`__mf_init__${runtimeInit}__`);
@@ -246,8 +246,8 @@ describe('shared virtual module instance isolation', () => {
       },
     ];
 
-    writeRuntimeInitStatus('serve', true, 'virtual:host-init-a', optionsA, remotesA);
-    writeRuntimeInitStatus('serve', true, 'virtual:host-init-b', optionsB, remotesB);
+    writeRuntimeInitStatus(false, true, 'virtual:host-init-a', optionsA, remotesA);
+    writeRuntimeInitStatus(false, true, 'virtual:host-init-b', optionsB, remotesB);
     const runtimeInitA = getRuntimeInitStatusImportId(optionsA);
     const runtimeInitB = getRuntimeInitStatusImportId(optionsB);
     const codeA = VirtualModule.findById(runtimeInitA)?.code;
@@ -277,9 +277,9 @@ describe('shared virtual module instance isolation', () => {
       },
     });
 
-    initVirtualModules('serve', 'virtual:remoteEntry', true, options);
+    initVirtualModules(options, { isBundled: false }, 'virtual:remoteEntry', true);
     const initCode = VirtualModule.findById(getRuntimeInitStatusImportId(options))?.code ?? '';
-    const remoteCode = generateRemotes('remote/App', 'serve', true, 'server', options);
+    const remoteCode = generateRemotes('remote/App', options, { isBundled: false }, true, 'server');
     const aliased = getRuntimeRemote('remote', options).id;
 
     expect(remoteCode).toContain(`runtime.loadRemote(${JSON.stringify(`${aliased}/App`)})`);
@@ -376,10 +376,10 @@ describe('shared virtual module instance isolation', () => {
 
     addUsedShares('react', optionsA);
 
-    expect(generatePendingSharesCode('build', optionsA)).toContain(
+    expect(generatePendingSharesCode(optionsA)).toContain(
       getLoadShareModulePath('react', optionsA)
     );
-    expect(generatePendingSharesCode('build', optionsB)).not.toContain(
+    expect(generatePendingSharesCode(optionsB)).not.toContain(
       getLoadShareModulePath('react', optionsB)
     );
   });
@@ -413,7 +413,7 @@ describe('stale owner loadShare resolution', () => {
     const currentGen = makeOptions('stale-owner-host');
     const shared = makeShared('react');
 
-    writeLoadShareModule('react', shared['react'], 'serve', currentGen);
+    writeLoadShareModule('react', shared['react'], currentGen, { isBundled: false });
     const currentId = getLoadShareModulePath('react', currentGen);
     const staleId = toLegacyOwnerId(currentId, currentGen);
     expect(staleId).not.toBe(currentId);
@@ -426,7 +426,9 @@ describe('stale owner loadShare resolution', () => {
     const currentGen = makeOptions('stale-owner-host');
     const shared = makeShared('react-dom/client');
 
-    writeLoadShareModule('react-dom/client', shared['react-dom/client'], 'serve', currentGen);
+    writeLoadShareModule('react-dom/client', shared['react-dom/client'], currentGen, {
+      isBundled: false,
+    });
     const staleId = toLegacyOwnerId(
       getLoadShareModulePath('react-dom/client', currentGen),
       currentGen
@@ -441,8 +443,8 @@ describe('stale owner loadShare resolution', () => {
     const currentGen = makeOptions('stale-owner-host');
     const shared = makeShared('react');
 
-    writeLoadShareModule('react', shared['react'], 'serve', otherInstance);
-    writeLoadShareModule('react', shared['react'], 'serve', currentGen);
+    writeLoadShareModule('react', shared['react'], otherInstance, { isBundled: false });
+    writeLoadShareModule('react', shared['react'], currentGen, { isBundled: false });
     const foreignId = getLoadShareModulePath('react', otherInstance);
 
     expect(findCurrentLoadShareForStaleOwnerId(foreignId, shared, findSharedKey, currentGen)).toBe(
@@ -457,8 +459,8 @@ describe('stale owner loadShare resolution', () => {
     const primary = makeOptions('host');
     const shared = makeShared('react');
 
-    writeLoadShareModule('react', shared['react'], 'serve', secondary);
-    writeLoadShareModule('react', shared['react'], 'serve', primary);
+    writeLoadShareModule('react', shared['react'], secondary, { isBundled: false });
+    writeLoadShareModule('react', shared['react'], primary, { isBundled: false });
     const secondaryId = getLoadShareModulePath('react', secondary);
 
     expect(findCurrentLoadShareForStaleOwnerId(secondaryId, shared, findSharedKey, primary)).toBe(
@@ -470,7 +472,7 @@ describe('stale owner loadShare resolution', () => {
     const previousGen = makeOptions('stale-owner-host');
     const currentGen = makeOptions('stale-owner-host');
 
-    writeLoadShareModule('react', makePkgShareItem('react'), 'serve', previousGen);
+    writeLoadShareModule('react', makePkgShareItem('react'), previousGen, { isBundled: false });
     const staleId = getLoadShareModulePath('react', previousGen);
 
     expect(
@@ -482,7 +484,9 @@ describe('stale owner loadShare resolution', () => {
     const currentGen = makeOptions('@acme/checkout-micro-frontend');
     const shared = makeShared('react-dom/client');
 
-    writeLoadShareModule('react-dom/client', shared['react-dom/client'], 'serve', currentGen);
+    writeLoadShareModule('react-dom/client', shared['react-dom/client'], currentGen, {
+      isBundled: false,
+    });
     const currentId = getLoadShareModulePath('react-dom/client', currentGen);
     // The hashed key keeps a readable prefix that cuts through the owner infix.
     expect(currentId).not.toContain(MF_OWNER_INFIX);
@@ -502,7 +506,7 @@ describe('stale owner loadShare resolution', () => {
     const currentGen = makeOptions('@acme/checkout-micro-frontend');
     const shared = makeShared('react');
 
-    writeLoadShareModule('react', shared['react'], 'serve', otherInstance);
+    writeLoadShareModule('react', shared['react'], otherInstance, { isBundled: false });
     const foreignId = getLoadShareModulePath('react', otherInstance);
 
     expect(getOwnedCachedLoadSharePkg(foreignId, currentGen)).toBe(undefined);
@@ -513,8 +517,8 @@ describe('stale owner loadShare resolution', () => {
     const currentGen = makeOptions('@acme/checkout-micro-frontend-app-a');
     const shared = makeShared('react');
 
-    writeLoadShareModule('react', shared['react'], 'serve', otherInstance);
-    writeLoadShareModule('react', shared['react'], 'serve', currentGen);
+    writeLoadShareModule('react', shared['react'], otherInstance, { isBundled: false });
+    writeLoadShareModule('react', shared['react'], currentGen, { isBundled: false });
 
     expect(
       getOwnedCachedLoadSharePkg(getLoadShareModulePath('react', otherInstance), currentGen)

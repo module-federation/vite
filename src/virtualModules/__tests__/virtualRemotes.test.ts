@@ -175,17 +175,17 @@ describe('generateRemotes', () => {
   it('uses distinct virtual ids for client and server environment graphs', () => {
     const client = getRemoteVirtualModule(
       'remote/environment-split',
-      'serve',
+      hostOptions,
+      { isBundled: false },
       true,
-      'client',
-      hostOptions
+      'client'
     );
     const server = getRemoteVirtualModule(
       'remote/environment-split',
-      'serve',
+      hostOptions,
+      { isBundled: false },
       true,
-      'server',
-      hostOptions
+      'server'
     );
 
     expect(client.getImportId()).not.toBe(server.getImportId());
@@ -199,11 +199,20 @@ describe('generateRemotes', () => {
       shareStrategy: 'version-first',
       remotes: {},
     } as never;
-    const remote = getRemoteVirtualModule('remote/Button', 'serve', true, 'server', options);
-
-    expect(refreshRemoteModuleForEnvironment(remote.getImportId(), options, ['react-server'])).toBe(
-      true
+    const remote = getRemoteVirtualModule(
+      'remote/Button',
+      options,
+      { isBundled: false },
+      true,
+      'server'
     );
+
+    expect(
+      refreshRemoteModuleForEnvironment(remote.getImportId(), options, {
+        isBundled: false,
+        exportConditions: ['react-server'],
+      })
+    ).toBe(true);
     expect(remote.code).toContain('__mf_module_cache_react_server__');
     expect(remote.code).toContain('shareScopes[moduleCacheKey] = __mfModuleCache');
   });
@@ -225,16 +234,22 @@ describe('generateRemotes', () => {
     getRuntimeRemote('remote', options); // Warm the scope key, which hashes the full config.
     read.mockClear();
 
-    generateRemotes('remote/Button', 'build', true, 'client', options);
-    generateRemotes('remote/Button', 'serve', false, 'client', options);
+    generateRemotes('remote/Button', options, { isBundled: true }, true, 'client');
+    generateRemotes('remote/Button', options, { isBundled: false }, false, 'client');
     expect(read).not.toHaveBeenCalled();
-    expect(generateRemotes('remote/Button', 'serve', true, 'client', options)).toContain(
-      'https://other.example/remoteEntry.js'
-    );
+    expect(
+      generateRemotes('remote/Button', options, { isBundled: false }, true, 'client')
+    ).toContain('https://other.example/remoteEntry.js');
   });
 
   it('split client wrapper with SSR init starts loading and keeps a stable proxy', () => {
-    const code = generateRemotes('remote/Button', 'serve', true, 'client', hostOptions);
+    const code = generateRemotes(
+      'remote/Button',
+      hostOptions,
+      { isBundled: false },
+      true,
+      'client'
+    );
 
     expect(code).toContain('__mfAssignRemoteModule');
     expect(code).toContain('__mfCreateDeferredRemoteProxy()');
@@ -246,7 +261,7 @@ describe('generateRemotes', () => {
   });
 
   it('keeps deferred client proxies on build when SSR init is enabled', () => {
-    const code = generateRemotes('remote/Button', 'build', true, 'unified', hostOptions);
+    const code = generateRemotes('remote/Button', hostOptions, { isBundled: true }, true);
 
     expect(code).toContain(SERVER_ENV_GUARD);
     expect(code).toContain('__mfCreateDeferredRemoteProxy()');
@@ -255,7 +270,13 @@ describe('generateRemotes', () => {
   });
 
   it('split server wrapper with SSR init bootstraps host init on the server only', () => {
-    const code = generateRemotes('remote/Button', 'serve', true, 'server', hostOptions);
+    const code = generateRemotes(
+      'remote/Button',
+      hostOptions,
+      { isBundled: false },
+      true,
+      'server'
+    );
 
     expect(code).toContain(SERVER_ENV_GUARD);
     expect(code).toContain('import("/virtual/hostInit.js")');
@@ -265,7 +286,7 @@ describe('generateRemotes', () => {
   });
 
   it('starts remote loading during wrapper evaluation for version-first', () => {
-    const code = generateRemotes('remote/Button', 'serve', false, 'unified', hostOptions);
+    const code = generateRemotes('remote/Button', hostOptions, { isBundled: false });
 
     expect(code).toContain(SERVER_ENV_GUARD);
     expect(code).toContain('__mfCreateDeferredRemoteProxy()');
@@ -277,7 +298,13 @@ describe('generateRemotes', () => {
   });
 
   it('does not leak a rejection from an unawaited pending export', async () => {
-    const code = generateRemotes('remote/Button', 'serve', true, 'server', hostOptions);
+    const code = generateRemotes(
+      'remote/Button',
+      hostOptions,
+      { isBundled: false },
+      true,
+      'server'
+    );
     const remoteCacheKey = /const remoteCacheKey = ("[^"]+");/.exec(code)?.[1];
     expect(remoteCacheKey).toBeDefined();
     // A re-evaluated wrapper finds its remote cached, so `__mf_remote_pending`
@@ -311,7 +338,13 @@ describe('generateRemotes', () => {
         .mockRejectedValueOnce(failure)
         .mockResolvedValue({ default: remoteDefault }),
     };
-    const code = generateRemotes('remote/Button', 'serve', true, 'server', hostOptions);
+    const code = generateRemotes(
+      'remote/Button',
+      hostOptions,
+      { isBundled: false },
+      true,
+      'server'
+    );
     const exports = runGeneratedRemoteModule(code, runtime);
     const then = exports.then as Promise<any>['then'];
 
@@ -342,7 +375,13 @@ describe('generateRemotes', () => {
           registerRemotes: vi.fn(),
           loadRemote: vi.fn().mockRejectedValueOnce(failure).mockResolvedValue(remote),
         };
-        const code = generateRemotes('remote/Button', command, false, consumer, hostOptions);
+        const code = generateRemotes(
+          'remote/Button',
+          hostOptions,
+          { isBundled: command === 'build' },
+          false,
+          consumer
+        );
         const exports = runGeneratedRemoteModule(code, runtime);
 
         await new Promise((resolve) => setTimeout(resolve, 0));
@@ -365,7 +404,13 @@ describe('generateRemotes', () => {
           loadRemote: vi.fn().mockRejectedValueOnce(failure).mockResolvedValue(remote),
         };
         const exports = runGeneratedRemoteModule(
-          generateRemotes('remote/Button', command, true, consumer, hostOptions),
+          generateRemotes(
+            'remote/Button',
+            hostOptions,
+            { isBundled: command === 'build' },
+            true,
+            consumer
+          ),
           runtime,
           { remote: {}, share: {} },
           consumer === 'unified'
@@ -388,7 +433,13 @@ describe('generateRemotes', () => {
         loadRemote: vi.fn().mockReturnValueOnce(first).mockResolvedValue(remote),
       };
       const exports = runGeneratedRemoteModule(
-        generateRemotes('remote/Button', command, false, 'client', hostOptions),
+        generateRemotes(
+          'remote/Button',
+          hostOptions,
+          { isBundled: command === 'build' },
+          false,
+          'client'
+        ),
         runtime
       );
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -417,7 +468,13 @@ describe('generateRemotes', () => {
         loadRemote: vi.fn().mockRejectedValueOnce(failure).mockResolvedValue({ answer: 42 }),
       };
       const exports = runGeneratedRemoteModule(
-        generateRemotes('remote/Button', command, false, 'client', hostOptions),
+        generateRemotes(
+          'remote/Button',
+          hostOptions,
+          { isBundled: command === 'build' },
+          false,
+          'client'
+        ),
         runtime
       );
       const proxy = exports.__moduleExports;
@@ -444,7 +501,13 @@ describe('generateRemotes', () => {
       const runtime = { registerRemotes: vi.fn(), loadRemote: vi.fn(() => first) };
       const cache = { remote: {} as Record<string, unknown>, share: {} };
       const exports = runGeneratedRemoteModule(
-        generateRemotes('remote/Button', command, false, 'client', hostOptions),
+        generateRemotes(
+          'remote/Button',
+          hostOptions,
+          { isBundled: command === 'build' },
+          false,
+          'client'
+        ),
         runtime,
         cache
       );
@@ -466,7 +529,7 @@ describe('generateRemotes', () => {
       loadRemote: vi.fn(() => Promise.resolve({ default: remoteDefault, named: 'ready' })),
     };
     const exports = runGeneratedRemoteModule(
-      generateRemotes('remote/Button', 'serve', true, 'server', hostOptions),
+      generateRemotes('remote/Button', hostOptions, { isBundled: false }, true, 'server'),
       runtime
     );
 
@@ -484,7 +547,7 @@ describe('generateRemotes', () => {
       loadRemote: vi.fn(() => Promise.resolve(remoteModule)),
     };
     const exports = runGeneratedRemoteModule(
-      generateRemotes('remote/Button', 'serve', true, 'server', hostOptions),
+      generateRemotes('remote/Button', hostOptions, { isBundled: false }, true, 'server'),
       runtime
     );
 
@@ -500,7 +563,7 @@ describe('generateRemotes', () => {
       loadRemote: vi.fn(() => Promise.reject(loadError)),
     };
     const exports = runGeneratedRemoteModule(
-      generateRemotes('remote/Button', 'serve', false, 'unified', hostOptions),
+      generateRemotes('remote/Button', hostOptions, { isBundled: false }),
       runtime
     );
 
@@ -510,7 +573,7 @@ describe('generateRemotes', () => {
 
   it('defers browser remote loading until use for loaded-first (non-React)', () => {
     mockOptions.shareStrategy = 'loaded-first';
-    const code = generateRemotes('remote/Button', 'serve', false, 'unified', hostOptions);
+    const code = generateRemotes('remote/Button', hostOptions, { isBundled: false });
 
     expect(code).toContain('__mfCreateDeferredRemoteProxy()');
     expect(code).toContain('runtime.registerRemotes([');
@@ -535,7 +598,7 @@ describe('generateRemotes', () => {
     };
 
     runGeneratedRemoteModule(
-      generateRemotes('remote', 'serve', false, 'client', hostOptions),
+      generateRemotes('remote', hostOptions, { isBundled: false }, false, 'client'),
       runtime
     );
     await vi.waitFor(() => expect(runtime.loadRemote).toHaveBeenCalledWith(scopedName('remote')));
@@ -543,7 +606,7 @@ describe('generateRemotes', () => {
 
   it('resolves the real remote on the server for loaded-first dev', () => {
     mockOptions.shareStrategy = 'loaded-first';
-    const code = generateRemotes('remote/Button', 'serve', false, 'unified', hostOptions);
+    const code = generateRemotes('remote/Button', hostOptions, { isBundled: false });
 
     expect(code).toContain(`if (${SERVER_ENV_GUARD})`);
     expect(code).toContain('__mfAssignRemoteModule');
@@ -556,7 +619,13 @@ describe('generateRemotes', () => {
     });
 
     it('client wrapper uses proxy without typeof window', () => {
-      const code = generateRemotes('remote/Button', 'serve', false, 'client', hostOptions);
+      const code = generateRemotes(
+        'remote/Button',
+        hostOptions,
+        { isBundled: false },
+        false,
+        'client'
+      );
 
       expect(code).toContain('__mfCreateDeferredRemoteProxy()');
       expect(code).not.toContain(SERVER_ENV_GUARD);
@@ -567,7 +636,13 @@ describe('generateRemotes', () => {
     });
 
     it('server wrapper resolves the real remote without proxy helpers', () => {
-      const code = generateRemotes('remote/Button', 'serve', false, 'server', hostOptions);
+      const code = generateRemotes(
+        'remote/Button',
+        hostOptions,
+        { isBundled: false },
+        false,
+        'server'
+      );
 
       expect(code).toContain('__mfAssignRemoteModule');
       expect(code).not.toContain('await ');
@@ -579,7 +654,13 @@ describe('generateRemotes', () => {
     it('client wrapper stays lazy when React is installed', () => {
       hasPackageDependencyMock.mockReturnValue(true);
 
-      const code = generateRemotes('remote/Button', 'serve', false, 'client', hostOptions);
+      const code = generateRemotes(
+        'remote/Button',
+        hostOptions,
+        { isBundled: false },
+        false,
+        'client'
+      );
 
       expect(code).toContain('exportModule = __mfCreateDeferredRemoteProxy();');
       expect(code).not.toContain('__mfRemotePending = __mfStartRemoteLoad();');
@@ -593,7 +674,7 @@ describe('generateRemotes', () => {
     hasPackageDependencyMock.mockReturnValue(true);
 
     mockOptions.shareStrategy = 'loaded-first';
-    const code = generateRemotes('remote/Button', 'serve', false, 'unified', hostOptions);
+    const code = generateRemotes('remote/Button', hostOptions, { isBundled: false });
 
     expect(code).toContain('exportModule = __mfCreateDeferredRemoteProxy();');
     expect(code).toContain('pendingPromise = __mfStartRemoteLoad();');
@@ -606,20 +687,20 @@ describe('generateRemotes', () => {
   });
 
   it('loads a scoped remote module using its full id', () => {
-    const code = generateRemotes('@scope/remote/Button', 'serve', false, 'unified', hostOptions);
+    const code = generateRemotes('@scope/remote/Button', hostOptions, { isBundled: false });
 
     expect(code).toContain(`runtime.loadRemote("${scopedName('@scope/remote')}/Button")`);
   });
 
   it('loads a scoped remote referenced by its bare name', () => {
-    const code = generateRemotes('@scope/remote', 'serve', false, 'unified', hostOptions);
+    const code = generateRemotes('@scope/remote', hostOptions, { isBundled: false });
 
     expect(code).toContain(`runtime.loadRemote("${scopedName('@scope/remote')}")`);
   });
 
   it('registers the scoped remote config for loaded-first', () => {
     mockOptions.shareStrategy = 'loaded-first';
-    const code = generateRemotes('@scope/remote/Button', 'serve', false, 'unified', hostOptions);
+    const code = generateRemotes('@scope/remote/Button', hostOptions, { isBundled: false });
 
     expect(code).toContain('runtime.registerRemotes([');
     expect(code).toContain(`"name":"${scopedName('@scope/remote')}"`);
@@ -629,7 +710,7 @@ describe('generateRemotes', () => {
 
   it('registers the consumer alias separately from the remote container name', () => {
     mockOptions.shareStrategy = 'loaded-first';
-    const code = generateRemotes('alias/Button', 'serve', false, 'unified', hostOptions);
+    const code = generateRemotes('alias/Button', hostOptions, { isBundled: false });
 
     expect(code).toContain(`"name":"${scopedName('alias')}"`);
     expect(code).toContain('"alias":"alias"');
@@ -650,7 +731,7 @@ describe('generateRemotes', () => {
       },
     } as never;
 
-    const code = generateRemotes('remote/Button', 'serve', false, 'client', options);
+    const code = generateRemotes('remote/Button', options, { isBundled: false }, false, 'client');
 
     expect(code).toMatch(/"name":"__mfe_internal__host__mf_owner__\d+__remote"/);
     expect(code).toContain('"alias":"remote"');
@@ -658,7 +739,7 @@ describe('generateRemotes', () => {
 
   it('skips remote registration when a scoped id matches no configured remote', () => {
     mockOptions.shareStrategy = 'loaded-first';
-    const code = generateRemotes('@scope/unknown/Button', 'serve', false, 'unified', hostOptions);
+    const code = generateRemotes('@scope/unknown/Button', hostOptions, { isBundled: false });
 
     expect(code).not.toContain('runtime.registerRemotes([');
     expect(code).toContain('runtime.loadRemote("@scope/unknown/Button")');
@@ -666,7 +747,7 @@ describe('generateRemotes', () => {
 
   it('uses the most specific remote config when names overlap', () => {
     mockOptions.shareStrategy = 'loaded-first';
-    const code = generateRemotes('remote/sub/Button', 'serve', false, 'unified', hostOptions);
+    const code = generateRemotes('remote/sub/Button', hostOptions, { isBundled: false });
 
     expect(code).toContain('runtime.registerRemotes([');
     expect(code).toContain(`"name":"${scopedName('remote/sub')}"`);
@@ -675,14 +756,14 @@ describe('generateRemotes', () => {
   });
 
   it('does not use a React-specific remote proxy when React is absent', () => {
-    const code = generateRemotes('remote/Button', 'serve', true, 'unified', hostOptions);
+    const code = generateRemotes('remote/Button', hostOptions, { isBundled: false }, true);
 
     expect(code).not.toContain('__mfCreateRemoteProxy');
     expect(code).not.toContain('__mfReact');
   });
 
   it('uses ESM remote wrapper exports in dev', () => {
-    const code = generateRemotes('remote/Button', 'serve', false, 'unified', hostOptions);
+    const code = generateRemotes('remote/Button', hostOptions, { isBundled: false });
 
     expect(code).toContain('__mfCreateDeferredRemoteProxy()');
     expect(code).not.toContain('await ');
@@ -696,7 +777,7 @@ describe('generateRemotes', () => {
   });
 
   it('starts host init for dev remote wrappers', () => {
-    const code = generateRemotes('remote/Button', 'serve', false, 'unified', hostOptions);
+    const code = generateRemotes('remote/Button', hostOptions, { isBundled: false });
 
     expect(code).toContain('import("/virtual/hostInit.js")');
     expect(code).toContain('.then((mod) => mod.hostInitPromise)');
@@ -704,14 +785,14 @@ describe('generateRemotes', () => {
   });
 
   it('can include SSR runtime init in dev wrappers', () => {
-    const code = generateRemotes('remote/Button', 'serve', true, 'unified', hostOptions);
+    const code = generateRemotes('remote/Button', hostOptions, { isBundled: false }, true);
 
     expect(code).toContain("import(/* @vite-ignore */ '@module-federation/vite/ssrEntryLoader')");
     expect(code).toContain('initResolve(runtime)');
   });
 
   it('uses build remote wrappers with unified remote resolution (version-first)', () => {
-    const code = generateRemotes('remote/App', 'build', false, 'unified', hostOptions);
+    const code = generateRemotes('remote/App', hostOptions, { isBundled: true });
 
     expect(code).toContain(SERVER_ENV_GUARD);
     expect(code).toContain('__mfCreateDeferredRemoteProxy()');
@@ -729,7 +810,7 @@ describe('generateRemotes', () => {
     });
 
     it('defers client build remotes until an export is read', () => {
-      const code = generateRemotes('remote/App', 'build', false, 'client', hostOptions);
+      const code = generateRemotes('remote/App', hostOptions, { isBundled: true }, false, 'client');
 
       expect(code).toContain('__mfCreateDeferredRemoteProxy()');
       expect(code).not.toContain('__mfRemotePending = __mfStartRemoteLoad();');
@@ -738,7 +819,7 @@ describe('generateRemotes', () => {
     });
 
     it('resolves the real remote for SSR build output', () => {
-      const code = generateRemotes('remote/App', 'build', false, 'server', hostOptions);
+      const code = generateRemotes('remote/App', hostOptions, { isBundled: true }, false, 'server');
 
       expect(code).toContain(
         '__mfRemotePending = __mfStartRemoteLoad().then(__mfAssignRemoteModule)'
@@ -748,7 +829,7 @@ describe('generateRemotes', () => {
     });
 
     it('unified build keeps browser deferral and SSR promise chain via the Node guard', () => {
-      const code = generateRemotes('remote/App', 'build', false, 'unified', hostOptions);
+      const code = generateRemotes('remote/App', hostOptions, { isBundled: true });
 
       expect(code).toContain(SERVER_ENV_GUARD);
       expect(code).toContain('__mfCreateDeferredRemoteProxy()');
@@ -759,8 +840,20 @@ describe('generateRemotes', () => {
 
   it('caches client and server build wrappers separately', () => {
     mockOptions.shareStrategy = 'loaded-first';
-    const client = getRemoteVirtualModule('remote/Card', 'build', false, 'client', hostOptions);
-    const server = getRemoteVirtualModule('remote/Card', 'build', false, 'server', hostOptions);
+    const client = getRemoteVirtualModule(
+      'remote/Card',
+      hostOptions,
+      { isBundled: true },
+      false,
+      'client'
+    );
+    const server = getRemoteVirtualModule(
+      'remote/Card',
+      hostOptions,
+      { isBundled: true },
+      false,
+      'server'
+    );
 
     expect(client).not.toBe(server);
     expect(client.code).toContain('__mfCreateDeferredRemoteProxy');
@@ -795,8 +888,20 @@ describe('generateRemotes', () => {
       },
     } as never;
 
-    const wrapperA = getRemoteVirtualModule('remote/Card', 'serve', true, 'client', optionsA);
-    const wrapperB = getRemoteVirtualModule('remote/Card', 'serve', true, 'client', optionsB);
+    const wrapperA = getRemoteVirtualModule(
+      'remote/Card',
+      optionsA,
+      { isBundled: false },
+      true,
+      'client'
+    );
+    const wrapperB = getRemoteVirtualModule(
+      'remote/Card',
+      optionsB,
+      { isBundled: false },
+      true,
+      'client'
+    );
 
     expect(wrapperA).not.toBe(wrapperB);
     expect(wrapperA.getImportId()).not.toBe(wrapperB.getImportId());
@@ -876,12 +981,12 @@ describe('generateRemotes', () => {
     };
 
     const exportsA = runGeneratedRemoteModule(
-      generateRemotes('remote/App', 'serve', false, 'server', optionsA),
+      generateRemotes('remote/App', optionsA, { isBundled: false }, false, 'server'),
       runtimeA,
       moduleCache
     );
     const exportsB = runGeneratedRemoteModule(
-      generateRemotes('remote/App', 'serve', false, 'server', optionsB),
+      generateRemotes('remote/App', optionsB, { isBundled: false }, false, 'server'),
       runtimeB,
       moduleCache
     );
@@ -908,7 +1013,7 @@ describe('generateRemotes', () => {
   });
 
   it('uses ESM remote wrappers in Rollup build mode', () => {
-    const virtual = getRemoteVirtualModule('remote/Card', 'build', false, 'unified', hostOptions);
+    const virtual = getRemoteVirtualModule('remote/Card', hostOptions, { isBundled: true });
 
     expect(virtual.getImportId()).toContain('.js');
   });
@@ -916,7 +1021,7 @@ describe('generateRemotes', () => {
   describe('deferred proxy invariants', () => {
     it('ownKeys includes non-configurable target keys', () => {
       mockOptions.shareStrategy = 'loaded-first';
-      const code = generateRemotes('remote/Proxy', 'serve', false, 'unified', hostOptions);
+      const code = generateRemotes('remote/Proxy', hostOptions, { isBundled: false });
 
       expect(code).toContain('Reflect.ownKeys(proxyTarget)');
       expect(code).toContain('!d.configurable');
@@ -925,7 +1030,7 @@ describe('generateRemotes', () => {
 
     it('getOwnPropertyDescriptor returns target descriptor for non-configurable props', () => {
       mockOptions.shareStrategy = 'loaded-first';
-      const code = generateRemotes('remote/Proxy', 'serve', false, 'unified', hostOptions);
+      const code = generateRemotes('remote/Proxy', hostOptions, { isBundled: false });
 
       expect(code).toContain('getOwnPropertyDescriptor(_target, prop)');
       expect(code).toContain('Object.getOwnPropertyDescriptor(proxyTarget, prop)');
@@ -934,7 +1039,7 @@ describe('generateRemotes', () => {
 
     it('proxy still delegates property access to the remote module', () => {
       mockOptions.shareStrategy = 'loaded-first';
-      const code = generateRemotes('remote/Proxy', 'serve', false, 'unified', hostOptions);
+      const code = generateRemotes('remote/Proxy', hostOptions, { isBundled: false });
 
       expect(code).toContain('const mod = getModule();');
       expect(code).toContain('return prop in mod ? mod[prop] : mod.default?.[prop];');

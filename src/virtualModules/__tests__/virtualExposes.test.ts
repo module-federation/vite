@@ -51,7 +51,8 @@ describe('virtualExposes', () => {
           './Button': { import: './src/Button.ts' } as any,
         },
         bundleAllCSS: false as any,
-      })
+      }),
+      { isBundled: true }
     );
     const cssBundleCode = generateExposes(
       getDefaultMockOptions({
@@ -59,7 +60,8 @@ describe('virtualExposes', () => {
           './Button': { import: './src/Button.ts' } as any,
         },
         bundleAllCSS: true as any,
-      })
+      }),
+      { isBundled: true }
     );
 
     expect(noCssBundleCode).not.toContain('cssAssetMap');
@@ -76,7 +78,8 @@ describe('virtualExposes', () => {
           './Button': { import: './src/Button.ts', cssInjection: 'manual' },
           './Card': { import: './src/Card.ts', cssInjection: 'head' },
         },
-      })
+      }),
+      { isBundled: true }
     );
 
     expect(code).toContain(`const cssAssetMap = "${getExposesCssMapPlaceholder()}";`);
@@ -94,8 +97,8 @@ describe('virtualExposes', () => {
           './Plain': { import: './Plain.js' },
         },
       }),
+      { isBundled: true },
       {},
-      'build',
       new Set(['./Button'])
     );
     const hydrateRoot = vi.fn(() => ({ hydrated: true }));
@@ -135,7 +138,8 @@ describe('virtualExposes', () => {
           './two': { import: './two.js' } as any,
         },
         bundleAllCSS: true as any,
-      })
+      }),
+      { isBundled: true }
     ).replace(
       `"${getExposesCssMapPlaceholder()}"`,
       JSON.stringify({
@@ -207,7 +211,8 @@ describe('virtualExposes', () => {
         exposes: {
           './one': { import: './one.js' } as any,
         },
-      })
+      }),
+      { isBundled: true }
     );
     const error = new Error('expose failed');
     let attempts = 0;
@@ -240,7 +245,8 @@ describe('virtualExposes', () => {
         exposes: {
           './one': { import: './one.js' } as any,
         },
-      })
+      }),
+      { isBundled: true }
     );
 
     let resolveDependency!: () => void;
@@ -281,7 +287,8 @@ describe('virtualExposes', () => {
         exposes: {
           './one': { import: './one.js' } as any,
         },
-      })
+      }),
+      { isBundled: true }
     );
 
     const dependencyError = new Error('remote dependency failed');
@@ -309,7 +316,8 @@ describe('virtualExposes', () => {
           './one': { import: './one.js' } as any,
         },
         bundleAllCSS: true as any,
-      })
+      }),
+      { isBundled: true }
     ).replace(
       `"${getExposesCssMapPlaceholder()}"`,
       JSON.stringify({
@@ -353,7 +361,8 @@ describe('virtualExposes', () => {
           './one': { import: './one.js' } as any,
         },
         bundleAllCSS: true as any,
-      })
+      }),
+      { isBundled: true }
     ).replace(
       `"${getExposesCssMapPlaceholder()}"`,
       JSON.stringify({

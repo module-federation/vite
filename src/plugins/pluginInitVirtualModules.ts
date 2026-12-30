@@ -19,6 +19,7 @@ import { resetConcreteSharedImportSourceCache } from '../virtualModules/virtualS
 import type { VitePlugin } from '../utils/viteTypes';
 import type { VirtualModuleLoader } from '../virtualModules/virtualModuleLoader';
 import { selectProject } from '../virtualModules/selectProject';
+import { getClientEnvironment } from '../virtualModules/targetEnvironment';
 
 export function pluginEarlyInit(options: NormalizedModuleFederationOptions): VitePlugin {
   return {
@@ -31,7 +32,7 @@ export function pluginEarlyInit(options: NormalizedModuleFederationOptions): Vit
       // Configure SSR runtime with the host's remotes so server-side loadRemote
       // knows the entry URL for each remote when ssrEntryLoader intercepts it.
       // Create core virtual modules
-      initVirtualModules(_command, getRemoteEntryId(options), false, options);
+      initVirtualModules(options, getClientEnvironment(_command), getRemoteEntryId(options), false);
     },
   };
 }
@@ -44,24 +45,21 @@ export function pluginInitVirtualModules(
   return {
     name: 'vite:module-federation-config',
     enforce: 'pre',
-    config(_config, env) {
-      loader.setCommand(env.command);
-    },
     configResolved(config) {
       loader.setResolvedConfig(config);
       const ssrCapabilities = getSsrCapabilities(
         parseInt(viteVersion, 10),
-        loader.command,
+        config.command,
         hasRemotes(options),
         isSsrConfig(config)
       );
       resolveSharedVersions(shared, config.root);
       warnIfReactFamilySharesDiffer(shared);
       initVirtualModules(
-        loader.command,
+        options,
+        getClientEnvironment(config.command),
         getRemoteEntryId(options),
-        ssrCapabilities.enableSsrInitBootstrap,
-        options
+        ssrCapabilities.enableSsrInitBootstrap
       );
     },
   };

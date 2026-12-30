@@ -39,6 +39,7 @@ import {
 } from '../virtualModules/virtualShared_preBuild';
 import type { VitePlugin } from '../utils/viteTypes';
 import { selectProject } from '../virtualModules/selectProject';
+import { getClientEnvironment } from '../virtualModules/targetEnvironment';
 
 function isSharedResolverInternalImporter(importer: string | undefined): boolean {
   return !!importer && (importer.includes(LOAD_SHARE_TAG) || importer.includes('__prebuild__'));
@@ -120,7 +121,7 @@ export default function pluginOptimizeShared(
         const preparedShares = new Map<string, ShareItem>();
         const writeSharedModules = bindContainerScope((source: string, shareItem: ShareItem) => {
           if (preparedShares.get(source) === shareItem) return;
-          writeLoadShareModule(source, shareItem, _command, options);
+          writeLoadShareModule(source, shareItem, options, getClientEnvironment(_command));
           if (shareItem.shareConfig.import !== false) {
             writePreBuildLibPath(source, shareItem, options);
           }
