@@ -605,7 +605,7 @@ describe('pluginDevRemoteHmr', () => {
       virtualModuleDir: '__mf__virtual',
     } as const;
 
-    it('suppresses broadcast when React plugin is detected', () => {
+    it('broadcasts without reloading the page when React plugin is detected', () => {
       const { server, emit } = createServer({
         config: { plugins: [{ name: 'vite:react-refresh' }] },
       });
@@ -616,7 +616,9 @@ describe('pluginDevRemoteHmr', () => {
         server
       );
       emit('change', '/src/Button.tsx');
-      expect(server.ws.send).not.toHaveBeenCalled();
+      expect(server.ws.send).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ event: 'mf:remote-native-update' })
+      );
     });
 
     it('broadcasts when no React plugin is detected', () => {
@@ -648,7 +650,7 @@ describe('pluginDevRemoteHmr', () => {
       expect(server.ws.send).toHaveBeenCalled();
     });
 
-    it('suppresses broadcast when Vue plugin is detected', () => {
+    it('broadcasts without reloading the page when Vue plugin is detected', () => {
       const { server, emit } = createServer({
         config: { plugins: [{ name: 'vite:vue' }] },
       });
@@ -662,10 +664,12 @@ describe('pluginDevRemoteHmr', () => {
         server
       );
       emit('change', '/src/Button.vue');
-      expect(server.ws.send).not.toHaveBeenCalled();
+      expect(server.ws.send).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ event: 'mf:remote-native-update' })
+      );
     });
 
-    it('suppresses broadcast when Vue JSX plugin is detected', () => {
+    it('broadcasts without reloading the page when Vue JSX plugin is detected', () => {
       const { server, emit } = createServer({
         config: { plugins: [{ name: 'vite:vue-jsx' }] },
       });
@@ -679,7 +683,9 @@ describe('pluginDevRemoteHmr', () => {
         server
       );
       emit('change', '/src/Button.tsx');
-      expect(server.ws.send).not.toHaveBeenCalled();
+      expect(server.ws.send).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ event: 'mf:remote-native-update' })
+      );
     });
   });
 

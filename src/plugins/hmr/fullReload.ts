@@ -11,9 +11,11 @@ import type {
 import { getBasePathname } from '../../utils/pathNormalization';
 import { shouldIgnoreFile } from '../pluginDevRemoteHmr';
 import type { DevServer } from '../../utils/viteTypes';
+import { invalidateServerRemote } from '../../virtualModules/virtualRemotes';
 
 const REMOTE_HMR_ENDPOINT = '__mf_hmr';
 const REMOTE_HMR_EVENT = 'mf:remote-update';
+const REMOTE_NATIVE_HMR_EVENT = 'mf:remote-native-update';
 const REMOTE_HMR_CONNECT_RETRY_DELAY_MS = 1000;
 const REMOTE_HMR_CONNECT_MAX_RETRIES = 10;
 
@@ -103,8 +105,7 @@ function getStringPreview(value: unknown, max = 180) {
  * Installs the `/__mf_hmr` metadata endpoint on a remote dev server. The host
  * fetches this to discover the remote's HMR WebSocket URL before opening a
  * Node-to-Node relay socket. Always installed on remotes when `remoteHmr` is
- * enabled — under `'native'` strategy the endpoint is unused but harmless;
- * under `'full-reload'` it's the discovery hop for the host relay.
+ * enabled, as the discovery hop for the host relay.
  */
 export function setupRemoteMetadataEndpoint(
   server: DevServer,
@@ -133,21 +134,23 @@ export function setupRemoteMetadataEndpoint(
 
 /**
  * Installs file-watcher broadcasts on a remote dev server. Every non-ignored
- * change/add/unlink emits a `mf:remote-update` custom event on the remote's
- * own WS channel. The host relay (see `setupHostFullReloadRelay`) listens
- * for these events and triggers a host-side full reload in response.
+ * change/add/unlink emits a custom event on the remote's own WS channel. The
+ * host relay (see `setupHostRelay`) listens for these events.
  *
- * Only called under the `'full-reload'` strategy.
+ * Under the `'native'` strategy, the event has another name, so that it never
+ * reloads the page.
  */
 export function setupRemoteBroadcast(
   server: DevServer,
-  options: NormalizedModuleFederationOptions
+  options: NormalizedModuleFederationOptions,
+  fullReload: boolean
 ) {
+  const event = fullReload ? REMOTE_HMR_EVENT : REMOTE_NATIVE_HMR_EVENT;
   const broadcast = (file: string) => {
     if (shouldIgnoreFile(file, options)) return;
     server.ws.send({
       type: 'custom',
-      event: REMOTE_HMR_EVENT,
+      event,
       data: {
         remote: options.name,
         file,
@@ -160,20 +163,23 @@ export function setupRemoteBroadcast(
 }
 
 /**
- * Installs the host-side full-reload relay. For each configured remote:
+ * Installs the host-side relay. For each configured remote:
  *   1. Fetches the remote's `/__mf_hmr` metadata to get its WS URL.
  *   2. Opens a Node-to-Node WebSocket to that URL.
- *   3. On any `mf:remote-update` message, broadcasts `{ type: 'full-reload' }`
+ *   3. On any update, and after a reconnect, makes the server load the remote
+ *      again for the next page.
+ *   4. On any `mf:remote-update` message, broadcasts `{ type: 'full-reload' }`
  *      to the host's own browser-facing WS.
  *
  * Also reloads on local host file changes. Retries failed connections up to
  * `REMOTE_HMR_CONNECT_MAX_RETRIES` times with a fixed delay.
  *
- * Only called under the `'full-reload'` strategy.
+ * Pages are only reloaded under the `'full-reload'` strategy.
  */
-export function setupHostFullReloadRelay(
+export function setupHostRelay(
   server: DevServer,
-  options: NormalizedModuleFederationOptions
+  options: NormalizedModuleFederationOptions,
+  fullReload: boolean
 ) {
   const connections: WebSocket[] = [];
   const reconnectTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -242,13 +248,16 @@ export function setupHostFullReloadRelay(
       const ws = new WebSocket(metadata.wsUrl, 'vite-hmr');
       ws.onmessage = (rawEvent: { data: unknown }) => {
         const message = parseRemoteHmrMessage(rawEvent.data);
-        if (!message || message.event !== REMOTE_HMR_EVENT) return;
-        server.ws.send({ type: 'full-reload' });
+        const isReloadEvent = message?.event === REMOTE_HMR_EVENT;
+        if (!isReloadEvent && message?.event !== REMOTE_NATIVE_HMR_EVENT) return;
+        invalidateServerRemote(server, remoteName, options);
+        if (isReloadEvent && fullReload) server.ws.send({ type: 'full-reload' });
       };
       let opened = false;
       ws.onopen = () => {
         opened = true;
         clearReconnectTimer(remoteName);
+        invalidateServerRemote(server, remoteName, options);
       };
       ws.onerror = (error) => mfWarn(`Remote HMR socket error for "${remoteName}":`, error);
       // A socket that opened was a successful attempt, so its drop starts a fresh retry budget.
@@ -283,12 +292,11 @@ export function setupHostFullReloadRelay(
     if (!remote.isLocal) void connectRemote(remoteName, remote);
   }
 
-  const triggerHostReload = (file: string) => {
+  onServerClose(server, teardown);
+  if (!fullReload) return;
+
+  watchFileEvents(server.watcher, (file) => {
     if (shouldIgnoreFile(file, options)) return;
     server.ws.send({ type: 'full-reload' });
-  };
-
-  watchFileEvents(server.watcher, triggerHostReload);
-
-  onServerClose(server, teardown);
+  });
 }

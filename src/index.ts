@@ -32,7 +32,6 @@ import {
 import { pluginRemoteNamedExports } from './plugins/pluginRemoteNamedExports';
 import { pluginSSRRemoteEntry } from './plugins/pluginSSRRemoteEntry';
 import pluginVarRemoteEntry from './plugins/pluginVarRemoteEntry';
-import pluginSsrRemoteRefresh from './plugins/pluginSsrRemoteRefresh';
 import pluginSsrRuntimeInit from './plugins/pluginSsrRuntimeInit';
 import aliasToArrayPlugin from './utils/aliasToArrayPlugin';
 import { bindContainerScope } from './utils/containerScope';
@@ -2685,7 +2684,6 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
     ...pluginManifest(options),
     ...pluginSSRRemoteEntry(options),
     ...pluginSsrRuntimeInit(options),
-    pluginSsrRemoteRefresh(options),
     ...pluginVarRemoteEntry(options),
     {
       name: 'module-federation-vinext-fix-rsc-preload-as',

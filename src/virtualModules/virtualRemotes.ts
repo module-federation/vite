@@ -5,6 +5,7 @@ import { SERVER_ENV_GUARD } from '../utils/ssrCapabilities';
 import VirtualModule, { MF_OWNER_INFIX } from '../utils/VirtualModule';
 import { getHostAutoInitPath } from './virtualRemoteEntry';
 import {
+  getModuleCacheGlobalKey,
   getRuntimeInitBootstrapCode,
   getRuntimeRemote,
   getRuntimeRemoteCachePrefix,
@@ -14,6 +15,7 @@ import {
   MODULE_CACHE_SHARE_SCOPE_KEY,
 } from './virtualRuntimeInitStatus';
 import type { MfCommand } from '../utils/ssrCapabilities';
+import type { DevServer } from '../utils/viteTypes';
 import type { ShareStrategy } from '@module-federation/runtime/types';
 
 const cacheRemoteMap = new WeakMap<NormalizedModuleFederationOptions, Map<string, VirtualModule>>();
@@ -69,11 +71,27 @@ export function getRemoteVirtualModule(
   return instanceCache.get(cacheKey)!;
 }
 
-export function getServerRemoteWrappers(options: NormalizedModuleFederationOptions) {
-  return [...(cacheRemoteMap.get(options)?.values() ?? [])].flatMap((virtual) => {
+export function invalidateServerRemote(
+  server: Pick<DevServer, 'environments'>,
+  remoteAlias: string,
+  options: NormalizedModuleFederationOptions
+) {
+  const moduleCaches = [getModuleCacheGlobalKey(), getModuleCacheGlobalKey(['react-server'])].map(
+    (key) => Reflect.get(globalThis, key)?.remote ?? {}
+  );
+  const moduleGraphs = Object.values(server.environments ?? {}).map((env) => env.moduleGraph);
+
+  for (const virtual of cacheRemoteMap.get(options)?.values() ?? []) {
     const { consumer, remote } = remoteModuleMetadata.get(virtual)!;
-    return consumer === 'server' ? { id: virtual.getResolvedId(), remote } : [];
-  });
+    const { registration } = getRuntimeRemote(remote, options);
+    if (consumer !== 'server' || registration?.alias !== remoteAlias) continue;
+
+    for (const cache of moduleCaches) delete cache[getRuntimeRemoteCachePrefix(options) + remote];
+    for (const moduleGraph of moduleGraphs) {
+      const wrapper = moduleGraph.getModuleById(virtual.getResolvedId());
+      if (wrapper) moduleGraph.invalidateModule(wrapper);
+    }
+  }
 }
 
 export function getRemoteRequest(id: string): string | undefined {

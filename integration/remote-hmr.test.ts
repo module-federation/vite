@@ -1,15 +1,6 @@
-import { createServer } from 'node:http';
 import { expect, it, vi } from 'vitest';
-import { getOrigin } from './helpers/browser';
+import { getFreePort } from './helpers/browser';
 import { createFederationTest } from './helpers/federation';
-
-async function getFreePort() {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = new URL(getOrigin(server));
-  await new Promise((resolve) => server.close(resolve));
-  return Number(port);
-}
 
 it.each([true, 'full-reload'] as const)(
   'reloads the host after an edit in a remote with remoteHmr: %s',
