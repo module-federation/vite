@@ -12,7 +12,7 @@ import {
   getHtmlModuleScripts,
   resolveEntryAlias,
 } from './entryScan';
-import { getScannableModuleSource } from './htmlEntryUtils';
+import { findModuleImportDescriptors, getScannableModuleSource } from './htmlEntryUtils';
 import { resolveImportPath } from './packageUtils';
 import { escapeRegExp } from './regexEscape';
 import { findSharedKey, type SharedKeyLookup } from './sharedKeyMatcher';
@@ -62,6 +62,15 @@ function getStartupEntries({ root, entryFiles, aliases }: EntryScanOptions): str
       );
     });
   });
+}
+
+function getImportStatements(id: string, component: string): string {
+  return findModuleImportDescriptors(getScannableModuleSource(id, component))
+    .filter(({ typeOnly }) => !typeOnly)
+    .map(({ kind, source }) =>
+      kind === 'static' ? `import ${JSON.stringify(source)};` : `import(${JSON.stringify(source)});`
+    )
+    .join('\n');
 }
 
 /**
@@ -129,10 +138,8 @@ export async function scanEntryImports(options: EntryScanOptions): Promise<Entry
           },
           async handler(id) {
             const isComponent = id.startsWith(realRoot + path.sep) && /\.(?:vue|svelte)$/.test(id);
-            const code = isComponent
-              ? getScannableModuleSource(id, await readFile(id, 'utf8'))
-              : '';
-            return { code, moduleType: 'tsx' };
+            const code = isComponent ? getImportStatements(id, await readFile(id, 'utf8')) : '';
+            return { code, moduleType: 'js' };
           },
         },
         async buildEnd(error) {

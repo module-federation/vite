@@ -18,6 +18,14 @@ describe('scanEntryImports', () => {
       shared: { 'react/': {}, 'lib/': {} },
       ...options,
     });
+  const scanComponent = async (file: string, component: string) => {
+    write({
+      'index.html': '<script type="module" src="/main.ts"></script>',
+      'main.ts': `import './${file}';`,
+      [file]: component,
+    });
+    return (await scan()).imports;
+  };
 
   beforeEach(() => {
     root = createTempProject();
@@ -76,17 +84,54 @@ describe('scanEntryImports', () => {
     ]);
   });
 
-  it('scans a component with generic type parameters', async () => {
-    write({
-      'index.html': '<script type="module" src="/main.ts"></script>',
-      'main.ts': `import './List.vue';`,
-      'List.vue': `<script setup lang="ts" generic="T extends Record<string, unknown>">
-        import Item from 'remote/Item';
-        defineProps<{ items: T[] }>();
-        </script>`,
-    });
+  it.each([
+    [
+      'generic type parameters',
+      'App.vue',
+      `<script setup lang="ts" generic="T extends Record<string, unknown>">import Item from 'remote/Item';</script>`,
+    ],
+    [
+      'a generic arrow function',
+      'App.vue',
+      `<script setup lang="ts">import Item from 'remote/Item'; const id = <T>(x: T) => x;</script>`,
+    ],
+    [
+      'a type assertion',
+      'App.vue',
+      `<script setup lang="ts">import Item from 'remote/Item'; const name = <string>Item.name;</script>`,
+    ],
+    [
+      'the same import in two script blocks',
+      'App.vue',
+      `<script>import Item from 'remote/Item';</script><script setup>import Item from 'remote/Item';</script>`,
+    ],
+    [
+      'structured data for search engines',
+      'App.svelte',
+      `<script>import Item from 'remote/Item';</script>
+        <svelte:head><script type="application/ld+json">{ "@type": "Product" }</script></svelte:head>`,
+    ],
+  ])('finds the remote of a component with %s', async (_, file, component) => {
+    expect(await scanComponent(file, component)).toEqual([
+      { source: 'remote/Item', isPreloaded: true },
+    ]);
+  });
 
-    expect((await scan()).imports).toEqual([{ source: 'remote/Item', isPreloaded: true }]);
+  it('does not preload a remote that a component imports lazily', async () => {
+    const component = `<script setup>const load = () => import('remote/Item');</script>`;
+
+    expect(await scanComponent('App.vue', component)).toEqual([
+      { source: 'remote/Item', isPreloaded: false },
+    ]);
+  });
+
+  it('ignores types, markup and styles of a component', async () => {
+    const component = `
+      <script setup lang="ts">import type { Item } from 'remote/types';</script>
+      <template><code>import 'remote/markup'</code></template>
+      <style>/* import 'remote/style' */</style>`;
+
+    expect(await scanComponent('App.vue', component)).toEqual([]);
   });
 
   it('follows an aliased HTML entry', async () => {

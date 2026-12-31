@@ -38,7 +38,11 @@ describe.runIf(Number(version.split('.')[0]) >= 8)('native entry scan process', 
       path.join(root, 'index.html'),
       '<script type="module" src="/src/main.ts"></script>'
     );
-    writeFileSync(path.join(root, 'src/main.ts'), `import 'react';`);
+    writeFileSync(path.join(root, 'src/main.ts'), `import './App.vue';`);
+    writeFileSync(
+      path.join(root, 'src/App.vue'),
+      `<script setup lang="ts">import 'react'; const id = <T>(x: T) => x;</script>`
+    );
   });
 
   afterEach(() => {
