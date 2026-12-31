@@ -279,6 +279,15 @@ describe('getScannableModuleSource', () => {
     ).toEqual(['remote/a', 'remote/b']);
   });
 
+  it.each([
+    ['/src/App.vue', `lang="ts" setup generic="T extends Record<string, unknown>"`],
+    ['/src/App.vue', `setup lang='ts' generic='F extends (item: T) => void, T'`],
+    ['/src/App.svelte', `lang="ts" generics="T extends Item<string>"`],
+  ])('leaves a `>` in a script attribute of %s out of the source: %s', (id, attributes) => {
+    const code = `\nimport { a } from 'remote/a';\n`;
+    expect(getScannableModuleSource(id, `<script ${attributes}>${code}</script>`)).toBe(code);
+  });
+
   it('returns nothing for a component without script blocks', () => {
     expect(getScannableModuleSource('/src/App.vue', `<template><p>import 'x'</p></template>`)).toBe(
       ''

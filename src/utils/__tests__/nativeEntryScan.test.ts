@@ -76,6 +76,19 @@ describe('scanEntryImports', () => {
     ]);
   });
 
+  it('scans a component with generic type parameters', async () => {
+    write({
+      'index.html': '<script type="module" src="/main.ts"></script>',
+      'main.ts': `import './List.vue';`,
+      'List.vue': `<script setup lang="ts" generic="T extends Record<string, unknown>">
+        import Item from 'remote/Item';
+        defineProps<{ items: T[] }>();
+        </script>`,
+    });
+
+    expect((await scan()).imports).toEqual([{ source: 'remote/Item', isPreloaded: true }]);
+  });
+
   it('follows an aliased HTML entry', async () => {
     write({
       'index.html': '<script type="module" src="@/main.ts"></script>',
