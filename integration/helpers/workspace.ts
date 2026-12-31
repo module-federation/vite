@@ -12,9 +12,13 @@
  *
  * `links` symlinks packages of `node_modules` to directories of the project, as in a monorepo.
  *
+ * `writeFiles()` writes each file synchronously. `writeFile()` empties a file first, and a dev server
+ * that reads it before the content follows can miss the edit.
+ *
  * The directory is deleted when the test finishes. Set KEEP_FIXTURES=1 to keep it for debugging.
  */
-import { cp, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { writeFileSync } from 'node:fs';
+import { cp, mkdir, mkdtemp, readdir, rm, symlink } from 'node:fs/promises';
 import path from 'node:path';
 import { onTestFinished } from 'vitest';
 import { FIXTURES } from './build';
@@ -50,7 +54,7 @@ export async function writeFiles(root: string, files: Files) {
   for (const [file, content] of Object.entries(files)) {
     const filePath = path.join(root, file);
     await mkdir(path.dirname(filePath), { recursive: true });
-    await writeFile(filePath, content);
+    writeFileSync(filePath, content);
   }
 }
 
