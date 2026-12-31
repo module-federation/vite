@@ -2417,7 +2417,7 @@ export function writeLoadShareModule(
   if (!loadShareCacheMap[pkg]) {
     loadShareCacheMap[pkg] = createScopedSharedVirtualModule(pkg, LOAD_SHARE_TAG, options);
   }
-  let importLine = getRuntimeModuleCacheBootstrapCode(exportConditions);
+  let importLine = getRuntimeModuleCacheBootstrapCode(exportConditions, true);
   const cacheDescriptor = getSharedCacheDescriptorLiteral(pkg, shareItem);
   const cacheOwner = JSON.stringify(options.name);
   const runtimeInitOwnerImportId = getRuntimeInitStatusImportId(options);

@@ -169,14 +169,19 @@ globalThis[globalKey].moduleCache.remote ||= {};
 `;
 }
 
-export function getRuntimeModuleCacheBootstrapCode(exportConditions?: readonly string[]) {
+export function getRuntimeModuleCacheBootstrapCode(
+  exportConditions?: readonly string[],
+  trackPendingLoads = false
+) {
   return `
 const __mfCacheGlobalKey = ${toSafeJsLiteral(getModuleCacheGlobalKey(exportConditions))};
 globalThis[__mfCacheGlobalKey] ||= { share: {}, remote: {} };
 globalThis[__mfCacheGlobalKey].share ||= {};
 globalThis[__mfCacheGlobalKey].remote ||= {};
 const __mfModuleCache = globalThis[__mfCacheGlobalKey];
-const __mfTrackPendingShareLoad = (promise) => {
+${
+  trackPendingLoads
+    ? `const __mfTrackPendingShareLoad = (promise) => {
   const pendingShareLoads = (__mfModuleCache.pendingShareLoads ||= []);
   pendingShareLoads.push(promise);
   const cleanup = () => {
@@ -185,7 +190,9 @@ const __mfTrackPendingShareLoad = (promise) => {
   };
   void promise.then(cleanup, cleanup);
   return promise;
-};
+};`
+    : ''
+}
 for (const __mfShareKey of Object.keys(__mfModuleCache.share)) {
   if (__mfShareKey.startsWith("default:")) {
     const __mfLegacyShareKey = __mfShareKey.slice("default:".length);
