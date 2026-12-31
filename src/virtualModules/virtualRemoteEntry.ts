@@ -1629,13 +1629,6 @@ export function generateRemoteEntry(
       console.error('[Module Federation]', e)
     }`;
 
-  const finishInitWithoutSharesCode = hasShared(options)
-    ? ''
-    : `${initializeSharingCode}
-    __mfRestoreForeignSharedProviders();
-    initResolve(initRes);
-    return initRes;`;
-
   // The exposes map is imported statically: it only holds dynamic imports, so
   // it adds no expose or share payload to the entry, and the entry's own
   // preload list is emptied by build.modulePreload.resolveDependencies. A
@@ -1763,7 +1756,7 @@ export function generateRemoteEntry(
     if (__mfInitsInFlight++ === 0) __mfInitsSettled = new Promise((resolve) => (__mfSettleInits = resolve));
     const __mfDeferredBridgeDiagnostics = [];
     try {
-    ${sharedCacheHelperCode}
+    ${needsSharedProviderSelectionHelper ? sharedCacheHelperCode : ''}
     const getShareScope = (scopeName) => remoteEntryInitOptions.shareScopeMap?.[scopeName] ?? (${hasMultipleShareScopes} ? (shared?.[scopeName] || {}) : shared);
     const getShareScopeNames = (share) => {
       const configuredScopes = Array.isArray(share?.scope) ? share.scope : [share?.scope || shareScopeName];
@@ -1848,7 +1841,9 @@ export function generateRemoteEntry(
         }
       }
     };
-    const initialShared = Object.create(null);
+    ${
+      needsSharedProviderSelectionHelper
+        ? `const initialShared = Object.create(null);
     ${
       hasMultipleShareScopes
         ? `for (const scopeName of shareScopeNames) {
@@ -1869,6 +1864,9 @@ export function generateRemoteEntry(
       }
     }`
     }
+    `
+        : ''
+    }
     const {usedShared, usedRemotes} = await getLocalSharedImportMap()
 
     for (const [pkg, files] of Object.entries(__mfSharePreloads)) {
@@ -1885,7 +1883,9 @@ export function generateRemoteEntry(
         /\\.\\s*e\\s*\\([^)]*\\)\\s*\\.then\\s*\\(/.test(source)
       );
     }
-    const __mfUsesWebpackShareScope = Object.values(initialShared).some((versions) =>
+    ${
+      needsSharedProviderSelectionHelper
+        ? `const __mfUsesWebpackShareScope = Object.values(initialShared).some((versions) =>
       Object.values(versions || {}).some(isWebpackProvider)
     );
     const __mfGetSharePackageName = (pkg) => {
@@ -1940,6 +1940,9 @@ export function generateRemoteEntry(
         ? provider
         : undefined;
     };
+    `
+        : ''
+    }
     // handling circular init calls before an external provider can re-enter this container
     ${
       hasMultipleShareScopes
@@ -1958,7 +1961,7 @@ export function generateRemoteEntry(
     if (initScope.indexOf(initToken) >= 0) return;
     initScope.push(initToken);`
     }
-    ${normalizeRuntimeShareCode}
+    ${needsSharedProviderSelectionHelper ? normalizeRuntimeShareCode : ''}
     const __browserPlugins = [${pluginImportNames
       .filter((item) => !isSsrOnlyPlugin(item[1]))
       .map((item) => `${item[0]}(${item[2]})`)
@@ -2026,7 +2029,6 @@ export function generateRemoteEntry(
       __mfGetRuntimeShareScope('${options.shareScope}', shared)
     );`
     }
-    ${finishInitWithoutSharesCode}
     function __mfSharePinLifecyclePlugin() {
       return {
         name: "vite-share-pin-lifecycle-plugin",
@@ -2092,7 +2094,9 @@ export function generateRemoteEntry(
         }
       };
     }
-    const runtimeResolveShareHook = initRes.sharedHandler.hooks.lifecycle.resolveShare;
+    ${
+      needsSharedProviderSelectionHelper
+        ? `const runtimeResolveShareHook = initRes.sharedHandler.hooks.lifecycle.resolveShare;
     // Registering this container's shares lets its consume-only stub displace the parent's
     // unloaded same-version provider whenever this container's name sorts after the parent's
     // (the Runtime keeps the higher name). Nothing can be loaded from a stub, so put the
@@ -2798,6 +2802,10 @@ export function generateRemoteEntry(
       }));
     };`
         : ''
+    }
+    `
+        : `${initializeSharingCode}
+    __mfRestoreForeignSharedProviders();`
     }
     initResolve(initRes)
     return initRes
