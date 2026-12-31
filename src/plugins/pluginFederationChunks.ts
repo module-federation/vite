@@ -318,9 +318,9 @@ export default function pluginFederationChunks(
           // cycle across wrappers: isolating it only turns each such share into a request
           // of its own. Leave those to the bundler's own chunking.
           if (key && shared[key].shareConfig.import === false) return null;
-          // generateBundle finds the CommonJS proxies by file name, so they keep
-          // their own chunks. Eligibility is recorded by the instance that owns the
-          // wrapper, so it holds even when another instance's callback runs here.
+          // The CommonJS proxies of Vite 5-7 are empty and keep their own chunks.
+          // Eligibility is recorded by the instance that owns the wrapper, so it
+          // holds even when another instance's callback runs here.
           if (
             pkg &&
             !id.includes('commonjs-proxy') &&

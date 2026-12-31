@@ -4,33 +4,15 @@
  *
  * `_options` exposes the normalized options to other tools and to the local remotes of a host.
  */
-import type { UserConfig } from 'vite';
 import {
   hasShared,
   type NormalizedModuleFederationOptions,
 } from '../utils/normalizeModuleFederationOptions';
 import { SSR_ONLY_RUNTIME_PLUGINS } from '../utils/ssrCapabilities';
 import { getRuntimePluginSpecifier } from '../utils/runtimePluginSpecifier';
+import { appendAlias } from '../utils/aliasToArrayPlugin';
 import type { VitePlugin } from '../utils/viteTypes';
-import type { EntryAlias } from '../utils/entryScan';
 import { getRuntimeHelpersImplementation } from '../utils/runtimeHelpers';
-
-function appendResolveAlias(config: UserConfig, alias: EntryAlias): void {
-  const resolve = (config.resolve ??= {});
-  const existingAlias = resolve.alias;
-  if (!existingAlias) {
-    resolve.alias = [alias];
-    return;
-  }
-  if (Array.isArray(existingAlias)) {
-    existingAlias.push(alias);
-    return;
-  }
-  resolve.alias = [
-    ...Object.entries(existingAlias).map(([find, replacement]) => ({ find, replacement })),
-    alias,
-  ];
-}
 
 export default function pluginFederationRuntime(
   options: NormalizedModuleFederationOptions
@@ -44,13 +26,13 @@ export default function pluginFederationRuntime(
       const needsRuntimeHelpers = hasShared(options);
 
       if (needsRuntimeHelpers) {
-        appendResolveAlias(config, {
+        appendAlias(config, {
           find: /^@module-federation\/runtime\/helpers$/,
           replacement: getRuntimeHelpersImplementation(options.implementation),
         });
       }
 
-      appendResolveAlias(config, {
+      appendAlias(config, {
         find: /^@module-federation\/runtime$/,
         replacement: options.implementation,
       });

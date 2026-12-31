@@ -26,7 +26,7 @@ import type {
   PluginDevOptions,
 } from '../utils/normalizeModuleFederationOptions';
 import { hasPackageDependency, resolveImportPath } from '../utils/packageUtils';
-import { createModuleFederationError, mfError } from '../utils/logger';
+import { mfError } from '../utils/logger';
 import type { ViteConfig, VitePlugin } from '../utils/viteTypes';
 
 type DevOptions = Omit<PluginDevOptions, 'remoteHmr'>;
@@ -314,9 +314,6 @@ const normalizeDevDtsOptions = (
 };
 
 const logDtsError = (error: unknown, dtsOptions?: NormalizedModuleFederationOptions['dts']) => {
-  if (dtsOptions === false) {
-    return;
-  }
   if (typeof dtsOptions === 'object' && dtsOptions && dtsOptions.displayErrorInTerminal === false) {
     return;
   }
@@ -324,10 +321,6 @@ const logDtsError = (error: unknown, dtsOptions?: NormalizedModuleFederationOpti
 };
 
 export default function pluginDts(options: NormalizedModuleFederationOptions): VitePlugin[] {
-  if (options.dts === false) {
-    return [];
-  }
-
   const baseDtsModuleFederationConfig = buildDtsModuleFederationConfig(options);
   const getDtsModuleFederationConfig = (
     context: string
@@ -374,10 +367,6 @@ export default function pluginDts(options: NormalizedModuleFederationOptions): V
         devOptions.disableLiveReload
       ) {
         return;
-      }
-
-      if (!options.name) {
-        throw createModuleFederationError('name is required if you want to enable dev server!');
       }
 
       const outputDir = resolveOutputDir(resolvedConfig);

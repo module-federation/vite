@@ -1,6 +1,5 @@
 import { basename } from 'node:path';
 import { packageNameDecode, packageNameEncode } from '../utils/packageUtils';
-import { createModuleFederationError } from './logger';
 import { escapeRegExp } from './regexEscape';
 import { decodeViteId, VITE_ID_PREFIX, VITE_NULL_BYTE_PLACEHOLDER } from './buildPaths';
 
@@ -46,16 +45,6 @@ export function createViteEncodedIdPrefixRegExp(sourcePrefix = ''): RegExp {
 
 export function toViteEncodedId(id: string): string {
   return `${VITE_ENCODED_NULL_BYTE_PREFIX}${id}`;
-}
-
-export function assertModuleFound(tag: VirtualModuleTag, str: string = ''): VirtualModule {
-  const module = VirtualModule.findById(str) ?? VirtualModule.findModule(tag, str);
-  if (!module) {
-    throw createModuleFederationError(
-      `Module Federation shared module '${str}' not found. Please ensure it's installed as a dependency in your package.json.`
-    );
-  }
-  return module;
 }
 
 export function normalizeVirtualModuleId(id: string): string {

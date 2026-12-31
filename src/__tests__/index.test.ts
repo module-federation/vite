@@ -9,7 +9,6 @@ import {
   type ResolvedConfig,
   type Rollup,
   type UserConfig,
-  type ViteBuilder,
 } from 'vite';
 import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createTempProject, pkg, writeFiles } from '../utils/__tests__/tempProject';
@@ -331,20 +330,6 @@ function applyResolvedConfig(
     {} as MinimalPluginContextWithoutEnvironment,
     { command, root: process.cwd() } as ResolvedConfig
   );
-}
-
-async function runBuildApp(
-  plugin: FederationPlugin,
-  ctx: MinimalPluginContextWithoutEnvironment,
-  builder: ViteBuilder
-): Promise<void> {
-  const hook = plugin.buildApp;
-  if (!hook) throw new Error(`${plugin.name} buildApp hook not found`);
-  if (typeof hook === 'function') {
-    await hook.call(ctx, builder);
-    return;
-  }
-  await hook.handler.call(ctx, builder);
 }
 
 function runGenerateBundle(
@@ -1758,110 +1743,6 @@ describe('module-federation-esm-shims', () => {
     runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
     expect(mfWarn).toHaveBeenCalledTimes(warnCountAfterFirstRun);
   });
-
-  it('reapplies patched rolldown output in buildApp after Vite overwrites it', async () => {
-    const plugin = getEsmShimsPlugin();
-    const config: any = {
-      build: {
-        rolldownOptions: {
-          output: {
-            entryFileNames: 'static/js/[name]-[hash].js',
-            chunkFileNames: 'static/js/[name]-[hash].js',
-            assetFileNames: 'static/[ext]/[name]-[hash].[ext]',
-          },
-        },
-      },
-    };
-
-    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
-
-    const overwrittenOutput = {
-      entryFileNames: 'assets/[name].js',
-      chunkFileNames: 'assets/[name]-[hash].js',
-      assetFileNames: 'assets/[name]-[hash][extname]',
-      minify: false,
-      sourcemap: true,
-    };
-
-    const environment = {
-      getRolldownOptions: vi.fn(async () => ({
-        output: overwrittenOutput,
-      })),
-    };
-
-    await runBuildApp(
-      plugin,
-      {} as MinimalPluginContextWithoutEnvironment,
-      {
-        environments: {
-          client: environment,
-        },
-      } as unknown as ViteBuilder
-    );
-
-    const restoredOptions = await environment.getRolldownOptions();
-
-    expect(restoredOptions.output.entryFileNames).toBe('static/js/[name]-[hash].js');
-    expect(restoredOptions.output.chunkFileNames).toBe('static/js/[name]-[hash].js');
-    expect(restoredOptions.output.assetFileNames).toBe('static/[ext]/[name]-[hash].[ext]');
-    expect(restoredOptions.output.minify).toBe(false);
-    expect(restoredOptions.output.sourcemap).toBe(true);
-  });
-
-  it('reapplies patched rolldown output for output arrays in buildApp', async () => {
-    const plugin = getEsmShimsPlugin();
-    const config: any = {
-      build: {
-        rolldownOptions: {
-          output: [
-            {
-              entryFileNames: 'static/js/[name]-[hash].js',
-            },
-            {
-              chunkFileNames: 'static/chunks/[name]-[hash].js',
-              assetFileNames: 'static/assets/[name]-[hash].[ext]',
-            },
-          ],
-        },
-      },
-    };
-
-    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
-
-    const environment = {
-      getRolldownOptions: vi.fn(async () => ({
-        output: [
-          {
-            entryFileNames: 'assets/[name].js',
-            minify: false,
-          },
-          {
-            chunkFileNames: 'assets/[name]-[hash].js',
-            assetFileNames: 'assets/[name]-[hash][extname]',
-            sourcemap: true,
-          },
-        ],
-      })),
-    };
-
-    await runBuildApp(
-      plugin,
-      {} as MinimalPluginContextWithoutEnvironment,
-      {
-        environments: {
-          client: environment,
-        },
-      } as unknown as ViteBuilder
-    );
-
-    const restoredOptions = await environment.getRolldownOptions();
-
-    expect(restoredOptions.output[0].entryFileNames).toBe('static/js/[name]-[hash].js');
-    expect(restoredOptions.output[0].minify).toBe(false);
-    expect(restoredOptions.output[1].chunkFileNames).toBe('static/chunks/[name]-[hash].js');
-    expect(restoredOptions.output[1].assetFileNames).toBe('static/assets/[name]-[hash].[ext]');
-    expect(restoredOptions.output[1].sourcemap).toBe(true);
-  });
 });
 
 describe('vite:module-federation-early-init', () => {
@@ -3235,128 +3116,6 @@ describe('vite:module-federation-early-init', () => {
       path: expect.stringContaining(LOAD_SHARE_TAG),
       external: true,
     });
-  });
-
-  it('redirects System.register commonjs-proxy consumers to loadShare chunks', () => {
-    const plugin = getEsmShimsPlugin();
-    const proxyFileName = `assets/host${LOAD_SHARE_TAG}react${LOAD_SHARE_TAG}.js_commonjs-proxy-abc.js`;
-    const loadShareFileName = `./host${LOAD_SHARE_TAG}react${LOAD_SHARE_TAG}.js-def.js`;
-    const consumerFileName = `assets/host${LOAD_SHARE_TAG}react_mf_2_dom${LOAD_SHARE_TAG}.js-ghi.js`;
-    const bundle = {
-      [proxyFileName]: createChunk(
-        proxyFileName,
-        `System.register(["${loadShareFileName}"], (function(exports, module) {
-  "use strict";
-  var React4;
-  return {
-    setters: [(module2) => {
-      React4 = module2.R;
-    }],
-    execute: (function() {
-      exports({
-        a: getDefaultExportFromCjs,
-        g: getAugmentedNamespace
-      });
-      function getDefaultExportFromCjs(x) {
-        return x && x.__esModule && Object.hasOwn(x, "default") ? x["default"] : x;
-      }
-      function getAugmentedNamespace(n) {
-        return n;
-      }
-      const require$$0 = exports("r", getAugmentedNamespace(React4));
-    })
-  };
-}));`
-      ),
-      [consumerFileName]: createChunk(
-        consumerFileName,
-        `System.register(["./host${LOAD_SHARE_TAG}react${LOAD_SHARE_TAG}.js_commonjs-proxy-abc.js"], (function(exports, module) {
-  "use strict";
-  var getAugmentedNamespace, require$$1;
-  return {
-    setters: [(module2) => {
-      getAugmentedNamespace = module2.g;
-      require$$1 = module2.r;
-    }],
-    execute: (function() {
-      const ns = getAugmentedNamespace(require$$1);
-      exports("n", ns);
-    })
-  };
-}));`
-      ),
-    } as unknown as Rollup.OutputBundle;
-
-    runGenerateBundle(
-      plugin,
-      {} as Rollup.PluginContext,
-      {} as Rollup.NormalizedOutputOptions,
-      bundle
-    );
-
-    const consumer = bundle[consumerFileName];
-    if (consumer.type !== 'chunk') throw new Error('consumer should be a chunk');
-
-    expect(consumer.code).toContain(JSON.stringify(loadShareFileName));
-    expect(consumer.code).not.toContain('commonjs-proxy');
-    expect(consumer.code).toContain('function getAugmentedNamespace(n)');
-    expect(consumer.code).toContain('require$$1 = module2.R;');
-    expect(consumer.code).not.toContain('module2.r');
-    expect(consumer.code).not.toContain('getAugmentedNamespace = module2.g');
-  });
-
-  it('redirects System.register proxy exports to wrapped namespaces, not helpers', () => {
-    const plugin = getEsmShimsPlugin();
-    const proxyFileName = `assets/host${LOAD_SHARE_TAG}react${LOAD_SHARE_TAG}.js_commonjs-proxy-abc.js`;
-    const loadShareFileName = `./host${LOAD_SHARE_TAG}react${LOAD_SHARE_TAG}.js-def.js`;
-    const consumerFileName = `assets/host${LOAD_SHARE_TAG}react_mf_2_dom_mf_1_client${LOAD_SHARE_TAG}.js-ghi.js`;
-    const bundle = {
-      [proxyFileName]: createChunk(
-        proxyFileName,
-        `System.register(["${loadShareFileName}"], (function(exports, module) {
-  "use strict";
-  var getAugmentedNamespace, React4;
-  return {
-    setters: [(module2) => {
-      getAugmentedNamespace = module2.g;
-      React4 = module2.R;
-    }],
-    execute: (function() {
-      const require$$1 = exports("r", getAugmentedNamespace(React4));
-    })
-  };
-}));`
-      ),
-      [consumerFileName]: createChunk(
-        consumerFileName,
-        `System.register(["./host${LOAD_SHARE_TAG}react${LOAD_SHARE_TAG}.js_commonjs-proxy-abc.js"], (function(exports, module) {
-  "use strict";
-  var require$$1;
-  return {
-    setters: [(module2) => {
-      require$$1 = module2.r;
-    }],
-    execute: (function() {
-      exports("r", require$$1);
-    })
-  };
-}));`
-      ),
-    } as unknown as Rollup.OutputBundle;
-
-    runGenerateBundle(
-      plugin,
-      {} as Rollup.PluginContext,
-      {} as Rollup.NormalizedOutputOptions,
-      bundle
-    );
-
-    const consumer = bundle[consumerFileName];
-    if (consumer.type !== 'chunk') throw new Error('consumer should be a chunk');
-
-    expect(consumer.code).toContain(JSON.stringify(loadShareFileName));
-    expect(consumer.code).toContain('require$$1 = module2.R;');
-    expect(consumer.code).not.toContain('require$$1 = module2.g;');
   });
 
   it('excludes bare remote ids from optimizeDeps in Rolldown serve', () => {

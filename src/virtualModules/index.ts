@@ -42,7 +42,6 @@ export {
   getConcreteSharedImportSource,
   getLoadShareModulePath,
   getPreBuildLibImportId,
-  getPreBuildShareItem,
   setWorkspaceEntryConditions,
   addTreeShakingGraphQuery,
   getTreeShakingGraphToken,
