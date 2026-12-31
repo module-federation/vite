@@ -258,7 +258,7 @@ export default function ({
         if (id === virtualExposesId) {
           return virtualExposesId;
         }
-        if (importer === virtualExposesId && id.startsWith('.')) {
+        if (importer && FEDERATION_ID_RE.test(importer) && id.startsWith('.')) {
           return this.resolve(resolveExposeImport(id, root), undefined, { skipSelf: true });
         }
         // When the virtual remote entry or the host auto-init module (which imports
