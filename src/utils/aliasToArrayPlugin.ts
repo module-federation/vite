@@ -4,7 +4,8 @@
 import type { Alias, AliasOptions, UserConfig } from 'vite';
 import type { VitePlugin } from './viteTypes';
 
-function toAliasArray(alias: AliasOptions = []): Alias[] {
+function toAliasArray(alias: AliasOptions | undefined): Alias[] {
+  if (!alias) return [];
   if (Array.isArray(alias)) return alias;
   return Object.entries(alias).map(([find, replacement]) => ({ find, replacement }));
 }

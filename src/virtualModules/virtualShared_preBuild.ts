@@ -1844,6 +1844,12 @@ export function getPreBuildLibImportId(
   const importId = preBuildCacheMap[pkg].getImportId();
   return importId;
 }
+export function getPreBuildShareItem(
+  pkg: string,
+  options: NormalizedModuleFederationOptions
+): ShareItem | undefined {
+  return getSharedVirtualModuleState(options).preBuildShareItemMap[pkg];
+}
 
 export function getSharedImportSource(
   pkg: string,

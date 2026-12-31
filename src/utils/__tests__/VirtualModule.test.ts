@@ -1,4 +1,5 @@
 import VirtualModule, {
+  assertModuleFound,
   getSuffix,
   MF_OWNER_INFIX,
   normalizeVirtualModuleId,
@@ -44,6 +45,19 @@ describe('getSuffix', () => {
   });
 });
 
+describe('assertModuleFound', () => {
+  it('throws an error when module is not found', () => {
+    const tag = '__prebuild__';
+    const str = 'non-existent-module';
+
+    expect(() => {
+      assertModuleFound(tag, str);
+    }).toThrow(
+      `Module Federation shared module '${str}' not found. Please ensure it's installed as a dependency in your package.json.`
+    );
+  });
+});
+
 describe('VirtualModule writeSync', () => {
   it('stores generated code in memory behind a virtual id', () => {
     const vm = new VirtualModule('mui/styles', '__loadShare__', '.js', 'analytics');
@@ -57,7 +71,7 @@ describe('VirtualModule writeSync', () => {
     const encodedId = `${toViteEncodedId(vm.getImportId())}?v=1`;
     expect(normalizeVirtualModuleId(encodedId)).toBe(vm.getImportId());
     expect(VirtualModule.findName('__loadShare__', encodedId)).toBe('mui/styles');
-    expect(VirtualModule.findById(vm.getImportId())).toBe(vm);
+    expect(assertModuleFound('__loadShare__', vm.getImportId())).toBe(vm);
   });
 
   it('keeps the import id well below NAME_MAX for a deeply-scoped/overlong package name', () => {
@@ -69,7 +83,7 @@ describe('VirtualModule writeSync', () => {
     expect(importId).toMatch(/^virtual:mf:/);
     expect(importId.length).toBeLessThan(200);
     expect(VirtualModule.findName('__loadShare__', importId)).toBe(longName);
-    expect(VirtualModule.findById(importId)).toBe(vm);
+    expect(assertModuleFound('__loadShare__', importId)).toBe(vm);
   });
 
   it('keeps the import id under NAME_MAX when both mfName and name are overlong with the longest tag', () => {

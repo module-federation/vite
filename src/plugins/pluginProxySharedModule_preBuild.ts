@@ -68,7 +68,7 @@ import {
   workspacePackageNameCache,
 } from '../utils/shareDependents';
 import { isServerBuildContext, isServerContext } from '../utils/remoteConsumerTarget';
-import VirtualModule, { type VirtualModuleTag } from '../utils/VirtualModule';
+import VirtualModule, { assertModuleFound, type VirtualModuleTag } from '../utils/VirtualModule';
 import {
   collectTreeShakingImports,
   markTreeShakingPackageUnsafe,
@@ -83,6 +83,7 @@ import {
   addTreeShakingGraphQuery,
   getConcreteSharedImportSource,
   generateLocalSharedImportMap,
+  getPreBuildShareItem,
   getLoadShareModulePath,
   getLocalSharedImportMapPath,
   LOAD_SHARE_TAG,
@@ -1180,32 +1181,65 @@ export function proxySharedModule(options: {
     {
       name: 'proxyPreBuildShared:resolve-prebuild',
       enforce: 'pre',
-      apply: 'serve',
       resolveId: {
         cache: true,
-        filter: { id: ABSOLUTE_PATH_RE },
-        async handler(source) {
+        filter: { id: [FEDERATION_ID_RE, ABSOLUTE_PATH_RE] },
+        async handler(source, importer) {
           // Vite serves a file path as is. Resolving the share by name from the dependency
           // that installs it gets the pre-bundled copy instead (#1524).
-          if (!path.isAbsolute(source)) return;
-          if (isNodeModulePath(source)) markNotCacheable(this);
-          // Vite ids use forward slashes; concrete sources are native paths on Windows.
-          const usedShares = getUsedShares(federationOptions);
-          if (concreteShareSourcesSize !== usedShares.size) {
-            concreteShareSourcesSize = usedShares.size;
-            concreteShareSources.clear();
-            for (const used of usedShares) {
-              const concrete = getConcreteSharedImportSource(used);
-              if (concrete) concreteShareSources.set(concrete.replaceAll('\\', '/'), used);
+          if (_command === 'serve' && path.isAbsolute(source)) {
+            if (isNodeModulePath(source)) markNotCacheable(this);
+            // Vite ids use forward slashes; concrete sources are native paths on Windows.
+            const usedShares = getUsedShares(federationOptions);
+            if (concreteShareSourcesSize !== usedShares.size) {
+              concreteShareSourcesSize = usedShares.size;
+              concreteShareSources.clear();
+              for (const used of usedShares) {
+                const concrete = getConcreteSharedImportSource(used);
+                if (concrete) concreteShareSources.set(concrete.replaceAll('\\', '/'), used);
+              }
             }
+            const share = concreteShareSources.get(source.replaceAll('\\', '/'));
+            if (!share) return;
+            const packageName = getPackageName(share);
+            const dependent = findPackageInDependents(packageName, getPackageDetectionCwd());
+            if (!dependent) return;
+            const dependentPackageJson = path.join(dependent.dependentDir, 'package.json');
+            return resolveInternally(this, share, dependentPackageJson);
           }
-          const share = concreteShareSources.get(source.replaceAll('\\', '/'));
-          if (!share) return;
-          const packageName = getPackageName(share);
-          const dependent = findPackageInDependents(packageName, getPackageDetectionCwd());
-          if (!dependent) return;
-          const dependentPackageJson = path.join(dependent.dependentDir, 'package.json');
-          return resolveInternally(this, share, dependentPackageJson);
+          if (!source.includes(PREBUILD_TAG)) return;
+          if (source.startsWith('.')) return;
+
+          const module = assertModuleFound(PREBUILD_TAG, source);
+          const pkgName = module.name;
+          const importSource = getPrebuildResolutionSource(
+            pkgName,
+            getPreBuildShareItem(pkgName, federationOptions)
+          );
+
+          if (_command === 'build') {
+            return this.resolve(importSource, importer, { skipSelf: true });
+          }
+
+          const direct = tryResolveFromProjectRoot(importSource);
+          const directSource = direct && !isNodeModulePath(direct) ? direct : undefined;
+          const resolved = await this.resolve(directSource || importSource, importer, {
+            skipSelf: true,
+          });
+          if (!resolved?.id) return;
+          const result = resolved.id;
+          if (!_config || result.includes(_config.cacheDir)) {
+            if (directSource) {
+              return (
+                (await this.resolve(directSource, importer, { skipSelf: true })) || {
+                  id: directSource,
+                }
+              );
+            }
+            return resolved;
+          }
+          // Fix localSharedImportMap import id
+          return await this.resolve(result, importer, { skipSelf: true });
         },
       },
     },
