@@ -55,8 +55,8 @@ export function normalizePathForImport(path: string): string {
 }
 
 /**
- * Resolves a relative expose import against the Vite root, for exposes that Vite cannot
- * resolve on its own: virtual modules have no directory, and Vite 7 and older resolve
+ * Resolves a relative import of an expose, share or runtime plugin against the Vite root, as
+ * Vite cannot resolve it on its own: virtual modules have no directory, and Vite 7 and older resolve
  * their relative imports against the working directory. Other imports are unchanged.
  */
 export function resolveExposeImport(importPath: string, root: string | undefined): string {
