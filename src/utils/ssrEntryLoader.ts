@@ -990,6 +990,21 @@ function getRemoteEntryUrls(
 }
 
 /**
+ * Makes the next `loadRemote` in a dev server evaluate the remote again. Keeps
+ * the remote registered, because the runtime warns about every override and
+ * rejects one whose alias is a prefix of another alias.
+ */
+export function dropLoadedRemote(entry: string): void {
+  for (const instance of getFederationInstances()) {
+    for (const remote of instance.options?.remotes ?? []) {
+      if (remote.entry !== entry) continue;
+      for (const url of getRemoteEntryUrls(instance, remote)) invalidateLoaderEntry(url);
+      instance.moduleCache?.delete(remote.name);
+    }
+  }
+}
+
+/**
  * Reset one remote end to end: this loader's caches for both the configured
  * entry and the entry the runtime actually loaded (a manifest resolves to its
  * `.ssr.js`), then runtime-core's container, module and snapshot state through

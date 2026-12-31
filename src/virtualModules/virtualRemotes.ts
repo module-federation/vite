@@ -3,6 +3,7 @@ import type { NormalizedModuleFederationOptions } from '../utils/normalizeModule
 import type { RemoteConsumer } from '../utils/remoteConsumerTarget';
 import { toSafeJsLiteral } from '../utils/serializeRuntimeOptions';
 import { SERVER_ENV_GUARD } from '../utils/ssrCapabilities';
+import { dropLoadedRemote } from '../utils/ssrEntryLoader';
 import VirtualModule, { MF_OWNER_INFIX } from '../utils/VirtualModule';
 import type { TargetEnvironment } from './targetEnvironment';
 import { getHostAutoInitPath } from './virtualRemoteEntry';
@@ -67,12 +68,17 @@ export function invalidateServerRemote(
   );
   const moduleGraphs = Object.values(server.environments ?? {}).map((env) => env.moduleGraph);
 
+  dropLoadedRemote(options.remotes[remoteAlias].entry);
   for (const virtual of getRemoteModules(options).values()) {
     const { consumer, remote } = remoteModuleMetadata.get(virtual)!;
     const { registration } = getRuntimeRemote(remote, options);
     if (consumer !== 'server' || registration?.alias !== remoteAlias) continue;
 
-    for (const cache of moduleCaches) delete cache[getRuntimeRemoteCachePrefix(options) + remote];
+    const cacheKey = getRuntimeRemoteCachePrefix(options) + remote;
+    for (const cache of moduleCaches) {
+      delete cache[cacheKey];
+      delete cache['__mf_pending__' + cacheKey];
+    }
     for (const moduleGraph of moduleGraphs) {
       const wrapper = moduleGraph.getModuleById(virtual.getResolvedId());
       if (wrapper) moduleGraph.invalidateModule(wrapper);
@@ -444,8 +450,11 @@ export function generateRemotes(
           })
           .then((mod) => Promise.resolve(mod?.__mf_remote_dependency_pending).then(() => mod))
           .then((mod) => {
-            __mfModuleCache.remote[remoteCacheKey] = mod;
-            delete __mfModuleCache.remote[pendingKey];
+            // Not after an edit of the remote, which drops the load from before.
+            if (__mfModuleCache.remote[pendingKey] === pending) {
+              __mfModuleCache.remote[remoteCacheKey] = mod;
+              delete __mfModuleCache.remote[pendingKey];
+            }
             return mod;
           })
           .catch((error) => {
