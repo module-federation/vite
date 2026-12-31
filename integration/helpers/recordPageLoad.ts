@@ -95,21 +95,21 @@ async function getPreloadsWhenIdle() {
 async function recordRequests(page: Page, appNames: Map<string, string>) {
   const requests: RecordedRequest[] = [];
   const held = new Map<RecordedRequest, () => Promise<void>>();
-  let pending = 0;
+  const sentUrls = new Set<string>();
   let delivered: RecordedRequest | undefined;
   let delivering: Promise<void> | undefined;
 
-  async function waitUntilIdle() {
-    let preloads: string[] = [];
-    let idleChecks = 0;
+  const isRecorded = (url: string) => requests.some((request) => request.url === url);
 
-    // A slow machine reports a request late, so the page has to be idle twice in a row.
-    while (idleChecks < 2) {
-      const previous = requests.length;
+  async function waitUntilIdle() {
+    let preloads;
+    let previous;
+
+    do {
+      previous = requests.length;
       await delay(20);
       preloads = await page.evaluate(getPreloadsWhenIdle);
-      idleChecks = pending > 0 || requests.length > previous ? 0 : idleChecks + 1;
-    }
+    } while (requests.length > previous || ![...sentUrls].every(isRecorded));
 
     return preloads;
   }
@@ -141,8 +141,6 @@ async function recordRequests(page: Page, appNames: Map<string, string>) {
   }
 
   async function hold(route: Route) {
-    pending++;
-
     const url = route.request().url();
     const { origin, pathname } = new URL(url);
     const after = delivered;
@@ -162,7 +160,6 @@ async function recordRequests(page: Page, appNames: Map<string, string>) {
       round: after ? after.round + 1 : 1,
     };
     requests.push(request);
-    pending--;
 
     if (request.type === 'document') {
       delivered = request;
@@ -175,6 +172,14 @@ async function recordRequests(page: Page, appNames: Map<string, string>) {
       delivering ??= deliverHeldResponses();
     }
   }
+
+  // On a slow machine, a request reaches `hold()` only after the page is idle again. Chrome tells
+  // earlier that the page has sent it. The request for the favicon never reaches `hold()`.
+  const devtools = await page.context().newCDPSession(page);
+  devtools.on('Network.requestWillBeSent', ({ request: { url } }) => {
+    if (!url.endsWith('/favicon.ico')) sentUrls.add(url);
+  });
+  await devtools.send('Network.enable');
 
   await page.addInitScript(recordPreloads);
   await page.route('**/*', hold);
