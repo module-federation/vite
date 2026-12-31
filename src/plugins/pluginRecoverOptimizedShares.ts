@@ -7,6 +7,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import * as path from 'node:path';
+import { bindContainerScope } from '../utils/containerScope';
 import { addBundledPackage } from '../utils/shareDependents';
 import { mfWarn } from '../utils/logger';
 import {
@@ -34,7 +35,7 @@ export default function pluginRecoverOptimizedShares(
         ? Boolean(server.environments.client?.depsOptimizer)
         : !(noDiscovery && !include?.length); // Vite 5
       if (!hasOptimizer || !hasShared(options)) return;
-      const recoverOptimizedDepShares = async () => {
+      const recoverOptimizedDepShares = bindContainerScope(async () => {
         const depsDir = path.join(server.config.cacheDir, 'deps');
         let metadata: Record<string, Record<string, { file?: unknown; src?: unknown }> | undefined>;
         try {
@@ -65,7 +66,7 @@ export default function pluginRecoverOptimizedShares(
             mfWarn(`Could not recover ${id} from the optimized dependency cache: ${error}`);
           }
         }
-      };
+      });
       let optimizedDepShares: Promise<void> | undefined;
       server.middlewares.use((_req, _res, next) => {
         optimizedDepShares ??= recoverOptimizedDepShares().catch((error) =>

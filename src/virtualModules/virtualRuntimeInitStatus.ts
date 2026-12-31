@@ -1,11 +1,11 @@
 import VirtualModule from '../utils/VirtualModule';
+import { createInstanceState } from '../utils/containerScope';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import { SERVER_ENV_GUARD } from '../utils/ssrCapabilities';
 import { isReactServerConditions } from '../utils/sharedExportConditions';
 import { toSafeJsLiteral } from '../utils/serializeRuntimeOptions';
 import { getFederationScopeKey } from './virtualModuleScope';
 
-const runtimeInitModules = new WeakMap<NormalizedModuleFederationOptions, VirtualModule>();
 const MODULE_CACHE_GLOBAL_KEY = '__mf_module_cache__';
 const REACT_SERVER_MODULE_CACHE_GLOBAL_KEY = '__mf_module_cache_react_server__';
 export const MODULE_CACHE_SHARE_SCOPE_KEY = 'module-federation.vite-module-cache';
@@ -16,19 +16,9 @@ export function getModuleCacheGlobalKey(exportConditions?: readonly string[]) {
     : MODULE_CACHE_GLOBAL_KEY;
 }
 
-function getRuntimeInitModule(options: NormalizedModuleFederationOptions) {
-  let runtimeInitModule = runtimeInitModules.get(options);
-  if (!runtimeInitModule) {
-    runtimeInitModule = new VirtualModule(
-      'runtimeInit',
-      '__mf_v__',
-      '',
-      getFederationScopeKey(options)
-    );
-    runtimeInitModules.set(options, runtimeInitModule);
-  }
-  return runtimeInitModule;
-}
+const getRuntimeInitModule = createInstanceState(
+  (options) => new VirtualModule('runtimeInit', '__mf_v__', '', getFederationScopeKey(options))
+);
 
 export function getRuntimeInitStatusImportId(options: NormalizedModuleFederationOptions) {
   return getRuntimeInitModule(options).getImportId();

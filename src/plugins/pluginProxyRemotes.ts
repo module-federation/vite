@@ -57,7 +57,6 @@ function appendAlias(config: UserConfig, alias: EntryAlias) {
 
 export default function (options: NormalizedModuleFederationOptions): VitePlugin {
   let viteConfig: ViteConfig;
-  let root = process.cwd();
   let enableSsrInit = false;
   let hasMultiEnvironment = false;
   const { remotes } = options;
@@ -72,7 +71,7 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
     remoteName: string
   ) {
     if (source === remoteName) {
-      const installedPackageEntry = getInstalledPackageEntry(source, { cwd: root });
+      const installedPackageEntry = getInstalledPackageEntry(source);
       if (installedPackageEntry && (importer === undefined || isNodeModulesImporter(importer))) {
         return installedPackageEntry;
       }
@@ -100,7 +99,6 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
       return true;
     },
     config(config) {
-      root = config.root || process.cwd();
       Object.keys(remotes).forEach((remoteAlias) => {
         appendAlias(config, {
           find: new RegExp(`^(${escapeRegExp(remoteAlias)}(\/.*|$))`),

@@ -449,7 +449,6 @@ function normalizeShared(
   shared: ModuleFederationOptions['shared'],
   defaultShareScope = 'default'
 ): NormalizedShared {
-  explicitSharedKeys = new Set();
   const result: NormalizedShared = Object.create(null);
   const sourceEntries: Array<[string, string | SharedOption]> = [];
   const configuredEntries: typeof sourceEntries = Array.isArray(shared)
@@ -478,7 +477,7 @@ function normalizeShared(
       result[normalizedKey].shareConfig.__mfConfiguredPackageSubpath = true;
     }
 
-    explicitSharedKeys.add(normalizedKey);
+    explicitShares.add(result[normalizedKey]);
     sourceEntries.push([normalizedKey, value]);
   }
 
@@ -855,8 +854,7 @@ type PluginDtsOptions = Omit<moduleFederationPlugin.PluginDtsOptions, 'generateT
   generateTypes?: boolean | Omit<moduleFederationPlugin.DtsRemoteOptions, 'outputDir'>;
 };
 
-let explicitSharedKeys: Set<string> = new Set();
-const explicitSharedKeysByOptions = new WeakMap<NormalizedModuleFederationOptions, Set<string>>();
+const explicitShares = new WeakSet<ShareItem>();
 
 function resolveRuntimeImplementation(): string {
   const fallback = resolveImportPath('@module-federation/runtime');
@@ -911,7 +909,7 @@ export function isLocalOnlyContainer(options: NormalizedModuleFederationOptions)
 }
 
 export function isExplicitSharedKey(key: string, options: NormalizedModuleFederationOptions) {
-  return explicitSharedKeysByOptions.get(options)?.has(key) ?? false;
+  return explicitShares.has(options.shared[key]);
 }
 
 export function getNormalizeShareItem(
@@ -1004,6 +1002,5 @@ export function normalizeModuleFederationOptions(
         'Remove "react" from shared to generate island exposes, or remove ssrMode to use standard shared rendering.'
     );
   }
-  explicitSharedKeysByOptions.set(normalized, new Set(explicitSharedKeys));
   return normalized;
 }

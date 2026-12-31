@@ -12,13 +12,11 @@
  *
  * `links` symlinks packages of `node_modules` to directories of the project, as in a monorepo.
  *
- * The directory is deleted when the test finishes, and the package detection cwd, which the plugin
- * changes on every build, is restored. Set KEEP_FIXTURES=1 to keep the directory for debugging.
+ * The directory is deleted when the test finishes. Set KEEP_FIXTURES=1 to keep it for debugging.
  */
 import { cp, mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { onTestFinished } from 'vitest';
-import { getPackageDetectionCwd, setPackageDetectionCwd } from '../../src/utils/packageUtils';
 import { FIXTURES } from './build';
 
 const TMP = path.resolve(import.meta.dirname, '../.tmp');
@@ -72,12 +70,10 @@ async function linkPackages(from: string, to: string) {
 }
 
 export async function createWorkspace() {
-  const previousCwd = getPackageDetectionCwd();
   await mkdir(TMP, { recursive: true });
   const workspace = await mkdtemp(path.join(TMP, 'test-'));
 
   onTestFinished(async () => {
-    setPackageDetectionCwd(previousCwd);
     if (process.env.KEEP_FIXTURES) console.log(`Kept ${workspace}`);
     // Vite can still write to its cache after a server closed during the dependency optimization.
     else await rm(workspace, { recursive: true, force: true, maxRetries: 5 });

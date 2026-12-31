@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
+import { createInstanceState } from './containerScope';
 import type { NormalizedModuleFederationOptions } from './normalizeModuleFederationOptions';
 import {
   getInstalledPackageJson,
@@ -51,10 +52,9 @@ export function getWorkspacePackageNameFromFile(file: string): string | undefine
 }
 
 /** One file of every bundled package, by the `node_modules` it is in and its name. */
-const bundledPackages = new WeakMap<
-  NormalizedModuleFederationOptions,
-  Map<string, { packageName: string; file: string }>
->();
+const getBundledPackages = createInstanceState(
+  () => new Map<string, { packageName: string; file: string }>()
+);
 
 /** Records the package that `file` belongs to as part of this container's client code. */
 export function addBundledPackage(
@@ -65,10 +65,8 @@ export function addBundledPackage(
     file && (getPackageNameFromNodeModulePath(file) ?? getWorkspacePackageNameFromFile(file));
   if (!packageName) return;
 
-  let files = bundledPackages.get(options);
-  if (!files) bundledPackages.set(options, (files = new Map()));
   const nodeModules = file.slice(0, file.lastIndexOf('node_modules') + 1);
-  files.set(nodeModules + packageName, { packageName, file });
+  getBundledPackages(options).set(nodeModules + packageName, { packageName, file });
 }
 
 /**
@@ -86,7 +84,7 @@ export function getDependentRanges(
   ]);
   const ranges = new Set<string>();
 
-  for (const { packageName, file } of bundledPackages.get(options)?.values() ?? []) {
+  for (const { packageName, file } of getBundledPackages(options).values()) {
     if (ignoredPackages.has(packageName)) continue;
 
     const manifest = getInstalledPackageJson(packageName, { fromResolvedEntry: file })?.packageJson;

@@ -62,7 +62,6 @@ import {
   resolveInternally,
   type ResolveOptions,
 } from '../utils/sharedSource';
-import { PromiseStore } from '../utils/PromiseStore';
 import {
   addBundledPackage,
   getWorkspacePackageNameFromFile,
@@ -642,7 +641,6 @@ export function proxySharedModule(options: {
   // Shares the map held when a parse timeout forced it out early (#1610).
   let sharesInForcedMap: Set<string> | undefined;
   let useDirectReactImport = false;
-  const savePrebuild = new PromiseStore<string>();
   let devServer: DevServer | undefined;
   // resolveId fires once per importing module. The loadShare virtual module,
   // prebuild path, import map, and host-auto-init are a pure function of the
@@ -666,7 +664,7 @@ export function proxySharedModule(options: {
   const getEnvironment = (context: HookContext, resolveOptions?: Pick<ResolveOptions, 'ssr'>) =>
     getTargetEnvironment(_config, context, resolveOptions);
   const sharedSourceResolver = createSharedSourceResolver(shared, (context, resolveOptions) => ({
-    root: _config?.root || getPackageDetectionCwd(),
+    root: getPackageDetectionCwd(),
     conditions: getEnvironment(context, resolveOptions).exportConditions,
   }));
   const materializeLoadShare = (shareSource: string, key: string) => {
@@ -835,8 +833,7 @@ export function proxySharedModule(options: {
       name: 'proxyPreBuildShared',
       enforce: 'post',
       config(config, { command }) {
-        const root = config.root || process.cwd();
-        setPackageDetectionCwd(root);
+        setPackageDetectionCwd(path.resolve(config.root ?? ''));
         setTreeShakingBuildMode(command === 'build', federationOptions);
         resetTreeShakingExports(federationOptions);
         emittedTreeShakingProviders.clear();
@@ -1139,7 +1136,7 @@ export function proxySharedModule(options: {
           if (
             shareSource === key &&
             shared[key].shareConfig.import === undefined &&
-            !isPackageInstalled(key, { cwd: _config?.root })
+            !isPackageInstalled(key)
           ) {
             const resolved = await resolveInternally(this, source, importer, resolveOptions);
             if (resolved && !resolved.external && path.isAbsolute(resolved.id)) {
@@ -1241,10 +1238,8 @@ export function proxySharedModule(options: {
             }
             return resolved;
           }
-          // save pre-bunding module id
-          savePrebuild.set(pkgName, Promise.resolve(result));
           // Fix localSharedImportMap import id
-          return await this.resolve(await savePrebuild.get(pkgName), importer, { skipSelf: true });
+          return await this.resolve(result, importer, { skipSelf: true });
         },
       },
     },
