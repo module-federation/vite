@@ -17,7 +17,8 @@
  * - `serveFiles()` serves files as they are, for hosts that are not built by Vite.
  * - `open()` opens an app in a new page and collects its errors. Its `prepare` callback runs before
  *   the page navigates, to register routes, listeners or init scripts. The returned `waitFor()`
- *   reports the collected errors and the HTML when its condition is never met.
+ *   reports the collected errors and the HTML when its condition is never met. It also waits until
+ *   the HMR clients of the page are connected, because Vite sends an update only to those.
  *
  * The browser starts when a test opens its first app. When the test finishes, it closes before the
  * servers, because servers wait for open connections.
@@ -41,6 +42,12 @@ import { federation } from '../../src';
 import { createBrowser, getOrigin, serveDirectory, type StaticServer } from './browser';
 import { getBuildOutput, type FederationOptions } from './build';
 import { createWorkspace, writeFiles, type Files, type ProjectOptions } from './workspace';
+
+declare global {
+  interface Window {
+    hmrSockets: WebSocket[];
+  }
+}
 
 interface ViteConfigOptions {
   root: string;
@@ -207,12 +214,25 @@ export async function createFederationTest() {
       if (response.status() >= 400) failedRequests.push(`${response.status()} ${response.url()}`);
     });
 
+    await page.addInitScript(() => {
+      window.hmrSockets = [];
+      window.WebSocket = new Proxy(WebSocket, {
+        construct(target, args: ConstructorParameters<typeof WebSocket>) {
+          const socket = new target(...args);
+          window.hmrSockets.push(socket);
+          return socket;
+        },
+      });
+    });
     await prepare?.(page);
     await page.goto(origin, { waitUntil: 'domcontentloaded' });
 
     async function waitFor(condition: string | (() => unknown)) {
       try {
         await page.waitForFunction(condition, undefined, { timeout: 15_000 });
+        await page.waitForFunction(() =>
+          window.hmrSockets.every(({ readyState }) => readyState !== WebSocket.CONNECTING)
+        );
       } catch (cause) {
         const content = await page.content();
         const report = { pageErrors, consoleErrors, failedRequests, content };
