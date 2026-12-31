@@ -664,7 +664,7 @@ export function proxySharedModule(options: {
   const getEnvironment = (context: HookContext, resolveOptions?: Pick<ResolveOptions, 'ssr'>) =>
     getTargetEnvironment(_config, context, resolveOptions);
   const sharedSourceResolver = createSharedSourceResolver(shared, (context, resolveOptions) => ({
-    root: _config?.root || getPackageDetectionCwd(),
+    root: getPackageDetectionCwd(),
     conditions: getEnvironment(context, resolveOptions).exportConditions,
   }));
   const materializeLoadShare = (shareSource: string, key: string) => {
@@ -1136,7 +1136,7 @@ export function proxySharedModule(options: {
           if (
             shareSource === key &&
             shared[key].shareConfig.import === undefined &&
-            !isPackageInstalled(key, { cwd: _config?.root })
+            !isPackageInstalled(key)
           ) {
             const resolved = await resolveInternally(this, source, importer, resolveOptions);
             if (resolved && !resolved.external && path.isAbsolute(resolved.id)) {

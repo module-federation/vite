@@ -628,7 +628,6 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
   );
   const waitsAtDynamicImports = options.shareStrategy === 'loaded-first';
   let remoteDependencyCache: RemoteDependencyCache = new Map();
-  let root = process.cwd();
   let viteConfig: ViteConfig;
   let usesReactRefresh = false;
 
@@ -639,7 +638,7 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
         if (source !== name) return false;
         // Mirror pluginProxyRemotes: a bare remote name inside node_modules only
         // resolves to a real package when one with that name is installed.
-        return !isNodeModulePath(importerId) || !getInstalledPackageEntry(source, { cwd: root });
+        return !isNodeModulePath(importerId) || !getInstalledPackageEntry(source);
       }) || source.includes(LOAD_REMOTE_TAG)
     );
   }
@@ -654,7 +653,6 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
       usesReactRefresh =
         config.command === 'serve' &&
         config.plugins.some(({ name }) => reactAdapter.pluginNames.includes(name));
-      root = config.root || process.cwd();
     },
     watchChange() {
       remoteDependencyCache = new Map();
