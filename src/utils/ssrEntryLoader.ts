@@ -974,13 +974,10 @@ function invalidateLoaderEntry(remoteEntryUrl: string): void {
 }
 
 /**
- * Reset one remote end to end: this loader's caches for both the configured
- * entry and the entry the runtime actually loaded (a manifest resolves to its
- * `.ssr.js`), then runtime-core's container, module and snapshot state through
- * its public `registerRemotes(..., { force: true })`, so the next `loadRemote`
- * re-reads the manifest and re-emits `loadEntry`.
+ * Drop this loader's caches for both the configured entry and the entry the
+ * runtime actually loaded (a manifest resolves to its `.ssr.js`).
  */
-function refreshRuntimeRemote(
+function invalidateLoadedRemote(
   instance: FederationInstanceLike,
   remote: FederationRemoteLike
 ): void {
@@ -989,6 +986,34 @@ function refreshRuntimeRemote(
     if (url) invalidateLoaderEntry(url);
   }
   loaderState.remoteVersions.get(instance)?.delete(remote.name);
+}
+
+/**
+ * Makes the next `loadRemote` in a dev server evaluate the remote again. Keeps
+ * the remote registered, because the runtime warns about every override and
+ * rejects one whose alias is a prefix of another alias.
+ */
+export function dropLoadedRemote(entry: string): void {
+  for (const instance of getFederationInstances()) {
+    for (const remote of instance.options?.remotes ?? []) {
+      if (remote.entry !== entry) continue;
+      invalidateLoadedRemote(instance, remote);
+      instance.moduleCache?.delete(remote.name);
+    }
+  }
+}
+
+/**
+ * Reset one remote end to end: this loader's caches, then runtime-core's
+ * container, module and snapshot state through its public
+ * `registerRemotes(..., { force: true })`, so the next `loadRemote` re-reads
+ * the manifest and re-emits `loadEntry`.
+ */
+function refreshRuntimeRemote(
+  instance: FederationInstanceLike,
+  remote: FederationRemoteLike
+): void {
+  invalidateLoadedRemote(instance, remote);
   if (typeof instance.registerRemotes === 'function') {
     instance.registerRemotes([remote], { force: true });
   } else {
