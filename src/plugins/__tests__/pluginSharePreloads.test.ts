@@ -93,6 +93,17 @@ describe('pluginSharePreloads', () => {
     expect(code).toBe('const p = {"alpha":["alpha.js","tokens.js"]};');
   });
 
+  it('does not walk the bundle for a consume-only share', async () => {
+    const unrelated = chunk('unrelated.js');
+    Object.defineProperty(unrelated, 'moduleIds', {
+      get() {
+        throw new Error('unexpected chunk scan');
+      },
+    });
+    const instance = createInstance('remote', { alpha: { import: false } });
+    expect(await render(instance, chunk('entry.js'), [unrelated])).toBe('const p = {};');
+  });
+
   it('only fills the table of its own instance', async () => {
     const first = createInstance('first');
     const second = createInstance('second');
