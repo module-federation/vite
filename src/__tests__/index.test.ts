@@ -1192,6 +1192,7 @@ describe('module-federation-esm-shims', () => {
   };
 
   // Resolves the isolated preload-helper group installed on an output.
+  const vite8 = { meta: { viteVersion: '8.0.0' } } as ConfigPluginContext;
   const preloadHelperGroup = (output: any): any => {
     const groups = output?.codeSplitting?.groups;
     return Array.isArray(groups)
@@ -1199,7 +1200,7 @@ describe('module-federation-esm-shims', () => {
       : undefined;
   };
 
-  it('removes codeSplitting false, warns once, and installs bundler-appropriate isolation', () => {
+  it('removes codeSplitting false, warns, and installs bundler-appropriate isolation', () => {
     const plugin = getEsmShimsPlugin();
     const runtimeInitId = getRuntimeInitStatusImportId(getNormalizeModuleFederationOptions());
     const config: any = {
@@ -1210,6 +1211,7 @@ describe('module-federation-esm-shims', () => {
     };
 
     runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
 
     // Rollup (Vite 5–7) gets `manualChunks` and never `codeSplitting` (which Rollup
     // rejects as an unknown output option).
@@ -1221,13 +1223,13 @@ describe('module-federation-esm-shims', () => {
     // Rolldown (Vite 8+) gets the `codeSplitting` groups and no `manualChunks`.
     expect(Array.isArray(config.build.rolldownOptions.output.codeSplitting.groups)).toBe(true);
     expect(config.build.rolldownOptions.output.manualChunks).toBeUndefined();
-    expect(mfWarn).toHaveBeenCalledTimes(1);
+    expect(mfWarn).toHaveBeenCalledTimes(2);
   });
 
   it('groups the configured runtime entry with its helpers and the preload helper in a Rolldown build', () => {
     const plugin = getEsmShimsPlugin({ react: {} });
     const config: any = { build: {} };
-    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
 
     const { groups } = config.build.rolldownOptions.output.codeSplitting;
     const { test } = groups.find((g: any) => g.name === 'mf-runtime');
@@ -1248,6 +1250,7 @@ describe('module-federation-esm-shims', () => {
     const config: any = { build: { rolldownOptions: { output: {} } } };
 
     runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
 
     const name = federationNameFn(config.build.rolldownOptions.output);
     // No fallback in the wrapper: nothing to isolate, so the bundler decides.
@@ -1274,6 +1277,7 @@ describe('module-federation-esm-shims', () => {
     const config: any = { build: { rolldownOptions: { output: {} } } };
 
     runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
 
     const name = federationNameFn(config.build.rolldownOptions.output);
     expect(name('virtual:mf:host__loadShare__react__loadShare__.js')).toBe('loadShare-eager');
@@ -1316,7 +1320,7 @@ describe('module-federation-esm-shims', () => {
       },
     };
 
-    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
 
     const groups = config.build.rolldownOptions.output.codeSplitting.groups;
     // User's group survives with its original priority.
@@ -1337,7 +1341,7 @@ describe('module-federation-esm-shims', () => {
     expect(mfWarn).not.toHaveBeenCalled();
 
     // Running config() again neither duplicates groups nor drops the user group.
-    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
     const groupsAfterRerun = config.build.rolldownOptions.output.codeSplitting.groups;
     expect(groupsAfterRerun).toHaveLength(4);
     expect(groupsAfterRerun.filter((g: any) => g.name === 'resource-bindings')).toHaveLength(1);
@@ -1397,7 +1401,7 @@ describe('module-federation-esm-shims', () => {
       },
     };
 
-    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
 
     const groups = config.build.rolldownOptions.output.codeSplitting.groups;
     const federationGroup = groups.find((g: any) => typeof g?.name === 'function');
@@ -1427,7 +1431,7 @@ describe('module-federation-esm-shims', () => {
       },
     };
 
-    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
 
     const groups = config.build.rolldownOptions.output.codeSplitting.groups;
     // The name collision no longer drops the user group.
@@ -1447,7 +1451,7 @@ describe('module-federation-esm-shims', () => {
 
     // Re-running config() drops the previous federation group (by identity) rather
     // than mistaking it for a user group, so counts stay stable.
-    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
     const rerun = config.build.rolldownOptions.output.codeSplitting.groups;
     expect(rerun.filter((g: any) => g.test?.source === 'custom-preload-marker')).toHaveLength(1);
     expect(rerun.filter((g: any) => g.name === 'vite-preload-helper')).toHaveLength(2);
@@ -1473,6 +1477,7 @@ describe('module-federation-esm-shims', () => {
     };
 
     runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
 
     // Rollup output (Vite 5–7): federation modules are claimed first and never
     // reach the user's function.
@@ -1556,6 +1561,7 @@ describe('module-federation-esm-shims', () => {
     };
 
     runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
 
     const moduleInfo = (info: object) => ({
       isEntry: false,
@@ -1723,7 +1729,7 @@ describe('module-federation-esm-shims', () => {
       },
     };
 
-    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
 
     const out0 = config.build.rolldownOptions.output[0];
     const out1 = config.build.rolldownOptions.output[1];
