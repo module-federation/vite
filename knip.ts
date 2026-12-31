@@ -13,7 +13,7 @@ const config: KnipConfig = ({ production }) => ({
       project: [
         'src/**/*.ts!',
         '!src/**/__tests__/**!',
-        'integration/**/*.ts',
+        'integration/**/*.{ts,vue}',
         '!integration/fixtures/**',
         'e2e/**/*.ts',
         'scripts/**/*.js',
