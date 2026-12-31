@@ -46,7 +46,7 @@ describe('remote dependency pending', () => {
     const allCode = getAllChunkCode(output);
 
     expect(allCode).toMatch(/\b(?:let|var)\s+View\s*;/);
-    expect(allCode).toContain('if ("View" in exportModule)');
+    expect(allCode).toContain('if (exportModule && "View" in exportModule)');
     expect(allCode).toContain('__mf_remote_pending.then(() =>');
     expect(allCode).not.toContain('const pendingPrototype = {};');
     expect(allCode).toMatch(/__loadRemote__ckeditor5__mf_owner__\d+__loadRemote__/);
@@ -79,7 +79,7 @@ describe('remote dependency pending', () => {
       /createExpose\([^;]*remoteA_mf_1_shared_mf_1_helpers__mf_owner__\d+__loadRemote__.*__mf_remote_pending/
     );
     expect(allCode).toMatch(/\b(?:let|var)\s+helper\s*;/);
-    expect(allCode).toContain('if ("helper" in exportModule)');
+    expect(allCode).toContain('if (exportModule && "helper" in exportModule)');
     expect(allCode).toContain('Promise.all([__mf_remote_pending]);');
   });
 
