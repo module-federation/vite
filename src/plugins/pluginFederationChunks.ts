@@ -13,7 +13,7 @@ import { findSharedKey } from '../utils/sharedKeyMatcher';
 import { sha256 } from '../utils/hash';
 import { mfWarn } from '../utils/logger';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
-import { supportsCodeSplittingGroupDebugName } from '../utils/packageUtils';
+import { getIsRolldown, supportsCodeSplittingGroupDebugName } from '../utils/packageUtils';
 import {
   PENDING_SHARES_TAG,
   LOAD_REMOTE_TAG,
@@ -240,7 +240,7 @@ export default function pluginFederationChunks(
   // chunks so no shared init barrier closes a top-level-await cycle. Applied to
   // the build and to the Vite bundledDev client bundle.
   function applyFederationChunking(
-    config: UserConfig,
+    config: Pick<UserConfig, 'build'>,
     ctx: HookContext | undefined,
     isBuild: boolean
   ) {
@@ -297,10 +297,6 @@ export default function pluginFederationChunks(
         | [output: Vite7OutputOptions, useCodeSplitting: false]
     ) => void = (output, useCodeSplitting) => {
       ensureCodeSplitting(output);
-      const patchedBy =
-        typeof output.manualChunks === 'function'
-          ? patchedManualChunks.get(output.manualChunks)
-          : undefined;
       const instance = { options };
       const mfChunkName = function (id: string): string | null {
         // Keep runtimeInitStatus in its own chunk to break init deadlock
@@ -334,7 +330,6 @@ export default function pluginFederationChunks(
         }
         return null;
       };
-      patchedManualChunks.set(mfChunkName, instance);
 
       if (!useCodeSplitting) {
         // Rollup (Vite 5–7): `codeSplitting` is rejected as an unknown output
@@ -342,6 +337,10 @@ export default function pluginFederationChunks(
         // `manualChunks`. A user-provided manualChunks function is composed in as
         // a fallback: federation modules are claimed first, everything else falls
         // through to the user's function.
+        const patchedBy =
+          typeof output.manualChunks === 'function'
+            ? patchedManualChunks.get(output.manualChunks)
+            : undefined;
         if (patchedBy) {
           // A later build with the same config can reuse the output object, e.g. SSR after client.
           if (getFederationScopeKey(patchedBy.options) === getFederationScopeKey(options)) {
@@ -410,7 +409,7 @@ export default function pluginFederationChunks(
       // chunk (the helper is only matched by `test`, never the `name()` fn).
       // User groups are kept, clamped below the federation priorities, so they
       // can only claim modules the federation groups leave behind.
-      if (output.manualChunks && !patchedBy && !warnedAboutManualChunks) {
+      if (output.manualChunks && !warnedAboutManualChunks) {
         warnedAboutManualChunks = true;
         mfWarn(
           'Ignoring `output.manualChunks` for the Rolldown build because module federation manages ' +
@@ -477,24 +476,14 @@ export default function pluginFederationChunks(
       delete output.manualChunks;
     };
 
-    config.build.rollupOptions = config.build.rollupOptions || {};
-    const rollupOutput = config.build.rollupOptions.output;
-    if (Array.isArray(rollupOutput)) {
-      rollupOutput.forEach((output) => applyManualChunks(output, false));
+    if (getIsRolldown(ctx)) {
+      const bundlerOptions = (config.build.rolldownOptions ??= {});
+      for (const output of [(bundlerOptions.output ??= {})].flat()) applyManualChunks(output, true);
     } else {
-      applyManualChunks((config.build.rollupOptions.output = rollupOutput || {}), false);
-    }
-
-    // Vite 8+ reads build.rolldownOptions instead of rollupOptions. Apply the
-    // same runtimeInit/loadShare isolation there, but via `codeSplitting` so the
-    // Rolldown-injected preload helper can also be pulled into its own chunk.
-    const buildWithRolldown = config.build;
-    buildWithRolldown.rolldownOptions = buildWithRolldown.rolldownOptions || {};
-    const rolldownOutput = buildWithRolldown.rolldownOptions.output;
-    if (Array.isArray(rolldownOutput)) {
-      rolldownOutput.forEach((output) => applyManualChunks(output, true));
-    } else {
-      applyManualChunks((buildWithRolldown.rolldownOptions.output = rolldownOutput || {}), true);
+      // Vite 5-7 compatibility
+      const bundlerOptions = (config.build.rollupOptions ??= {});
+      for (const output of [(bundlerOptions.output ??= {})].flat())
+        applyManualChunks(output, false);
     }
   }
 
@@ -528,6 +517,9 @@ export default function pluginFederationChunks(
         // resolves initPromise via initResolve. If both are in the same chunk,
         // loadShare blocks remoteEntry from ever executing.
         applyFederationChunking(config, this, true);
+      },
+      configEnvironment(name, config) {
+        if (name === 'client') applyFederationChunking(config, this, true);
       },
     },
   ];

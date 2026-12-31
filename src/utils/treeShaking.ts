@@ -1,4 +1,5 @@
 import { getImportAnalysis } from './importAnalysis';
+import { createInstanceState } from './containerScope';
 import type {
   NormalizedModuleFederationOptions,
   NormalizedShared,
@@ -52,16 +53,9 @@ interface TreeShakingState {
   buildMode: boolean;
 }
 
-const treeShakingStates = new WeakMap<NormalizedModuleFederationOptions, TreeShakingState>();
-
-function getTreeShakingState(options: NormalizedModuleFederationOptions) {
-  let state = treeShakingStates.get(options);
-  if (!state) {
-    state = { inferredUsage: new Map(), buildMode: false };
-    treeShakingStates.set(options, state);
-  }
-  return state;
-}
+const getTreeShakingState = createInstanceState(
+  (): TreeShakingState => ({ inferredUsage: new Map(), buildMode: false })
+);
 
 export function setTreeShakingBuildMode(
   enabled: boolean,

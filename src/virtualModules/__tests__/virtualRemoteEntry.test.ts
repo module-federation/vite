@@ -208,7 +208,7 @@ async function getRuntimeBridgeLoader(
       filename: 'remoteEntry.js',
       exposes: {},
       remotes: {},
-      shared: {},
+      shared: createSharedConfig({ react: {} }),
       runtimePlugins: [],
       shareScope: 'default',
       shareStrategy: 'version-first',
@@ -1075,6 +1075,7 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('materializes direct React for vinext RSC hosts', async () => {
+    normalizedSharedMock.mockReturnValue(createSharedConfig({ react: {} }));
     hasPackageDependencyMock.mockImplementation((pkg: string) => pkg === 'vinext');
     const mod = await import('../virtualRemoteEntry');
 
@@ -1252,7 +1253,7 @@ describe('virtualRemoteEntry', () => {
     );
     // a standalone container still seeds it at hostInit: there is no import() to bridge behind
     expect(
-      mod.generateHostAutoInitCode(options, normalizedOptionsMock, { isBundled: true })
+      mod.generateHostAutoInitCode('"virtual:remoteEntry"', options, { isBundled: true })
     ).toContain('if (!share || (share.materialize === false && !share.lazy)) return;');
 
     expect(mod.generateRemoteEntry(options, { isBundled: false }, 'virtual:exposes')).not.toContain(
@@ -1281,7 +1282,7 @@ describe('virtualRemoteEntry', () => {
     expect(code).toContain('const versions = initRes.shareScopeMap?.[args.scope]?.[args.pkgName];');
     // hostInit reuses the same hook on the same instance
     expect(
-      mod.generateHostAutoInitCode(options, normalizedOptionsMock, { isBundled: true })
+      mod.generateHostAutoInitCode('"virtual:remoteEntry"', options, { isBundled: true })
     ).toContain('if (!runtime.__mfKeepAdoptedProviders) {');
   });
 
@@ -1293,7 +1294,7 @@ describe('virtualRemoteEntry', () => {
         name: 'provider',
         filename: 'remoteEntry.js',
         remotes: {},
-        shared: {},
+        shared: createSharedConfig({ react: {} }),
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',
@@ -1353,7 +1354,7 @@ describe('virtualRemoteEntry', () => {
         name: 'remote',
         filename: 'remoteEntry.js',
         remotes: {},
-        shared: {},
+        shared: createSharedConfig({ react: {} }),
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',
@@ -1895,7 +1896,7 @@ describe('virtualRemoteEntry', () => {
         name: 'host',
         filename: 'remoteEntry.js',
         remotes: {},
-        shared: {},
+        shared: createSharedConfig({ react: {} }),
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',
@@ -2434,7 +2435,7 @@ describe('virtualRemoteEntry', () => {
         name: 'remote',
         filename: 'remoteEntry.js',
         remotes: {},
-        shared: {},
+        shared: createSharedConfig({ react: {} }),
         runtimePlugins: [],
         shareScope: ['default', 'scope1'],
         shareStrategy: 'version-first',
@@ -2480,7 +2481,7 @@ describe('virtualRemoteEntry', () => {
 
     const pluginCode = code.slice(
       code.indexOf('function __mfRealNameSnapshotPlugin()'),
-      code.indexOf('const runtimeResolveShareHook =')
+      code.indexOf('function __mfManifestRequestsPlugin()')
     );
     const plugin = new Function(`${pluginCode}; return __mfRealNameSnapshotPlugin();`)() as {
       afterLoadSnapshot: (args: { remoteSnapshot: Record<string, string> }) => unknown;
@@ -2709,7 +2710,7 @@ describe('virtualRemoteEntry', () => {
     expect(code).not.toContain('import {usedShared, usedRemotes} from');
   });
 
-  it('finishes init() before the sharing code when nothing is shared', async () => {
+  it('finishes init() without emitting the bridge when nothing is shared', async () => {
     const mod = await import('../virtualRemoteEntry');
 
     const code = mod.generateRemoteEntry(
@@ -2729,11 +2730,12 @@ describe('virtualRemoteEntry', () => {
 
     const initializeSharing = code.indexOf('initRes.initializeSharing(');
     const finishInit = code.indexOf('initResolve(initRes)');
-    const sharingCode = code.indexOf('const runtimeResolveShareHook');
 
     expect(initializeSharing).toBeGreaterThan(-1);
     expect(finishInit).toBeGreaterThan(initializeSharing);
-    expect(sharingCode).toBeGreaterThan(finishInit);
+    expect(code).not.toContain('const runtimeResolveShareHook');
+    expect(code).not.toContain('const initialShared');
+    expect(code).not.toContain('__mfBridgeExternalSharedProvider');
   });
 
   it('loads the local shared map dynamically when a local eager share is configured', async () => {
@@ -3050,6 +3052,7 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('does not preload generated subpath shares from a root shared package', async () => {
+    normalizedSharedMock.mockReturnValue(createSharedConfig({ lit: {} }));
     const mod = await import('../virtualRemoteEntry');
 
     mod.getUsedShares(normalizedOptionsMock).clear();
@@ -4683,6 +4686,17 @@ describe('virtualRemoteEntry', () => {
     expect(code).toContain('runtime.loadShare(pkg');
   });
 
+  it('omits host negotiation without shares but waits for earlier hosts', async () => {
+    const mod = await import('../virtualRemoteEntry');
+    const code = mod.generateHostAutoInitCode('"virtual:remoteEntry"', normalizedOptionsMock, {
+      isBundled: true,
+    });
+    expect(code).toContain('await remoteEntry.init()');
+    expect(code).toContain('await __mfModuleCache.hostShareInit');
+    expect(code).not.toContain('runtime.loadShare(');
+    expect(code).not.toContain('__mfGetSharedCacheDescriptor');
+  });
+
   it('does not preload shares in hostAutoInit with loaded-first', async () => {
     optionsMock.shareStrategy = 'loaded-first';
     normalizedSharedMock.mockReturnValue(
@@ -4704,6 +4718,7 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('marks seeded host providers loaded in hostAutoInit after negotiation (#1396)', async () => {
+    normalizedSharedMock.mockReturnValue(createSharedConfig({ react: {} }));
     const mod = await import('../virtualRemoteEntry');
 
     mod.getUsedShares(normalizedOptionsMock).clear();
@@ -4736,6 +4751,7 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('re-negotiates seeded version-first singletons in dev like build (#1396)', async () => {
+    normalizedSharedMock.mockReturnValue(createSharedConfig({ react: {} }));
     optionsMock.shareStrategy = 'version-first';
     const mod = await import('../virtualRemoteEntry');
 
@@ -4873,7 +4889,7 @@ describe('virtualRemoteEntry', () => {
             entry: 'http://localhost:4174/remoteEntry.js',
           },
         },
-        shared: {},
+        shared: createSharedConfig({ react: {} }),
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'loaded-first',
@@ -4911,7 +4927,7 @@ describe('virtualRemoteEntry', () => {
         filename: 'remoteEntry.js',
         exposes: {},
         remotes: {},
-        shared: {},
+        shared: createSharedConfig({ react: {} }),
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'loaded-first',
@@ -5002,7 +5018,7 @@ describe('virtualRemoteEntry', () => {
         filename: 'remoteEntry.js',
         exposes: {},
         remotes: {},
-        shared: {},
+        shared: createSharedConfig({ 'default-only-singleton': {} }),
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'loaded-first',
@@ -5039,7 +5055,7 @@ describe('virtualRemoteEntry', () => {
         filename: 'remoteEntry.js',
         exposes: {},
         remotes: {},
-        shared: {},
+        shared: createSharedConfig({ 'default-only-singleton': {} }),
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',
@@ -5089,7 +5105,7 @@ describe('virtualRemoteEntry', () => {
           filename: 'remoteEntry.js',
           exposes: {},
           remotes: {},
-          shared: {},
+          shared: createSharedConfig({ react: {} }),
           runtimePlugins: [],
           shareScope: 'default',
           shareStrategy: 'version-first',
@@ -5135,6 +5151,7 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('emits a scope-aware runtime shared cache descriptor helper', async () => {
+    normalizedSharedMock.mockReturnValue(createSharedConfig({ react: {} }));
     const mod = await import('../virtualRemoteEntry');
 
     const code = mod.generateHostAutoInitCode('"virtual:remoteEntry"', normalizedOptionsMock, {
@@ -5150,6 +5167,7 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('refreshes external shares while preserving the host-owned cache in builds', async () => {
+    normalizedSharedMock.mockReturnValue(createSharedConfig({ react: {} }));
     const mod = await import('../virtualRemoteEntry');
 
     mod.getUsedShares(normalizedOptionsMock).clear();
@@ -5173,6 +5191,7 @@ describe('virtualRemoteEntry', () => {
   });
 
   it('preserves an owned host share cache during dev', async () => {
+    normalizedSharedMock.mockReturnValue(createSharedConfig({ react: {} }));
     const mod = await import('../virtualRemoteEntry');
 
     mod.getUsedShares(normalizedOptionsMock).clear();
@@ -6253,7 +6272,7 @@ describe('virtualRemoteEntry', () => {
         filename: 'remoteEntry.js',
         exposes: {},
         remotes: {},
-        shared: {},
+        shared: createSharedConfig({ react: {} }),
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',

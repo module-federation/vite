@@ -2,9 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { createFederationTest } from './helpers/federation';
 import { pkg } from './helpers/workspace';
 
-const runtimePlugin = `export default ({ message, renderFallback }) => ({
+const runtimePlugin = `export default ({ Reporter, messages, optional, pattern, renderFallback, since }) => ({
   name: 'offline-fallback',
-  errorLoadRemote: ({ id }) => ({ value: renderFallback(id) + message }),
+  async errorLoadRemote({ id }) {
+    const name = pattern.exec(id)?.[1];
+    if (!optional.has(name)) return;
+    const { text } = messages.get(name);
+    return { value: await new Reporter(since.getFullYear()).report(renderFallback(id) + text) };
+  },
 });`;
 
 describe('a runtime plugin with options', { timeout: 30_000 }, () => {
@@ -23,7 +28,19 @@ describe('a runtime plugin with options', { timeout: 30_000 }, () => {
         runtimePlugins: [
           [
             'offline-fallback',
-            { message: ' is offline', renderFallback: (id: string) => id.split('/').pop() },
+            {
+              Reporter: class {
+                constructor(private year: number) {}
+                async report(message: string) {
+                  return `${message} since ${this.year}`;
+                }
+              },
+              messages: new Map([['Widget', { text: ' is offline' }]]),
+              optional: new Set(['Widget']),
+              pattern: /\/([a-z]+)$/i,
+              renderFallback: (id: string) => id.split('/').pop(),
+              since: new Date('2026-06-15'),
+            },
           ],
         ],
       },
@@ -32,6 +49,6 @@ describe('a runtime plugin with options', { timeout: 30_000 }, () => {
     const { page, waitFor } = await open(host);
     await waitFor(() => document.body.innerText);
 
-    expect(await page.innerText('body')).toBe('Widget is offline');
+    expect(await page.innerText('body')).toBe('Widget is offline since 2026');
   });
 });

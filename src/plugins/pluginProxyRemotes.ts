@@ -2,7 +2,6 @@
  * Points imports of a remote, such as `import('remote/Button')`, at the generated wrapper that
  * loads it with the federation runtime.
  */
-import type { UserConfig } from 'vite';
 import { version as viteVersion } from 'vite';
 import {
   hasRemotes,
@@ -31,33 +30,15 @@ import VirtualModule, { MF_OWNER_INFIX } from '../utils/VirtualModule';
 import { isRemoteSpecifier } from '../utils/hostProvidesAllShared';
 import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
 import { getTargetEnvironment } from '../virtualModules/targetEnvironment';
+import { appendAlias } from '../utils/aliasToArrayPlugin';
 import type { HookContext, ViteConfig, VitePlugin } from '../utils/viteTypes';
-import type { EntryAlias } from '../utils/entryScan';
 
 function isNodeModulesImporter(importer?: string) {
   return importer?.includes('/node_modules/') || importer?.includes('\\node_modules\\');
 }
 
-function appendAlias(config: UserConfig, alias: EntryAlias) {
-  config.resolve ??= {};
-  const existingAlias = config.resolve.alias;
-  if (!existingAlias) {
-    config.resolve.alias = [alias];
-    return;
-  }
-  if (Array.isArray(existingAlias)) {
-    existingAlias.push(alias);
-    return;
-  }
-  config.resolve.alias = [
-    ...Object.entries(existingAlias).map(([find, replacement]) => ({ find, replacement })),
-    alias,
-  ];
-}
-
 export default function (options: NormalizedModuleFederationOptions): VitePlugin {
   let viteConfig: ViteConfig;
-  let root = process.cwd();
   let enableSsrInit = false;
   let hasMultiEnvironment = false;
   const { remotes } = options;
@@ -72,7 +53,7 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
     remoteName: string
   ) {
     if (source === remoteName) {
-      const installedPackageEntry = getInstalledPackageEntry(source, { cwd: root });
+      const installedPackageEntry = getInstalledPackageEntry(source);
       if (installedPackageEntry && (importer === undefined || isNodeModulesImporter(importer))) {
         return installedPackageEntry;
       }
@@ -100,7 +81,6 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
       return true;
     },
     config(config) {
-      root = config.root || process.cwd();
       Object.keys(remotes).forEach((remoteAlias) => {
         appendAlias(config, {
           find: new RegExp(`^(${escapeRegExp(remoteAlias)}(\/.*|$))`),

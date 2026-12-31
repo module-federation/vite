@@ -14,7 +14,7 @@ import { createRequire } from 'module';
 import * as path from 'node:path';
 import { pathToFileURL } from 'url';
 import { createCodePositionMap } from '../utils/codePositionMap';
-import { getContainerScope } from '../utils/containerScope';
+import { createInstanceState, getContainerScope } from '../utils/containerScope';
 import {
   isValidJsIdentifier,
   JS_IDENTIFIER_CONTINUE,
@@ -1247,21 +1247,19 @@ function getUnsharedDependencyGraphPackage(pkg: string, fromDir: string) {
 }
 
 // Called from config, resolveId and every loadShare load with the same inputs.
-const sharedSingletonConsumedByPeerCache = new WeakMap<object, Map<string, boolean>>();
+const getSingletonPeerCache = createInstanceState(() => new Map<string, boolean>());
 // What each shared singleton's graph reaches depends on the options, not on the
 // share key asked about: walk each graph once instead of once per key (#1565).
-const sharedSingletonGraphCache = new WeakMap<
-  object,
-  Map<string, { reachesRuntime?: boolean; reached?: Set<string> }>
->();
+const getSingletonGraphs = createInstanceState(
+  () => new Map<string, { reachesRuntime?: boolean; reached?: Set<string> }>()
+);
 
 function isSharedSingletonConsumedByPeer(
   pkg: string,
   options: NormalizedModuleFederationOptions,
   requireFederationRuntimeDependency = false
 ) {
-  let cache = sharedSingletonConsumedByPeerCache.get(options);
-  if (!cache) sharedSingletonConsumedByPeerCache.set(options, (cache = new Map()));
+  const cache = getSingletonPeerCache(options);
   const cacheKey = `${getPackageDetectionCwd()}\0${pkg}\0${requireFederationRuntimeDependency}`;
   if (!cache.has(cacheKey)) {
     cache.set(
@@ -1366,8 +1364,7 @@ function computeSharedSingletonConsumedByPeer(
 
   return Array.from(sharedKeyByPackageName.values()).some((sharedPkg) => {
     if (sharedPkg === pkg) return false;
-    let graphs = sharedSingletonGraphCache.get(options);
-    if (!graphs) sharedSingletonGraphCache.set(options, (graphs = new Map()));
+    const graphs = getSingletonGraphs(options);
     const cacheKey = `${getPackageDetectionCwd()}\0${requireFederationRuntimeDependency}\0${sharedPkg}`;
     let graph = graphs.get(cacheKey);
     if (!graph) graphs.set(cacheKey, (graph = {}));
@@ -1473,31 +1470,23 @@ interface SharedVirtualModuleState {
   ownerKey: string;
 }
 
-const sharedVirtualModuleStates = new WeakMap<
-  NormalizedModuleFederationOptions,
-  SharedVirtualModuleState
->();
 // Only one `federation()` instance's chunking callback survives in the bundler
 // output options, so state has to be reachable from a virtual id's owner too.
 const sharedVirtualModuleStatesByOwner = new Map<string, SharedVirtualModuleState>();
-function getSharedVirtualModuleState(options: NormalizedModuleFederationOptions) {
-  let state = sharedVirtualModuleStates.get(options);
-  if (!state) {
-    state = {
-      preBuildCacheMap: Object.create(null),
-      preBuildShareItemMap: Object.create(null),
-      treeShakingProviderCacheMap: Object.create(null),
-      materializedTreeShakingProviders: new Set(),
-      loadShareCacheMap: Object.create(null),
-      warnedMissingImportFalse: new Set(),
-      coalescableLoadShares: new Set(),
-      ownerKey: getFederationScopeKey(options),
-    };
-    sharedVirtualModuleStates.set(options, state);
-    sharedVirtualModuleStatesByOwner.set(state.ownerKey, state);
-  }
+const getSharedVirtualModuleState = createInstanceState((options) => {
+  const state: SharedVirtualModuleState = {
+    preBuildCacheMap: Object.create(null),
+    preBuildShareItemMap: Object.create(null),
+    treeShakingProviderCacheMap: Object.create(null),
+    materializedTreeShakingProviders: new Set(),
+    loadShareCacheMap: Object.create(null),
+    warnedMissingImportFalse: new Set(),
+    coalescableLoadShares: new Set(),
+    ownerKey: getFederationScopeKey(options),
+  };
+  sharedVirtualModuleStatesByOwner.set(state.ownerKey, state);
   return state;
-}
+});
 
 /** State of the instance that owns a scoped virtual id; `options` covers unscoped ids. */
 function getSharedVirtualModuleStateForId(
@@ -2428,7 +2417,7 @@ export function writeLoadShareModule(
   if (!loadShareCacheMap[pkg]) {
     loadShareCacheMap[pkg] = createScopedSharedVirtualModule(pkg, LOAD_SHARE_TAG, options);
   }
-  let importLine = getRuntimeModuleCacheBootstrapCode(exportConditions);
+  let importLine = getRuntimeModuleCacheBootstrapCode(exportConditions, true);
   const cacheDescriptor = getSharedCacheDescriptorLiteral(pkg, shareItem);
   const cacheOwner = JSON.stringify(options.name);
   const runtimeInitOwnerImportId = getRuntimeInitStatusImportId(options);

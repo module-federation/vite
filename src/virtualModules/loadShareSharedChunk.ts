@@ -1,3 +1,4 @@
+import { createInstanceState } from '../utils/containerScope';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import { sharedCacheHelperCode } from '../utils/packageUtils';
 import VirtualModule from '../utils/VirtualModule';
@@ -43,22 +44,16 @@ export const SHARED_CACHE_HELPER_NAMES = [
 
 const HELPER_EXPORT_LIST = SHARED_CACHE_HELPER_NAMES.join(', ');
 
-const helperModules = new WeakMap<NormalizedModuleFederationOptions, VirtualModule>();
-
-function getSharedCacheHelpersModule(options: NormalizedModuleFederationOptions): VirtualModule {
-  let module = helperModules.get(options);
-  if (!module) {
-    module = new VirtualModule(
-      HELPERS_MODULE_NAME,
-      HELPERS_MODULE_TAG,
-      '',
-      getFederationScopeKey(options)
-    );
-    module.writeSync(`${sharedCacheHelperCode}\nexport { ${HELPER_EXPORT_LIST} };`);
-    helperModules.set(options, module);
-  }
+const getSharedCacheHelpersModule = createInstanceState((options) => {
+  const module = new VirtualModule(
+    HELPERS_MODULE_NAME,
+    HELPERS_MODULE_TAG,
+    '',
+    getFederationScopeKey(options)
+  );
+  module.writeSync(`${sharedCacheHelperCode}\nexport { ${HELPER_EXPORT_LIST} };`);
   return module;
-}
+});
 
 export function getSharedCacheHelpersImportCode(
   options: NormalizedModuleFederationOptions

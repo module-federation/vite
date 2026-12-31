@@ -10,7 +10,7 @@
  * This plugin rewrites consumer code:
  *   import { foo } from "remote/xxx"
  *     → import { __moduleExports as ns, __mf_remote_pending as pending } from "remote/xxx";
- *       let foo; if ("foo" in ns) foo = ns.foo; pending.then(() => { foo = ns.foo });
+ *       let foo; if (ns && "foo" in ns) foo = ns.foo; pending.then(() => { foo = ns.foo });
  *
  *   import("remote/xxx")
  *     → Promise.resolve(import("remote/xxx")).then(…)  // spreads __moduleExports into namespace
@@ -72,6 +72,11 @@ interface ReexportInfo extends ImportRange {
   specifiers: Array<ParsedNamedSpecifier<'export'>>;
 }
 
+interface ReexportNamespaceInfo extends ImportRange {
+  kind: 'reexport-namespace';
+  exported: string;
+}
+
 interface ExportAllInfo extends ImportRange {
   kind: 'export-all';
 }
@@ -93,6 +98,7 @@ interface LocalDynamicImportInfo extends ImportRange {
 type ImportInfo =
   | StaticImportInfo
   | ReexportInfo
+  | ReexportNamespaceInfo
   | ExportAllInfo
   | DynamicImportInfo
   | LocalDynamicImportInfo;
@@ -167,6 +173,25 @@ function parseNamedSpecifiers<T extends NamedSpecifierKind>(
     });
 }
 
+function declareRemoteBindings(
+  nsId: string,
+  bindings: Array<ParsedNamedSpecifier<'import'>>
+): string {
+  const assignments = bindings.map(
+    ({ imported, local }) => `${local} = ${nsId}[${JSON.stringify(imported)}];`
+  );
+  return [
+    ...bindings.map(({ local }) => `let ${local};`),
+    ...bindings.map(
+      ({ imported }, index) =>
+        `if (${nsId} && ${JSON.stringify(imported)} in ${nsId}) {\n${assignments[index]}\n}`
+    ),
+    `${nsId}_pending.then(() => {`,
+    ...assignments,
+    '}, () => {});',
+  ].join('\n');
+}
+
 function wrapDynamicImport(original: string): string {
   // Vite 5.3 to 6 rewrites `const { x } = await import(…)` to load only `x`, even when `.then()`
   // follows, and Vite 7 does when whitespace separates them. Keep `import(` away from `await`.
@@ -222,12 +247,14 @@ if (typeof window !== "undefined" && !window.__getReactRefreshIgnoredExports?.__
   );
 }`;
 
+const LOG_FAILED_REMOTES = '\n__mf_remote_dependency_pending.catch(console.error);';
+
 function applyRewrites(
   code: string,
   imports: ImportInfo[],
   id: string,
   sourcemap: boolean,
-  usesReactRefresh: boolean,
+  pendingExportFooter: string,
   getImportCode?: (source: string) => string
 ): { code: string; map: SourceMapLike | null } | undefined {
   if (imports.length === 0) return;
@@ -267,19 +294,7 @@ function applyRewrites(
           importParts.push(`__mf_remote_pending as ${pendingId}`);
 
           let rewrite = `import { ${importParts.join(', ')} } from ${src};`;
-          if (imp.named.length > 0) {
-            const declarations = imp.named.map((s) => `let ${s.local};`).join('\n');
-            const initializers = imp.named
-              .map(
-                (s) =>
-                  `if (${JSON.stringify(s.imported)} in ${nsId}) {\n${s.local} = ${nsId}[${JSON.stringify(s.imported)}];\n}`
-              )
-              .join('\n');
-            const assignments = imp.named
-              .map((s) => `${s.local} = ${nsId}[${JSON.stringify(s.imported)}];`)
-              .join('\n');
-            rewrite += `\n${declarations}\n${initializers}\n${pendingId}.then(() => {\n${assignments}\n});`;
-          }
+          if (imp.named.length > 0) rewrite += `\n${declareRemoteBindings(nsId, imp.named)}`;
 
           ms.overwrite(imp.start, imp.end, rewrite);
         }
@@ -293,29 +308,30 @@ function applyRewrites(
         const pendingId = `${nsId}_pending`;
         dependencyPendingIds.push(pendingId);
 
-        const vars = imp.specifiers.map((s) => {
-          const tmp = `__mf_re_${counter++}`;
-          return { ...s, tmp };
-        });
+        const vars = imp.specifiers.map((s) => ({ ...s, tmp: `__mf_re_${counter++}` }));
+        const bindings = vars.map((v) => ({ imported: v.local, local: v.tmp }));
 
         const importLine = `import { __moduleExports as ${nsId}, __mf_remote_pending as ${pendingId} } from ${src};`;
-        const varLines = vars.map((v) => `let ${v.tmp};`).join('\n');
-        const initializers = vars
-          .map(
-            (v) =>
-              `if (${JSON.stringify(v.local)} in ${nsId}) {\n${v.tmp} = ${nsId}[${JSON.stringify(v.local)}];\n}`
-          )
-          .join('\n');
-        const assignLines = vars
-          .map((v) => `${v.tmp} = ${nsId}[${JSON.stringify(v.local)}];`)
-          .join('\n');
-        const syncLine = `${pendingId}.then(() => {\n${assignLines}\n});`;
         const exportLine = `export { ${vars.map((v) => `${v.tmp} as ${v.exported}`).join(', ')} };`;
 
         ms.overwrite(
           imp.start,
           imp.end,
-          `${importLine}\n${varLines}\n${initializers}\n${syncLine}\n${exportLine}`
+          `${importLine}\n${declareRemoteBindings(nsId, bindings)}\n${exportLine}`
+        );
+        changed = true;
+        break;
+      }
+
+      case 'reexport-namespace': {
+        const nsId = `__mf_ns_${counter++}`;
+        const pendingId = `${nsId}_pending`;
+        dependencyPendingIds.push(pendingId);
+        ms.overwrite(
+          imp.start,
+          imp.end,
+          `import { __moduleExports as ${nsId}, __mf_remote_pending as ${pendingId} } from ${JSON.stringify(imp.source)};\n` +
+            `export { ${nsId} as ${imp.exported} };`
         );
         changed = true;
         break;
@@ -371,7 +387,7 @@ function applyRewrites(
       end,
       existing
         ? `${pendingIds}, `
-        : `\nexport const __mf_remote_dependency_pending = Promise.all([${pendingIds}]);${usesReactRefresh ? IGNORE_PENDING_EXPORT_IN_REACT_REFRESH : ''}`
+        : `\nexport const __mf_remote_dependency_pending = Promise.all([${pendingIds}]);${pendingExportFooter}`
     );
   }
   return {
@@ -446,19 +462,24 @@ async function collectFromAST(
         });
       }
 
-      // ── export * from "remote/xxx" (unsupported) ──────────
+      // ── export * [as ns] from "remote/xxx" ─────────────────
       if (
         node.type === 'ExportAllDeclaration' &&
         node.source?.value &&
         isRemoteImport(node.source.value)
       ) {
         this.skip();
-        result.push({
-          kind: 'export-all',
-          source: node.source.value,
-          start: node.start,
-          end: node.end,
-        });
+        const { source, start, end, exported } = node;
+        const range = { source: source.value, start, end };
+        result.push(
+          exported
+            ? {
+                kind: 'reexport-namespace',
+                exported: code.slice(exported.start, exported.end),
+                ...range,
+              }
+            : { kind: 'export-all', ...range }
+        );
       }
 
       // ── dynamic imports: import("remote/xxx") ─────────────
@@ -623,12 +644,11 @@ function collectFromRegex(
 export function pluginRemoteNamedExports(options: NormalizedModuleFederationOptions): VitePlugin {
   const remoteNames = Object.keys(options.remotes);
   // A name such as `cart` is also part of ordinary identifiers, so match whole specifiers.
-  const remoteSpecifiers = remoteNames.map(
-    (name) => new RegExp(`['"\`]${escapeRegExp(name)}['"\`/]|${LOAD_REMOTE_TAG}`)
-  );
+  const remoteSpecifiers = remoteNames.length
+    ? [new RegExp(`['"\`](?:${remoteNames.map(escapeRegExp).join('|')})['"\`/]|${LOAD_REMOTE_TAG}`)]
+    : [];
   const waitsAtDynamicImports = options.shareStrategy === 'loaded-first';
   let remoteDependencyCache: RemoteDependencyCache = new Map();
-  let root = process.cwd();
   let viteConfig: ViteConfig;
   let usesReactRefresh = false;
 
@@ -639,7 +659,7 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
         if (source !== name) return false;
         // Mirror pluginProxyRemotes: a bare remote name inside node_modules only
         // resolves to a real package when one with that name is installed.
-        return !isNodeModulePath(importerId) || !getInstalledPackageEntry(source, { cwd: root });
+        return !isNodeModulePath(importerId) || !getInstalledPackageEntry(source);
       }) || source.includes(LOAD_REMOTE_TAG)
     );
   }
@@ -654,7 +674,6 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
       usesReactRefresh =
         config.command === 'serve' &&
         config.plugins.some(({ name }) => reactAdapter.pluginNames.includes(name));
-      root = config.root || process.cwd();
     },
     watchChange() {
       remoteDependencyCache = new Map();
@@ -739,7 +758,8 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
         }
         // Server and dev wrappers have recovery and HMR paths of their own.
         const isBuild = viteConfig?.command === 'build';
-        const isBrowserBuild = isBuild && !isServerBuildContext(this, viteConfig);
+        const isServer = isServerBuildContext(this, viteConfig);
+        const browserFooter = usesReactRefresh ? IGNORE_PENDING_EXPORT_IN_REACT_REFRESH : '';
         const { build } = this.environment?.config ?? viteConfig ?? {};
 
         const result = applyRewrites(
@@ -747,8 +767,8 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
           imports,
           id,
           !isBuild || Boolean(build?.sourcemap),
-          usesReactRefresh,
-          isBrowserBuild ? (source) => getRemoteImportCode(source, options) : undefined
+          isServer ? LOG_FAILED_REMOTES : browserFooter,
+          isBuild && !isServer ? (source) => getRemoteImportCode(source, options) : undefined
         );
         return result && { ...result, meta: { [dynamicRemotesMetaKey]: dynamicRemotes } };
       },

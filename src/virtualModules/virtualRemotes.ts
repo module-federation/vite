@@ -1,3 +1,4 @@
+import { createInstanceState } from '../utils/containerScope';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import type { RemoteConsumer } from '../utils/remoteConsumerTarget';
 import { toSafeJsLiteral } from '../utils/serializeRuntimeOptions';
@@ -20,7 +21,7 @@ import {
 import type { DevServer } from '../utils/viteTypes';
 import type { ShareStrategy } from '@module-federation/runtime/types';
 
-const cacheRemoteMap = new WeakMap<NormalizedModuleFederationOptions, Map<string, VirtualModule>>();
+const getRemoteModules = createInstanceState(() => new Map<string, VirtualModule>());
 const remoteModuleMetadata = new WeakMap<
   VirtualModule,
   {
@@ -39,13 +40,9 @@ export function getRemoteVirtualModule(
   enableSsrInit = false,
   consumer: RemoteConsumer = 'unified'
 ) {
-  let instanceCache = cacheRemoteMap.get(options);
-  if (!instanceCache) {
-    instanceCache = new Map();
-    cacheRemoteMap.set(options, instanceCache);
-  }
+  const remoteModules = getRemoteModules(options);
   const cacheKey = `${remote}__${environment.isBundled}__${options.shareStrategy}__${consumer}__${enableSsrInit ? 'ssr-init' : 'no-ssr-init'}`;
-  if (!instanceCache.has(cacheKey)) {
+  if (!remoteModules.has(cacheKey)) {
     // Environment API graphs must not share a virtual id. VirtualModule's
     // registry is process-global, so an SSR wrapper registered after a client
     // wrapper would otherwise replace it and make the browser receive server
@@ -56,9 +53,9 @@ export function getRemoteVirtualModule(
     const virtual = new VirtualModule(virtualName, LOAD_REMOTE_TAG, '.js', options.internalName);
     virtual.writeSync(generateRemotes(remote, options, environment, enableSsrInit, consumer));
     remoteModuleMetadata.set(virtual, { remote, enableSsrInit, consumer, options });
-    instanceCache.set(cacheKey, virtual);
+    remoteModules.set(cacheKey, virtual);
   }
-  return instanceCache.get(cacheKey)!;
+  return remoteModules.get(cacheKey)!;
 }
 
 export function invalidateServerRemote(
@@ -72,7 +69,7 @@ export function invalidateServerRemote(
   const moduleGraphs = Object.values(server.environments ?? {}).map((env) => env.moduleGraph);
 
   dropLoadedRemote(options.remotes[remoteAlias].entry);
-  for (const virtual of cacheRemoteMap.get(options)?.values() ?? []) {
+  for (const virtual of getRemoteModules(options).values()) {
     const { consumer, remote } = remoteModuleMetadata.get(virtual)!;
     const { registration } = getRuntimeRemote(remote, options);
     if (consumer !== 'server' || registration?.alias !== remoteAlias) continue;
@@ -114,31 +111,13 @@ export function refreshRemoteModuleForEnvironment(
   );
   return true;
 }
-// Per federation instance: { remote1: Set{remote1/App, remote1, remote1/Button} }
-const usedRemotesByOptions = new WeakMap<
-  NormalizedModuleFederationOptions,
-  Record<string, Set<string>>
->();
-const dynamicRemotesByOptions = new WeakMap<NormalizedModuleFederationOptions, Set<string>>();
-const staticRemotesByOptions = new WeakMap<NormalizedModuleFederationOptions, Set<string>>();
-const preloadRemotesByOptions = new WeakMap<NormalizedModuleFederationOptions, Set<string>>();
-const EMPTY_STATIC_REMOTES: ReadonlySet<string> = new Set();
-
-function recordUsedRemote(
-  map: Record<string, Set<string>>,
-  remoteKey: string,
-  remoteModule: string
-) {
-  ensureUsedRemoteKey(map, remoteKey).add(remoteModule);
-}
-
-function ensureUsedRemoteKey(map: Record<string, Set<string>>, remoteKey: string) {
-  if (!map[remoteKey]) map[remoteKey] = new Set();
-  return map[remoteKey];
-}
+/** { remote1: Set{remote1/App, remote1, remote1/Button} } */
+export const getUsedRemotesMap = createInstanceState(
+  () => Object.create(null) as Record<string, Set<string>>
+);
 
 export function ensureUsedRemote(remoteKey: string, options: NormalizedModuleFederationOptions) {
-  ensureUsedRemoteKey(getUsedRemotesMap(options), remoteKey);
+  return (getUsedRemotesMap(options)[remoteKey] ??= new Set());
 }
 
 export function addUsedRemote(
@@ -146,53 +125,27 @@ export function addUsedRemote(
   remoteModule: string,
   options: NormalizedModuleFederationOptions
 ) {
-  recordUsedRemote(getUsedRemotesMap(options), remoteKey, remoteModule);
-}
-export function getUsedRemotesMap(options: NormalizedModuleFederationOptions) {
-  let usedRemotes = usedRemotesByOptions.get(options);
-  if (!usedRemotes) {
-    usedRemotes = Object.create(null) as Record<string, Set<string>>;
-    usedRemotesByOptions.set(options, usedRemotes);
-  }
-  return usedRemotes;
+  ensureUsedRemote(remoteKey, options).add(remoteModule);
 }
 
+const getDynamicRemotes = createInstanceState(() => new Set<string>());
+const getStaticRemotes = createInstanceState(() => new Set<string>());
+export const getPreloadRemotes = createInstanceState(() => new Set<string>());
+
 export function markDynamicRemote(remote: string, options: NormalizedModuleFederationOptions) {
-  let remotes = dynamicRemotesByOptions.get(options);
-  if (!remotes) {
-    remotes = new Set();
-    dynamicRemotesByOptions.set(options, remotes);
-  }
-  remotes.add(remote);
+  getDynamicRemotes(options).add(remote);
 }
 
 export function markStaticRemote(remote: string, options: NormalizedModuleFederationOptions) {
-  let remotes = staticRemotesByOptions.get(options);
-  if (!remotes) {
-    remotes = new Set();
-    staticRemotesByOptions.set(options, remotes);
-  }
-  remotes.add(remote);
+  getStaticRemotes(options).add(remote);
 }
 
 export function markPreloadRemote(remote: string, options: NormalizedModuleFederationOptions) {
-  let remotes = preloadRemotesByOptions.get(options);
-  if (!remotes) {
-    remotes = new Set();
-    preloadRemotesByOptions.set(options, remotes);
-  }
-  remotes.add(remote);
-}
-
-export function getPreloadRemotes(options: NormalizedModuleFederationOptions): ReadonlySet<string> {
-  return preloadRemotesByOptions.get(options) ?? EMPTY_STATIC_REMOTES;
+  getPreloadRemotes(options).add(remote);
 }
 
 export function isDynamicOnlyRemote(remote: string, options: NormalizedModuleFederationOptions) {
-  return (
-    (dynamicRemotesByOptions.get(options)?.has(remote) ?? false) &&
-    !(staticRemotesByOptions.get(options)?.has(remote) ?? false)
-  );
+  return getDynamicRemotes(options).has(remote) && !getStaticRemotes(options).has(remote);
 }
 
 /**

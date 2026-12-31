@@ -88,6 +88,18 @@ describe('pluginRemoteNamedExports', () => {
       expect(ctx.parse).not.toHaveBeenCalled();
     });
 
+    it('matches quoted aliases literally, including a later alias with regex characters', async () => {
+      const plugin = pluginRemoteNamedExports({
+        ...OPTIONS,
+        remotes: { ...OPTIONS.remotes, 'a+b.shop': OPTIONS.remotes.remoteApp },
+      });
+      const ctx = { ...createContext(), parse: vi.fn(createContext().parse) };
+      await callTransform(plugin, ctx, 'import x from "aaabXshop/Foo"', '/src/app.js');
+      expect(ctx.parse).not.toHaveBeenCalled();
+      await callTransform(plugin, ctx, 'import x from "a+b.shop/Foo"', '/src/app.js');
+      expect(ctx.parse).toHaveBeenCalledOnce();
+    });
+
     it('skips when no remotes configured', async () => {
       const result = await transform(
         'import { foo } from "remoteApp/utils"',
@@ -153,7 +165,7 @@ describe('pluginRemoteNamedExports', () => {
       );
       expect(result).not.toContain('await ');
       expect(result).toContain('let foo;');
-      expect(result).toContain('if ("foo" in __mf_ns_0)');
+      expect(result).toContain('if (__mf_ns_0 && "foo" in __mf_ns_0)');
       expect(result).toContain('__mf_ns_0_pending.then(() =>');
       expect(result).not.toContain('const { foo: foo } = __mf_ns_0;');
       expect(result).not.toContain('import { foo }');
@@ -427,7 +439,7 @@ describe('pluginRemoteNamedExports', () => {
       );
       expect(result).not.toContain('await ');
       expect(result).toContain('__mf_re_');
-      expect(result).toContain('if ("foo" in __mf_ns_0)');
+      expect(result).toContain('if (__mf_ns_0 && "foo" in __mf_ns_0)');
       expect(result).not.toContain('let __mf_re_1 = __mf_ns_0["foo"]');
       expect(result).toContain('as foo');
     });

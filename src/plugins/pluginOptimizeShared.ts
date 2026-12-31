@@ -125,6 +125,7 @@ export default function pluginOptimizeShared(
           preparedShares.set(source, shareItem);
         });
         const isSharedDependency = bindContainerScope(isSharedPackageDependency);
+        const isCallable = bindContainerScope(exportsFunction);
         if (isRolldown) {
           optimizeDeps.rolldownOptions ??= {};
           const optimizerPlugins = [optimizeDeps.rolldownOptions.plugins ?? []].flat();
@@ -150,7 +151,7 @@ export default function pluginOptimizeShared(
 export * from ${source};
 const __mfDefault = __mfShared.default ?? __mfShared;
 export default __mfDefault;
-${exportsFunction(sourcePackage) ? `export { __mfDefault as 'module.exports' };` : ''}`;
+${isCallable(sourcePackage) ? `export { __mfDefault as 'module.exports' };` : ''}`;
             },
             resolveId(source, importer, resolveOptions?: { kind?: string }) {
               if (createViteEncodedIdPrefixRegExp('virtual:mf:').test(source)) {

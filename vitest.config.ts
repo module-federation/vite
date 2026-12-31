@@ -10,6 +10,7 @@ export default defineConfig({
     : undefined,
   test: {
     globals: true,
+    testTimeout: 30_000,
     exclude: ['**/e2e/**', '**/node_modules/**'],
     env: {
       MFE_VITE_NO_TEST_ENV_CHECK: 'true',

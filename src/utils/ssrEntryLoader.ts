@@ -93,8 +93,8 @@ interface SsrEntryLoaderState {
   vmStrategyModulePromise: Promise<typeof import('./ssrVmStrategy')> | undefined;
   /** Manifest URL → version key of the manifest the MF runtime last loaded. */
   manifestVersionKeys: Map<string, string>;
-  /** Federation instance → remote name → version the loaded container came from. */
-  remoteVersions: WeakMap<object, Map<string, LoadedRemoteVersion>>;
+  /** Loaded container → version it came from. */
+  remoteVersions: WeakMap<object, LoadedRemoteVersion>;
 }
 
 export const SSR_ENTRY_LOADER_STATE_KEY = Symbol.for('module-federation.vite.ssrEntryLoader.state');
@@ -489,6 +489,7 @@ interface SsrEntryCacheRecord {
 }
 
 interface LoadedRemoteVersion {
+  ssrEntry: string;
   manifestUrl: string;
   versionKey: string;
   checkedAt: number;
@@ -947,7 +948,10 @@ interface FederationRemoteLike {
 
 interface FederationInstanceLike {
   options?: { remotes?: FederationRemoteLike[] };
-  moduleCache?: Map<string, { remoteInfo?: { entry?: string } } | undefined>;
+  moduleCache?: Map<
+    string,
+    { remoteInfo?: { entry?: string }; remoteEntryExports?: object } | undefined
+  >;
   registerRemotes?: (remotes: FederationRemoteLike[], options?: { force?: boolean }) => void;
 }
 
@@ -973,19 +977,16 @@ function invalidateLoaderEntry(remoteEntryUrl: string): void {
   void invalidateRemoteCaches(remoteEntryUrl);
 }
 
-/**
- * Drop this loader's caches for both the configured entry and the entry the
- * runtime actually loaded (a manifest resolves to its `.ssr.js`).
- */
-function invalidateLoadedRemote(
+/** The configured entry of a remote, and the ones that the runtime and this loader resolved it to. */
+function getRemoteEntryUrls(
   instance: FederationInstanceLike,
   remote: FederationRemoteLike
-): void {
-  const loadedEntry = instance.moduleCache?.get(remote.name)?.remoteInfo?.entry;
-  for (const url of new Set([remote.entry, loadedEntry])) {
-    if (url) invalidateLoaderEntry(url);
-  }
-  loaderState.remoteVersions.get(instance)?.delete(remote.name);
+): Set<string> {
+  const loaded = instance.moduleCache?.get(remote.name);
+  const container = loaded?.remoteEntryExports;
+  const ssrEntry = container && loaderState.remoteVersions.get(container)?.ssrEntry;
+  const urls = [remote.entry, loaded?.remoteInfo?.entry, ssrEntry];
+  return new Set(urls.filter((url) => url !== undefined));
 }
 
 /**
@@ -997,23 +998,24 @@ export function dropLoadedRemote(entry: string): void {
   for (const instance of getFederationInstances()) {
     for (const remote of instance.options?.remotes ?? []) {
       if (remote.entry !== entry) continue;
-      invalidateLoadedRemote(instance, remote);
+      for (const url of getRemoteEntryUrls(instance, remote)) invalidateLoaderEntry(url);
       instance.moduleCache?.delete(remote.name);
     }
   }
 }
 
 /**
- * Reset one remote end to end: this loader's caches, then runtime-core's
- * container, module and snapshot state through its public
- * `registerRemotes(..., { force: true })`, so the next `loadRemote` re-reads
- * the manifest and re-emits `loadEntry`.
+ * Reset one remote end to end: this loader's caches for both the configured
+ * entry and the entry the runtime actually loaded (a manifest resolves to its
+ * `.ssr.js`), then runtime-core's container, module and snapshot state through
+ * its public `registerRemotes(..., { force: true })`, so the next `loadRemote`
+ * re-reads the manifest and re-emits `loadEntry`.
  */
 function refreshRuntimeRemote(
   instance: FederationInstanceLike,
   remote: FederationRemoteLike
 ): void {
-  invalidateLoadedRemote(instance, remote);
+  for (const url of getRemoteEntryUrls(instance, remote)) invalidateLoaderEntry(url);
   if (typeof instance.registerRemotes === 'function') {
     instance.registerRemotes([remote], { force: true });
   } else {
@@ -1040,14 +1042,8 @@ export function revalidate(remoteEntryUrl?: string): void {
     let matched = false;
     for (const instance of instances) {
       for (const remote of [...(instance.options?.remotes ?? [])]) {
-        const loadedEntry = instance.moduleCache?.get(remote.name)?.remoteInfo?.entry;
-        if (
-          remote.name !== remoteEntryUrl &&
-          remote.entry !== remoteEntryUrl &&
-          loadedEntry !== remoteEntryUrl
-        ) {
-          continue;
-        }
+        const names = [remote.name, remote.alias, ...getRemoteEntryUrls(instance, remote)];
+        if (!names.includes(remoteEntryUrl)) continue;
         matched = true;
         refreshRuntimeRemote(instance, remote);
       }
@@ -1103,11 +1099,11 @@ function matchRemoteForRequest(
  * `maxAgeMs` check on the request path. runtime-core serves a loaded remote
  * from its own caches and never emits `loadEntry` again, so the check cannot
  * live in `loadEntry` alone: re-read the remote's manifest once it is older
- * than `maxAgeMs` and reset that remote when its version key changed.
+ * than `maxAgeMs` and reset that remote when its version key changed. The
+ * runtime loads a container once for all instances, so reset it in all of them.
  */
 async function checkRemoteVersion(
-  instance: FederationInstanceLike,
-  remote: FederationRemoteLike,
+  container: object,
   loaded: LoadedRemoteVersion,
   options: ResolvedLoaderOptions
 ): Promise<void> {
@@ -1119,7 +1115,12 @@ async function checkRemoteVersion(
   loaded.checkedAt = Date.now();
   // Unreachable or invalid manifest: keep serving the version already loaded.
   if (!manifest || computeManifestVersionKey(manifest) === loaded.versionKey) return;
-  refreshRuntimeRemote(instance, remote);
+  for (const instance of getFederationInstances()) {
+    for (const remote of [...(instance.options?.remotes ?? [])]) {
+      if (instance.moduleCache?.get(remote.name)?.remoteEntryExports === container)
+        refreshRuntimeRemote(instance, remote);
+    }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -1942,14 +1943,10 @@ export default function ssrEntryLoaderPlugin(options: SsrEntryLoaderOptions = {}
       const versionKey =
         versionHint ??
         (ssrEntry.versionKey.startsWith(UNVERSIONED) ? undefined : ssrEntry.versionKey);
-      if (instance && configured?.entry && versionKey) {
-        let versions = loaderState.remoteVersions.get(instance);
-        if (!versions) {
-          versions = new Map();
-          loaderState.remoteVersions.set(instance, versions);
-        }
-        versions.set(remoteInfo.name, {
+      if (configured?.entry && versionKey) {
+        loaderState.remoteVersions.set(mod, {
           manifestUrl: getManifestUrl(configured.entry),
+          ssrEntry: ssrEntry.url,
           versionKey,
           checkedAt: Date.now(),
         });
@@ -1974,13 +1971,12 @@ export default function ssrEntryLoaderPlugin(options: SsrEntryLoaderOptions = {}
         return args;
       }
       const instance = args.origin as FederationInstanceLike;
-      const versions = loaderState.remoteVersions.get(instance);
-      if (!versions?.size) return args;
       const remote = matchRemoteForRequest(instance.options?.remotes, args.id);
-      const loaded = remote && versions.get(remote.name);
-      if (!remote || !loaded) return args;
+      const container = remote && instance.moduleCache?.get(remote.name)?.remoteEntryExports;
+      const loaded = container && loaderState.remoteVersions.get(container);
+      if (!loaded) return args;
       if (!loaded.checking && Date.now() - loaded.checkedAt < maxAgeMs) return args;
-      loaded.checking ??= checkRemoteVersion(instance, remote, loaded, resolved).finally(() => {
+      loaded.checking ??= checkRemoteVersion(container, loaded, resolved).finally(() => {
         loaded.checking = undefined;
       });
       await loaded.checking;

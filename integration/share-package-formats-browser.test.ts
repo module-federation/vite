@@ -1,3 +1,4 @@
+import { rolldownVersion } from 'vite';
 import { describe, expect, it } from 'vitest';
 import { createFederationTest } from './helpers/federation';
 import { nodeModules } from './helpers/react';
@@ -191,3 +192,23 @@ describe.each([
     await expect.poll(() => page.innerText('body'), { timeout: 15_000 }).toBe('2.0.0');
   }, 30_000);
 });
+
+it.skipIf(!rolldownVersion)(
+  'dev: a CommonJS package can call a shared function',
+  async () => {
+    const { devApp, open } = await createFederationTest();
+    const host = await devApp({
+      files: {
+        ...kit({ main: 'commonjs.js' }),
+        ...pkg('commonjs-user', {}, { 'index.js': `module.exports = require('kit')();` }),
+        'main.js': `import text from 'commonjs-user'; document.body.textContent = text;`,
+      },
+      federation: { name: 'host', shared: ['kit'] },
+    });
+
+    const { page } = await open(host);
+
+    await expect.poll(() => page.innerText('body'), { timeout: 15_000 }).toBe('CommonJS');
+  },
+  30_000
+);

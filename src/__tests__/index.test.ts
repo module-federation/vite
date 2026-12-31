@@ -9,7 +9,6 @@ import {
   type ResolvedConfig,
   type Rollup,
   type UserConfig,
-  type ViteBuilder,
 } from 'vite';
 import { afterAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { createTempProject, pkg, writeFiles } from '../utils/__tests__/tempProject';
@@ -158,18 +157,6 @@ function getFixPreloadPluginWithManifest(manifest: PluginManifestOptions): Feder
   ).find((entry) => entry.name === 'module-federation-fix-preload');
 
   if (!plugin) throw new Error('module-federation-fix-preload plugin not found');
-  return plugin;
-}
-
-function getVinextFixRscPreloadAsPlugin(): FederationPlugin {
-  const plugin = (
-    federation({
-      name: 'host',
-      filename: 'remoteEntry.js',
-    }) as Plugin[]
-  ).find((entry) => entry.name === 'module-federation-vinext-fix-rsc-preload-as');
-
-  if (!plugin) throw new Error('module-federation-vinext-fix-rsc-preload-as plugin not found');
   return plugin;
 }
 
@@ -331,20 +318,6 @@ function applyResolvedConfig(
     {} as MinimalPluginContextWithoutEnvironment,
     { command, root: process.cwd() } as ResolvedConfig
   );
-}
-
-async function runBuildApp(
-  plugin: FederationPlugin,
-  ctx: MinimalPluginContextWithoutEnvironment,
-  builder: ViteBuilder
-): Promise<void> {
-  const hook = plugin.buildApp;
-  if (!hook) throw new Error(`${plugin.name} buildApp hook not found`);
-  if (typeof hook === 'function') {
-    await hook.call(ctx, builder);
-    return;
-  }
-  await hook.handler.call(ctx, builder);
 }
 
 function runGenerateBundle(
@@ -1192,6 +1165,7 @@ describe('module-federation-esm-shims', () => {
   };
 
   // Resolves the isolated preload-helper group installed on an output.
+  const vite8 = { meta: { viteVersion: '8.0.0' } } as ConfigPluginContext;
   const preloadHelperGroup = (output: any): any => {
     const groups = output?.codeSplitting?.groups;
     return Array.isArray(groups)
@@ -1199,7 +1173,7 @@ describe('module-federation-esm-shims', () => {
       : undefined;
   };
 
-  it('removes codeSplitting false, warns once, and installs bundler-appropriate isolation', () => {
+  it('removes codeSplitting false, warns, and installs bundler-appropriate isolation', () => {
     const plugin = getEsmShimsPlugin();
     const runtimeInitId = getRuntimeInitStatusImportId(getNormalizeModuleFederationOptions());
     const config: any = {
@@ -1210,6 +1184,7 @@ describe('module-federation-esm-shims', () => {
     };
 
     runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
 
     // Rollup (Vite 5–7) gets `manualChunks` and never `codeSplitting` (which Rollup
     // rejects as an unknown output option).
@@ -1221,13 +1196,13 @@ describe('module-federation-esm-shims', () => {
     // Rolldown (Vite 8+) gets the `codeSplitting` groups and no `manualChunks`.
     expect(Array.isArray(config.build.rolldownOptions.output.codeSplitting.groups)).toBe(true);
     expect(config.build.rolldownOptions.output.manualChunks).toBeUndefined();
-    expect(mfWarn).toHaveBeenCalledTimes(1);
+    expect(mfWarn).toHaveBeenCalledTimes(2);
   });
 
   it('groups the configured runtime entry with its helpers and the preload helper in a Rolldown build', () => {
     const plugin = getEsmShimsPlugin({ react: {} });
     const config: any = { build: {} };
-    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
 
     const { groups } = config.build.rolldownOptions.output.codeSplitting;
     const { test } = groups.find((g: any) => g.name === 'mf-runtime');
@@ -1248,6 +1223,7 @@ describe('module-federation-esm-shims', () => {
     const config: any = { build: { rolldownOptions: { output: {} } } };
 
     runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
 
     const name = federationNameFn(config.build.rolldownOptions.output);
     // No fallback in the wrapper: nothing to isolate, so the bundler decides.
@@ -1274,6 +1250,7 @@ describe('module-federation-esm-shims', () => {
     const config: any = { build: { rolldownOptions: { output: {} } } };
 
     runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
 
     const name = federationNameFn(config.build.rolldownOptions.output);
     expect(name('virtual:mf:host__loadShare__react__loadShare__.js')).toBe('loadShare-eager');
@@ -1316,7 +1293,7 @@ describe('module-federation-esm-shims', () => {
       },
     };
 
-    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
 
     const groups = config.build.rolldownOptions.output.codeSplitting.groups;
     // User's group survives with its original priority.
@@ -1337,7 +1314,7 @@ describe('module-federation-esm-shims', () => {
     expect(mfWarn).not.toHaveBeenCalled();
 
     // Running config() again neither duplicates groups nor drops the user group.
-    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
     const groupsAfterRerun = config.build.rolldownOptions.output.codeSplitting.groups;
     expect(groupsAfterRerun).toHaveLength(4);
     expect(groupsAfterRerun.filter((g: any) => g.name === 'resource-bindings')).toHaveLength(1);
@@ -1397,7 +1374,7 @@ describe('module-federation-esm-shims', () => {
       },
     };
 
-    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
 
     const groups = config.build.rolldownOptions.output.codeSplitting.groups;
     const federationGroup = groups.find((g: any) => typeof g?.name === 'function');
@@ -1427,7 +1404,7 @@ describe('module-federation-esm-shims', () => {
       },
     };
 
-    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
 
     const groups = config.build.rolldownOptions.output.codeSplitting.groups;
     // The name collision no longer drops the user group.
@@ -1447,7 +1424,7 @@ describe('module-federation-esm-shims', () => {
 
     // Re-running config() drops the previous federation group (by identity) rather
     // than mistaking it for a user group, so counts stay stable.
-    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
     const rerun = config.build.rolldownOptions.output.codeSplitting.groups;
     expect(rerun.filter((g: any) => g.test?.source === 'custom-preload-marker')).toHaveLength(1);
     expect(rerun.filter((g: any) => g.name === 'vite-preload-helper')).toHaveLength(2);
@@ -1473,6 +1450,7 @@ describe('module-federation-esm-shims', () => {
     };
 
     runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
 
     // Rollup output (Vite 5–7): federation modules are claimed first and never
     // reach the user's function.
@@ -1556,6 +1534,7 @@ describe('module-federation-esm-shims', () => {
     };
 
     runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
 
     const moduleInfo = (info: object) => ({
       isEntry: false,
@@ -1723,7 +1702,7 @@ describe('module-federation-esm-shims', () => {
       },
     };
 
-    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
+    runConfig(plugin, vite8, config, { command: 'build', mode: 'test' });
 
     const out0 = config.build.rolldownOptions.output[0];
     const out1 = config.build.rolldownOptions.output[1];
@@ -1757,110 +1736,6 @@ describe('module-federation-esm-shims', () => {
     const warnCountAfterFirstRun = mfWarn.mock.calls.length;
     runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
     expect(mfWarn).toHaveBeenCalledTimes(warnCountAfterFirstRun);
-  });
-
-  it('reapplies patched rolldown output in buildApp after Vite overwrites it', async () => {
-    const plugin = getEsmShimsPlugin();
-    const config: any = {
-      build: {
-        rolldownOptions: {
-          output: {
-            entryFileNames: 'static/js/[name]-[hash].js',
-            chunkFileNames: 'static/js/[name]-[hash].js',
-            assetFileNames: 'static/[ext]/[name]-[hash].[ext]',
-          },
-        },
-      },
-    };
-
-    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
-
-    const overwrittenOutput = {
-      entryFileNames: 'assets/[name].js',
-      chunkFileNames: 'assets/[name]-[hash].js',
-      assetFileNames: 'assets/[name]-[hash][extname]',
-      minify: false,
-      sourcemap: true,
-    };
-
-    const environment = {
-      getRolldownOptions: vi.fn(async () => ({
-        output: overwrittenOutput,
-      })),
-    };
-
-    await runBuildApp(
-      plugin,
-      {} as MinimalPluginContextWithoutEnvironment,
-      {
-        environments: {
-          client: environment,
-        },
-      } as unknown as ViteBuilder
-    );
-
-    const restoredOptions = await environment.getRolldownOptions();
-
-    expect(restoredOptions.output.entryFileNames).toBe('static/js/[name]-[hash].js');
-    expect(restoredOptions.output.chunkFileNames).toBe('static/js/[name]-[hash].js');
-    expect(restoredOptions.output.assetFileNames).toBe('static/[ext]/[name]-[hash].[ext]');
-    expect(restoredOptions.output.minify).toBe(false);
-    expect(restoredOptions.output.sourcemap).toBe(true);
-  });
-
-  it('reapplies patched rolldown output for output arrays in buildApp', async () => {
-    const plugin = getEsmShimsPlugin();
-    const config: any = {
-      build: {
-        rolldownOptions: {
-          output: [
-            {
-              entryFileNames: 'static/js/[name]-[hash].js',
-            },
-            {
-              chunkFileNames: 'static/chunks/[name]-[hash].js',
-              assetFileNames: 'static/assets/[name]-[hash].[ext]',
-            },
-          ],
-        },
-      },
-    };
-
-    runConfig(plugin, {} as ConfigPluginContext, config, { command: 'build', mode: 'test' });
-
-    const environment = {
-      getRolldownOptions: vi.fn(async () => ({
-        output: [
-          {
-            entryFileNames: 'assets/[name].js',
-            minify: false,
-          },
-          {
-            chunkFileNames: 'assets/[name]-[hash].js',
-            assetFileNames: 'assets/[name]-[hash][extname]',
-            sourcemap: true,
-          },
-        ],
-      })),
-    };
-
-    await runBuildApp(
-      plugin,
-      {} as MinimalPluginContextWithoutEnvironment,
-      {
-        environments: {
-          client: environment,
-        },
-      } as unknown as ViteBuilder
-    );
-
-    const restoredOptions = await environment.getRolldownOptions();
-
-    expect(restoredOptions.output[0].entryFileNames).toBe('static/js/[name]-[hash].js');
-    expect(restoredOptions.output[0].minify).toBe(false);
-    expect(restoredOptions.output[1].chunkFileNames).toBe('static/chunks/[name]-[hash].js');
-    expect(restoredOptions.output[1].assetFileNames).toBe('static/assets/[name]-[hash].[ext]');
-    expect(restoredOptions.output[1].sourcemap).toBe(true);
   });
 });
 
@@ -4872,36 +4747,6 @@ describe('module-federation-fix-preload', () => {
 
     expect((bundle['preload-helper-abc.js'] as Rollup.OutputChunk).code).toContain(
       'new URL(e,import.meta.url).href'
-    );
-  });
-});
-
-describe('module-federation-vinext-fix-rsc-preload-as', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    hasPackageDependencyMock.mockImplementation(
-      (dependency: string): boolean => dependency === 'vinext'
-    );
-  });
-
-  it('normalizes stylesheet RSC preload hints to style', () => {
-    const plugin = getVinextFixRscPreloadAsPlugin();
-    const bundle = {
-      'assets/index.js': createChunk(
-        'assets/index.js',
-        'function mn(t,n,r,e,i,o){switch(e){case 72:switch(r=i[0],i=i.slice(1),t=JSON.parse(i,t._fromJSON),i=kt.d,r){case"L":r=t[0],e=t[1],t.length===3?i.L(r,e,t[2]):i.L(r,e);break}}}'
-      ),
-    };
-
-    runGenerateBundle(
-      plugin,
-      {} as Rollup.PluginContext,
-      {} as Rollup.NormalizedOutputOptions,
-      bundle as unknown as Rollup.OutputBundle
-    );
-
-    expect((bundle['assets/index.js'] as Rollup.OutputChunk).code).toContain(
-      'e==="stylesheet"&&(e="style")'
     );
   });
 });

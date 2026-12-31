@@ -1,11 +1,11 @@
 import VirtualModule from '../utils/VirtualModule';
+import { createInstanceState } from '../utils/containerScope';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import { SERVER_ENV_GUARD } from '../utils/ssrCapabilities';
 import { isReactServerConditions } from '../utils/sharedExportConditions';
 import { toSafeJsLiteral } from '../utils/serializeRuntimeOptions';
 import { getFederationScopeKey } from './virtualModuleScope';
 
-const runtimeInitModules = new WeakMap<NormalizedModuleFederationOptions, VirtualModule>();
 const MODULE_CACHE_GLOBAL_KEY = '__mf_module_cache__';
 const REACT_SERVER_MODULE_CACHE_GLOBAL_KEY = '__mf_module_cache_react_server__';
 export const MODULE_CACHE_SHARE_SCOPE_KEY = 'module-federation.vite-module-cache';
@@ -16,19 +16,9 @@ export function getModuleCacheGlobalKey(exportConditions?: readonly string[]) {
     : MODULE_CACHE_GLOBAL_KEY;
 }
 
-function getRuntimeInitModule(options: NormalizedModuleFederationOptions) {
-  let runtimeInitModule = runtimeInitModules.get(options);
-  if (!runtimeInitModule) {
-    runtimeInitModule = new VirtualModule(
-      'runtimeInit',
-      '__mf_v__',
-      '',
-      getFederationScopeKey(options)
-    );
-    runtimeInitModules.set(options, runtimeInitModule);
-  }
-  return runtimeInitModule;
-}
+const getRuntimeInitModule = createInstanceState(
+  (options) => new VirtualModule('runtimeInit', '__mf_v__', '', getFederationScopeKey(options))
+);
 
 export function getRuntimeInitStatusImportId(options: NormalizedModuleFederationOptions) {
   return getRuntimeInitModule(options).getImportId();
@@ -179,14 +169,19 @@ globalThis[globalKey].moduleCache.remote ||= {};
 `;
 }
 
-export function getRuntimeModuleCacheBootstrapCode(exportConditions?: readonly string[]) {
+export function getRuntimeModuleCacheBootstrapCode(
+  exportConditions?: readonly string[],
+  trackPendingLoads = false
+) {
   return `
 const __mfCacheGlobalKey = ${toSafeJsLiteral(getModuleCacheGlobalKey(exportConditions))};
 globalThis[__mfCacheGlobalKey] ||= { share: {}, remote: {} };
 globalThis[__mfCacheGlobalKey].share ||= {};
 globalThis[__mfCacheGlobalKey].remote ||= {};
 const __mfModuleCache = globalThis[__mfCacheGlobalKey];
-const __mfTrackPendingShareLoad = (promise) => {
+${
+  trackPendingLoads
+    ? `const __mfTrackPendingShareLoad = (promise) => {
   const pendingShareLoads = (__mfModuleCache.pendingShareLoads ||= []);
   pendingShareLoads.push(promise);
   const cleanup = () => {
@@ -195,7 +190,9 @@ const __mfTrackPendingShareLoad = (promise) => {
   };
   void promise.then(cleanup, cleanup);
   return promise;
-};
+};`
+    : ''
+}
 for (const __mfShareKey of Object.keys(__mfModuleCache.share)) {
   if (__mfShareKey.startsWith("default:")) {
     const __mfLegacyShareKey = __mfShareKey.slice("default:".length);

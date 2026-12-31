@@ -6,11 +6,7 @@ import type { IncomingMessage, ServerResponse } from 'http';
 import * as path from 'node:path';
 import { createServer, version as viteVersion, type Plugin, type ResolvedConfig } from 'vite';
 import { resolveHashPlaceholderFileName } from '../utils/buildPaths';
-import {
-  bindContainerScope,
-  runInContainerScope,
-  type ContainerScope,
-} from '../utils/containerScope';
+import { bindHook, runInContainerScope, type ContainerScope } from '../utils/containerScope';
 import { onServerClose, watchFileEvents } from '../utils/devServerHost';
 import { resolveLocalRemoteStack } from '../utils/localRemoteStack';
 import { LOCAL_REMOTE_PATH } from '../utils/localRemoteUrl';
@@ -86,14 +82,10 @@ function toObject<T>(value: T): Partial<Extract<T, object>> {
  */
 function bindResolveIdHooks(plugins: readonly Plugin[]) {
   plugins.forEach((plugin, index) => {
-    const { resolveId } = plugin;
-    if (!resolveId) return;
+    if (!plugin.resolveId) return;
     // Leaves the plugin itself alone, because several configs can share one instance.
     (plugins as Plugin[])[index] = Object.assign(Object.create(plugin), {
-      resolveId:
-        typeof resolveId === 'function'
-          ? bindContainerScope(resolveId)
-          : { ...resolveId, handler: bindContainerScope(resolveId.handler) },
+      resolveId: bindHook(plugin.resolveId),
     });
   });
 }

@@ -16,18 +16,19 @@ it.skipIf(viteVersion.startsWith('5.'))(
       nodeModules,
       files: {
         'main.js': '',
-        'Counter.js': `
+        'counter/index.js': `export { default } from './Counter.js';`,
+        'counter/Counter.js': `
           import { createElement, useState } from 'react';
           export default function Counter({ start }) {
             const [count, setCount] = useState(start);
             return createElement('button', { onClick: () => setCount(count + 1) }, count);
           }`,
-        'entry-server.js': `export { default } from './Counter.js';`,
+        'entry-server.js': `export { default } from './counter';`,
       },
       federation: {
         name: 'shop',
         manifest: true,
-        exposes: { './Counter': './Counter.js' },
+        exposes: { './Counter': './counter' },
         experiments: { ssrMode: 'ISLAND' },
       },
       viteConfig: { ssr: { noExternal: true } },
