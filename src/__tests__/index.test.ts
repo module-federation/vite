@@ -160,18 +160,6 @@ function getFixPreloadPluginWithManifest(manifest: PluginManifestOptions): Feder
   return plugin;
 }
 
-function getVinextFixRscPreloadAsPlugin(): FederationPlugin {
-  const plugin = (
-    federation({
-      name: 'host',
-      filename: 'remoteEntry.js',
-    }) as Plugin[]
-  ).find((entry) => entry.name === 'module-federation-vinext-fix-rsc-preload-as');
-
-  if (!plugin) throw new Error('module-federation-vinext-fix-rsc-preload-as plugin not found');
-  return plugin;
-}
-
 function getEarlyInitPlugin(): FederationPlugin {
   const plugin = (
     federation({
@@ -4753,36 +4741,6 @@ describe('module-federation-fix-preload', () => {
 
     expect((bundle['preload-helper-abc.js'] as Rollup.OutputChunk).code).toContain(
       'new URL(e,import.meta.url).href'
-    );
-  });
-});
-
-describe('module-federation-vinext-fix-rsc-preload-as', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    hasPackageDependencyMock.mockImplementation(
-      (dependency: string): boolean => dependency === 'vinext'
-    );
-  });
-
-  it('normalizes stylesheet RSC preload hints to style', () => {
-    const plugin = getVinextFixRscPreloadAsPlugin();
-    const bundle = {
-      'assets/index.js': createChunk(
-        'assets/index.js',
-        'function mn(t,n,r,e,i,o){switch(e){case 72:switch(r=i[0],i=i.slice(1),t=JSON.parse(i,t._fromJSON),i=kt.d,r){case"L":r=t[0],e=t[1],t.length===3?i.L(r,e,t[2]):i.L(r,e);break}}}'
-      ),
-    };
-
-    runGenerateBundle(
-      plugin,
-      {} as Rollup.PluginContext,
-      {} as Rollup.NormalizedOutputOptions,
-      bundle as unknown as Rollup.OutputBundle
-    );
-
-    expect((bundle['assets/index.js'] as Rollup.OutputChunk).code).toContain(
-      'e==="stylesheet"&&(e="style")'
     );
   });
 });

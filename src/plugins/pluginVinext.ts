@@ -9,7 +9,6 @@ import * as path from 'node:path';
 import { pathToFileURL } from 'url';
 import { hasPackageDependency } from '../utils/packageUtils';
 import type { VitePlugin } from '../utils/viteTypes';
-import { isOutputChunk } from '../utils/bundleHelpers';
 
 function normalizeVinextRscPreloadHints(code: string): string {
   return code
@@ -79,18 +78,20 @@ export function pluginVinextRscPreload(): VitePlugin {
         next();
       });
     },
-    generateBundle(_, bundle, _isWrite) {
-      if (!hasPackageDependency('vinext')) return;
+    transform: {
+      cache: true,
+      filter: { code: 'case "L":' },
+      handler(code) {
+        if (!hasPackageDependency('vinext')) return;
 
-      for (const chunk of Object.values(bundle)) {
-        if (!isOutputChunk(chunk)) continue;
-        if (!chunk.code.includes('case"L"')) continue;
-
-        chunk.code = chunk.code.replace(
-          /case"L":(\w+)=(\w+)\[0\],(\w+)=\2\[1\],\2\.length===3\?(\w+)\.L\(\1,\3,\2\[2\]\):\4\.L\(\1,\3\)/g,
-          'case"L":$1=$2[0],$3=$2[1],$3==="stylesheet"&&($3="style"),$2.length===3?$4.L($1,$3,$2[2]):$4.L($1,$3)'
-        );
-      }
+        return {
+          code: code.replace(
+            /(case "L":\s*\w+ = (\w+)\[0\];\s*(?:var )?(\w+) = \2\[1\];)/g,
+            '$1 $3 === "stylesheet" && ($3 = "style");'
+          ),
+          map: null,
+        };
+      },
     },
   };
 }
