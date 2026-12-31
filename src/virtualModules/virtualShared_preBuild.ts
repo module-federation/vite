@@ -96,6 +96,15 @@ function getDefaultOrNamespaceExpression(namespace: string): string {
   return `Reflect.get(${namespace}, "default") ?? ${namespace}`;
 }
 
+function getPreBuildDefaultExport(namespace: string, isBundled = true): string {
+  const defaultExport = getDefaultOrNamespaceExpression(namespace);
+  if (isBundled) return `export default ${defaultExport};`;
+  // In dev, but not in builds, Vite 8 treats virtual modules as ES module files, which get the whole
+  // `module.exports` as the default import, even if the package was compiled from ESM.
+  return `const __mfDefault = ${defaultExport};
+    export default (__mfDefault.__esModule && __mfDefault.default) || __mfDefault;`;
+}
+
 function getSharedCacheDescriptorLiteral(pkg: string, shareItem: CacheDescriptorShare): string {
   return JSON.stringify(getSharedCacheDescriptor(pkg, shareItem));
 }
@@ -996,7 +1005,7 @@ type ProcessWithActiveHandles = NodeJS.Process & {
  * rather than failing the build. Side effects that are not handles (an exit
  * listener, a global mutation) are still not contained.
  */
-function getRequiredNamedExports(specifier: string): string[] | undefined {
+function readRequiredModule<T>(specifier: string, read: (mod: object) => T): T | undefined {
   const getActiveHandles = (process as ProcessWithActiveHandles)._getActiveHandles;
   const handlesBeforeRequire =
     typeof getActiveHandles === 'function' ? new Set(getActiveHandles.call(process)) : undefined;
@@ -1005,11 +1014,7 @@ function getRequiredNamedExports(specifier: string): string[] | undefined {
     const mod = createRequire(pathToFileURL(projectPackageJson))(
       resolveModulePath(specifier, projectPackageJson)
     );
-    const runtimeNamedKeys = Object.keys(mod).filter(
-      (key) => key !== 'default' && key !== '__esModule'
-    );
-    if (runtimeNamedKeys.some((key) => !isValidEsmExportName(key))) return undefined;
-    return runtimeNamedKeys;
+    return read(mod);
   } catch {
     return undefined;
   } finally {
@@ -1023,6 +1028,18 @@ function getRequiredNamedExports(specifier: string): string[] | undefined {
       }
     }
   }
+}
+
+function getRequiredNamedExports(specifier: string): string[] | undefined {
+  return readRequiredModule(specifier, (mod) => {
+    const names = Object.keys(mod).filter((key) => key !== 'default' && key !== '__esModule');
+    return names.every(isValidEsmExportName) ? names : undefined;
+  });
+}
+
+export function exportsFunction(pkg: string): boolean {
+  const entry = getInstalledPackageEntry(pkg, { resolveSubpathWithRequire: false });
+  return readRequiredModule(entry ?? pkg, (mod) => typeof mod === 'function') ?? false;
 }
 
 function getPackageNamedExports(
@@ -1711,7 +1728,8 @@ export function writePreBuildLibPath(
   options: NormalizedModuleFederationOptions,
   exportConditions?: string[]
 ) {
-  const { preBuildCacheMap, preBuildShareItemMap } = getSharedVirtualModuleState(options);
+  const { isBundled, preBuildCacheMap, preBuildShareItemMap } =
+    getSharedVirtualModuleState(options);
   if (!preBuildCacheMap[pkg]) {
     preBuildCacheMap[pkg] = createScopedSharedVirtualModule(pkg, PREBUILD_TAG, options);
   }
@@ -1798,7 +1816,7 @@ export function writePreBuildLibPath(
     ${declarations}
     ${namedExportLine}
     ${liveExportLine}
-    export default ${getDefaultOrNamespaceExpression('__mfPrebuildNamespace')};
+    ${getPreBuildDefaultExport('__mfPrebuildNamespace', isBundled)}
   `,
       true
     );
@@ -1808,7 +1826,7 @@ export function writePreBuildLibPath(
     `
     import * as __mfPrebuildExports from ${escapeGeneratedStringLiteral(importSource)};
     export * from ${escapeGeneratedStringLiteral(importSource)};
-    export default ${getDefaultOrNamespaceExpression('__mfPrebuildExports')};
+    ${getPreBuildDefaultExport('__mfPrebuildExports', isBundled)}
   `,
     true
   );

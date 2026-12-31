@@ -33,6 +33,7 @@ import { createViteEncodedIdPrefixRegExp } from '../utils/VirtualModule';
 import { LOAD_SHARE_TAG } from '../virtualModules';
 import { addUsedShares } from '../virtualModules/virtualRemoteEntry';
 import {
+  exportsFunction,
   getLoadShareModulePath,
   writeLoadShareModule,
   writePreBuildLibPath,
@@ -43,10 +44,6 @@ import { getClientEnvironment } from '../virtualModules/targetEnvironment';
 
 function isSharedResolverInternalImporter(importer: string | undefined): boolean {
   return !!importer && (importer.includes(LOAD_SHARE_TAG) || importer.includes('__prebuild__'));
-}
-
-function isCommonJsImporter(importer: string | undefined): boolean {
-  return !!importer && (importer.endsWith('.cjs') || importer.includes('/cjs/'));
 }
 
 function isReactDomSelfReference(source: string, importer: string | undefined): boolean {
@@ -149,15 +146,11 @@ export default function pluginOptimizeShared(
               // The raw id is external to the optimizer, then resolved by the
               // federation virtual-module plugin when the file is served.
               const source = JSON.stringify(loadSharePath);
-              return (
-                'import * as __mfShared from ' +
-                source +
-                ';\n' +
-                'export * from ' +
-                source +
-                ';\n' +
-                'export default __mfShared.default ?? __mfShared;'
-              );
+              return `import * as __mfShared from ${source};
+export * from ${source};
+const __mfDefault = __mfShared.default ?? __mfShared;
+export default __mfDefault;
+${exportsFunction(sourcePackage) ? `export { __mfDefault as 'module.exports' };` : ''}`;
             },
             resolveId(source, importer, resolveOptions?: { kind?: string }) {
               if (createViteEncodedIdPrefixRegExp('virtual:mf:').test(source)) {
@@ -176,43 +169,12 @@ export default function pluginOptimizeShared(
               )
                 return;
               if (isAssetLikeImport(source)) return;
-              const shareItem = shared[key];
-              const isReactSingleton =
-                source === 'react' && key === 'react' && shareItem.shareConfig.singleton === true;
-              const isReactRequire =
-                resolveOptions?.kind?.startsWith('require') && isReactSingleton;
-              const isReactDomRequire =
-                resolveOptions?.kind?.startsWith('require') &&
-                isReactDomSelfReference(source, importer);
-              // The package's own CommonJS files must not reach the local copy of an
-              // `import: false` share.
-              const isConsumeOnlySelfReference =
-                shareItem.shareConfig.import === false && importerPackage === getPackageName(key);
-              const isConsumeOnlyRequire =
-                resolveOptions?.kind?.startsWith('require') && isConsumeOnlySelfReference;
-              if (
-                resolveOptions?.kind?.startsWith('require') &&
-                !isReactRequire &&
-                !isReactDomRequire &&
-                !isConsumeOnlyRequire
-              )
-                return;
-              if (
-                isCommonJsImporter(importer) &&
-                !isReactSingleton &&
-                !isReactDomRequire &&
-                !isConsumeOnlySelfReference
-              )
-                return;
               if (resolveOptions?.kind !== 'entry-point') addUsedShares(source, options);
               addBundledPackage(importer, options);
-              if (isReactRequire || isReactDomRequire || isConsumeOnlyRequire) {
-                writeSharedModules(source, shareItem);
-                return { id: `module-federation:optimized-require-${source}` };
-              }
-              const loadSharePath = getLoadShareModulePath(source, options);
-              writeSharedModules(source, shareItem);
-              return { id: loadSharePath, external: true };
+              writeSharedModules(source, shared[key]);
+              return resolveOptions?.kind?.startsWith('require')
+                ? { id: `module-federation:optimized-require-${source}` }
+                : { id: getLoadShareModulePath(source, options), external: true };
             },
           });
         } else {
