@@ -623,9 +623,9 @@ function collectFromRegex(
 export function pluginRemoteNamedExports(options: NormalizedModuleFederationOptions): VitePlugin {
   const remoteNames = Object.keys(options.remotes);
   // A name such as `cart` is also part of ordinary identifiers, so match whole specifiers.
-  const remoteSpecifiers = remoteNames.map(
-    (name) => new RegExp(`['"\`]${escapeRegExp(name)}['"\`/]|${LOAD_REMOTE_TAG}`)
-  );
+  const remoteSpecifiers = remoteNames.length
+    ? [new RegExp(`['"\`](?:${remoteNames.map(escapeRegExp).join('|')})['"\`/]|${LOAD_REMOTE_TAG}`)]
+    : [];
   const waitsAtDynamicImports = options.shareStrategy === 'loaded-first';
   let remoteDependencyCache: RemoteDependencyCache = new Map();
   let root = process.cwd();
