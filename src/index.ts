@@ -41,7 +41,6 @@ import pluginProxyRemotes from './plugins/pluginProxyRemotes';
 import { proxySharedModule } from './plugins/pluginProxySharedModule_preBuild';
 import pluginRecoverOptimizedShares from './plugins/pluginRecoverOptimizedShares';
 import { pluginRemoteNamedExports } from './plugins/pluginRemoteNamedExports';
-import pluginRestoreOutputNames from './plugins/pluginRestoreOutputNames';
 import pluginRuntimeDefines from './plugins/pluginRuntimeDefines';
 import pluginSharePreloads from './plugins/pluginSharePreloads';
 import pluginSsrEntryLoader from './plugins/pluginSsrEntryLoader';
@@ -202,7 +201,6 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
     // Shape the output of a build.
     pluginModulePreload(options),
     ...pluginFederationChunks(options),
-    pluginRestoreOutputNames(),
     pluginEsmShims(options, loader, moduleParseController),
     pluginUntangleShareChunks(),
 

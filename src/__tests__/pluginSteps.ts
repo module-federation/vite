@@ -33,7 +33,6 @@ const STEPS: Record<string, string[]> = {
   'module-federation-esm-shims': [
     'module-federation-module-preload',
     'module-federation-chunks',
-    'module-federation-restore-output-names',
     'module-federation-esm-shims',
     'module-federation-untangle-share-chunks',
   ],
