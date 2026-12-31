@@ -46,6 +46,7 @@ import {
   isRemoteContainer,
   isRemoteOnlyContainer,
 } from '../utils/normalizeModuleFederationOptions';
+import { bindContainerScope } from '../utils/containerScope';
 import { hasPackageDependency } from '../utils/packageUtils';
 import { escapeRegExp } from '../utils/regexEscape';
 import { filterRuntimePluginsForTarget } from '../utils/runtimePluginSpecifier';
@@ -1127,13 +1128,14 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
       },
       configureServer(server) {
         devServer = server;
+        const getDevBootstrapSource = bindContainerScope(getBootstrapSource);
         server.middlewares.use((req, res, next) => {
           const rawUrl = req.url?.split('#')[0] ?? '';
           const proxy = parseDevHtmlProxy(stripBase(rawUrl));
           // Only the instance that is initialized knows which remotes to preload.
           if (proxy?.init === getDevInitSrc()) {
             const withBase = (src: string) => viteConfig.base + src.replace(/^\//, '');
-            const source = getBootstrapSource(withBase(proxy.init), withBase(proxy.entry));
+            const source = getDevBootstrapSource(withBase(proxy.init), withBase(proxy.entry));
             warmupDevEntryGraph(proxy.entry).finally(() => {
               res.statusCode = 200;
               res.setHeader('Content-Type', 'application/javascript');

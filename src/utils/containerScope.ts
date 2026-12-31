@@ -23,8 +23,8 @@ export function runInContainerScope<T>(scope: ContainerScope, callback: () => T)
 }
 
 /**
- * Keeps the current scope for a callback of a native bundler, which calls it outside of the async
- * context it was registered in.
+ * Keeps the current scope for a callback that a native bundler or the dev server calls outside of the
+ * async context it was registered in.
  */
 export function bindContainerScope<This, Args extends unknown[], Result>(
   callback: (this: This, ...args: Args) => Result
@@ -33,4 +33,28 @@ export function bindContainerScope<This, Args extends unknown[], Result>(
   return function (...args) {
     return storage.run(scope, () => callback.apply(this, args));
   };
+}
+
+/** Keeps the current scope for a hook, which is a function or an object with a `handler`. */
+export function bindHook<Hook>(hook: Hook): Hook;
+export function bindHook(hook: any) {
+  if (typeof hook === 'function') return bindContainerScope(hook);
+  if (typeof hook?.handler !== 'function') return hook;
+  return { ...hook, handler: bindContainerScope(hook.handler) };
+}
+
+/**
+ * Gives the hooks of a `federation()` call a scope of their own, which starts with the current
+ * settings. Copies the plugins, because several calls can share one.
+ */
+export function bindPluginsToScope<T extends object>(plugins: (T | Promise<T[]>)[]) {
+  const bindPlugin = (plugin: T) =>
+    Object.fromEntries(Object.entries(plugin).map(([name, hook]) => [name, bindHook(hook)])) as T;
+  return runInContainerScope({ ...getContainerScope() }, () =>
+    plugins.map((plugin) =>
+      plugin instanceof Promise
+        ? plugin.then((loaded) => loaded.map(bindPlugin))
+        : bindPlugin(plugin)
+    )
+  );
 }

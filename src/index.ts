@@ -70,6 +70,7 @@ import {
   isRemoteContainer,
   normalizeModuleFederationOptions,
 } from './utils/normalizeModuleFederationOptions';
+import { bindPluginsToScope } from './utils/containerScope';
 import type { VitePlugin } from './utils/viteTypes';
 import { getHostAutoInitPath, getRemoteEntryId } from './virtualModules';
 import { createParseBarrierFilter } from './virtualModules/parseBarrierFilter';
@@ -125,7 +126,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
   const nativeEntryScan: NativeEntryScan = {};
   const moduleParseController = createModuleParseController();
 
-  return [
+  return bindPluginsToScope([
     // Serve the modules that federation generates.
     pluginVirtualModules(options, loader, moduleParseController),
     pluginRecoverOptimizedShares(options, loader),
@@ -221,7 +222,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
     ...pluginChunkImportMap(options),
   ] satisfies Array<
     Promise<VitePlugin[]> | (VitePlugin & { _options?: NormalizedModuleFederationOptions })
-  >;
+  >);
 }
 
 function createModuleFederationConfig<T extends ModuleFederationOptions>(options: T): T {

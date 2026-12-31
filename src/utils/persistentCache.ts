@@ -1,4 +1,5 @@
 import type { Rolldown } from 'vite';
+import { bindContainerScope } from './containerScope';
 import type { HookContext, ModuleInfo } from './viteTypes';
 
 type CacheOptions = Pick<Rolldown.InputOptions, 'experimental' | 'plugins'>;
@@ -21,7 +22,10 @@ export function restoreCachedModules<T extends object>(
   moduleParsed: (module: ModuleInfo) => void
 ): T {
   if (!inputOptions.experimental?.cache) return inputOptions;
-  const plugin = { name: 'module-federation-restore-cached-modules', moduleParsed };
+  const plugin = {
+    name: 'module-federation-restore-cached-modules',
+    moduleParsed: bindContainerScope(moduleParsed),
+  };
   return { ...inputOptions, plugins: [plugin, inputOptions.plugins] };
 }
 

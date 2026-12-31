@@ -1,9 +1,8 @@
 /**
  * Points the package lookups at the project of a Vite config.
  *
- * The lookups share one root and one set of export conditions per process, and Vite awaits between
- * the `config` hooks of two plugins. Another project can take over in between, so every hook that
- * looks up packages selects its project first.
+ * A `config` hook of another plugin can still change the root and the export conditions, so every
+ * `config` hook that looks up packages selects its project first.
  */
 import type { UserConfig } from 'vite';
 import { getSharedExportConditions } from '../utils/sharedExportConditions';
