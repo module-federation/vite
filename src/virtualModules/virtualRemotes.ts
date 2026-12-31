@@ -350,7 +350,7 @@ function getServerThenExport() {
         ...exportModule,
         default: __mfDefaultExport,
         __moduleExports: exportModule,
-        __mf_remote_pending: __mfRemotePending,
+        __mf_remote_pending,
       };
     }, () => ({
       get default() {

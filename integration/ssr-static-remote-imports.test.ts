@@ -1,6 +1,6 @@
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { version } from 'vite';
+import { version, type RunnableDevEnvironment } from 'vite';
 import { describe, expect, it, vi } from 'vitest';
 import { createFederationTest } from './helpers/federation';
 
@@ -30,7 +30,8 @@ async function buildCatalog({ app }: Awaited<ReturnType<typeof createFederationT
 }
 
 // Rendering remotes on a dev server needs Vite 8.
-const modes = Number(version.split('.')[0]) >= 8 ? ['production', 'dev'] : ['production'];
+const rendersInDev = Number(version.split('.')[0]) >= 8;
+const modes = rendersInDev ? ['production', 'dev'] : ['production'];
 
 describe.each(modes)('a %s server that statically imports a remote', (mode) => {
   async function startShop(
@@ -61,4 +62,26 @@ describe.each(modes)('a %s server that statically imports a remote', (mode) => {
     expect(render()).toEqual(Array(8).fill(undefined));
     logError.mockRestore();
   }, 30_000);
+});
+
+it.runIf(rendersInDev)('a dev server renders a remote after an edit in the host', async () => {
+  const test = await createFederationTest();
+  const { server, writeFiles } = await test.devApp({
+    files: {
+      'title.js': `export const title = 'Sale';`,
+      'entry-server.js': `
+        import { product } from 'catalog/product';
+        import { title } from './title.js';
+        export const render = () => title + ': ' + product;`,
+    },
+    federation: { name: 'edited-shop' },
+    remotes: { catalog: await buildCatalog(test) },
+  });
+  const { runner } = server.environments.ssr as RunnableDevEnvironment;
+  const render = async () => (await runner.import('/entry-server.js')).render();
+
+  expect(await render()).toBe('Sale: Lamp');
+  await writeFiles({ 'title.js': `export const title = 'New';` });
+
+  await expect.poll(render).toBe('New: Lamp');
 });
