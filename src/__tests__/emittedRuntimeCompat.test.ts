@@ -33,7 +33,6 @@ const BROWSER_EMITTING_MODULES = [
   'plugins/pluginProxyRemoteEntry.ts',
   'plugins/pluginRemoteNamedExports.ts',
   'plugins/pluginVarRemoteEntry.ts',
-  'utils/bundleHelpers.ts',
   'utils/packageUtils.ts',
   'utils/reactIsland.ts',
   'utils/serializeRuntimeOptions.ts',
