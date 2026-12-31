@@ -100,14 +100,16 @@ async function recordRequests(page: Page, appNames: Map<string, string>) {
   let delivering: Promise<void> | undefined;
 
   async function waitUntilIdle() {
-    let preloads;
-    let previous;
+    let preloads: string[] = [];
+    let idleChecks = 0;
 
-    do {
-      previous = requests.length;
+    // A slow machine reports a request late, so the page has to be idle twice in a row.
+    while (idleChecks < 2) {
+      const previous = requests.length;
       await delay(20);
       preloads = await page.evaluate(getPreloadsWhenIdle);
-    } while (pending > 0 || requests.length > previous);
+      idleChecks = pending > 0 || requests.length > previous ? 0 : idleChecks + 1;
+    }
 
     return preloads;
   }
