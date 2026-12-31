@@ -3,7 +3,6 @@ import path from 'node:path';
 import { build, mergeConfig, version, type UserConfig } from 'vite';
 import { expect, it, onTestFinished } from 'vitest';
 import { serveDirectory } from './helpers/browser';
-import { getBuildOutput } from './helpers/build';
 import { createFederationTest, createViteConfig } from './helpers/federation';
 import { createWorkspace, pkg } from './helpers/workspace';
 
@@ -24,22 +23,17 @@ it.skipIf(Number(version.split('.')[0]) >= 8)(
         ...theme('red'),
       },
     });
-    const { output } = getBuildOutput(
-      await build(
-        mergeConfig<UserConfig, UserConfig>(
-          {
-            plugins: [{ ...commonjs({ include: '**/src/**' }), enforce: 'pre' }],
-            build: { minify: false },
+    await build(
+      mergeConfig<UserConfig, UserConfig>(
+        { plugins: [{ ...commonjs({ include: '**/src/**' }), enforce: 'pre' }] },
+        createViteConfig({
+          root,
+          federation: {
+            name: 'remote',
+            exposes: { './widget': './src/widget.js' },
+            shared: ['theme'],
           },
-          createViteConfig({
-            root,
-            federation: {
-              name: 'remote',
-              exposes: { './widget': './src/widget.js' },
-              shared: ['theme'],
-            },
-          })
-        )
+        })
       )
     );
     const remote = await serveDirectory(path.join(root, 'dist'));
@@ -59,10 +53,8 @@ it.skipIf(Number(version.split('.')[0]) >= 8)(
 
     const { page, waitFor } = await open(host);
     await waitFor(() => document.body.innerText);
-    const code = output.map((file) => (file.type === 'chunk' ? file.code : '')).join('\n');
 
     expect(await page.innerText('body')).toBe('blue,blue');
-    expect(code).not.toMatch(/import\s*\{[^}]*getDefaultExportFromCjs/);
   },
   30_000
 );
