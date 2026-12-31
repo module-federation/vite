@@ -44,6 +44,13 @@ describe(`experiments.localRemotes (Vite ${viteVersion})`, () => {
   it('closes the servers of local remotes with the host and when the host restarts', async () => {
     const { devApp, localRemote } = await createFederationTest();
     const { servers, plugin } = trackServers();
+    // Vite 5 can keep writing the runtime pre-bundle after these servers close.
+    plugin.config = {
+      order: 'post',
+      handler(config) {
+        config.optimizeDeps = { noDiscovery: true };
+      },
+    };
     for (const name of ['catalog', 'cart']) {
       await localRemote({
         files: VALUE,
