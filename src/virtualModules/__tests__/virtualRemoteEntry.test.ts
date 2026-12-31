@@ -208,7 +208,7 @@ async function getRuntimeBridgeLoader(
       filename: 'remoteEntry.js',
       exposes: {},
       remotes: {},
-      shared: {},
+      shared: createSharedConfig({ react: {} }),
       runtimePlugins: [],
       shareScope: 'default',
       shareStrategy: 'version-first',
@@ -1293,7 +1293,7 @@ describe('virtualRemoteEntry', () => {
         name: 'provider',
         filename: 'remoteEntry.js',
         remotes: {},
-        shared: {},
+        shared: createSharedConfig({ react: {} }),
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',
@@ -1353,7 +1353,7 @@ describe('virtualRemoteEntry', () => {
         name: 'remote',
         filename: 'remoteEntry.js',
         remotes: {},
-        shared: {},
+        shared: createSharedConfig({ react: {} }),
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',
@@ -1895,7 +1895,7 @@ describe('virtualRemoteEntry', () => {
         name: 'host',
         filename: 'remoteEntry.js',
         remotes: {},
-        shared: {},
+        shared: createSharedConfig({ react: {} }),
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',
@@ -2434,7 +2434,7 @@ describe('virtualRemoteEntry', () => {
         name: 'remote',
         filename: 'remoteEntry.js',
         remotes: {},
-        shared: {},
+        shared: createSharedConfig({ react: {} }),
         runtimePlugins: [],
         shareScope: ['default', 'scope1'],
         shareStrategy: 'version-first',
@@ -2480,7 +2480,7 @@ describe('virtualRemoteEntry', () => {
 
     const pluginCode = code.slice(
       code.indexOf('function __mfRealNameSnapshotPlugin()'),
-      code.indexOf('const runtimeResolveShareHook =')
+      code.indexOf('function __mfManifestRequestsPlugin()')
     );
     const plugin = new Function(`${pluginCode}; return __mfRealNameSnapshotPlugin();`)() as {
       afterLoadSnapshot: (args: { remoteSnapshot: Record<string, string> }) => unknown;
@@ -2709,7 +2709,7 @@ describe('virtualRemoteEntry', () => {
     expect(code).not.toContain('import {usedShared, usedRemotes} from');
   });
 
-  it('finishes init() before the sharing code when nothing is shared', async () => {
+  it('finishes init() without emitting the bridge when nothing is shared', async () => {
     const mod = await import('../virtualRemoteEntry');
 
     const code = mod.generateRemoteEntry(
@@ -2729,11 +2729,12 @@ describe('virtualRemoteEntry', () => {
 
     const initializeSharing = code.indexOf('initRes.initializeSharing(');
     const finishInit = code.indexOf('initResolve(initRes)');
-    const sharingCode = code.indexOf('const runtimeResolveShareHook');
 
     expect(initializeSharing).toBeGreaterThan(-1);
     expect(finishInit).toBeGreaterThan(initializeSharing);
-    expect(sharingCode).toBeGreaterThan(finishInit);
+    expect(code).not.toContain('const runtimeResolveShareHook');
+    expect(code).not.toContain('const initialShared');
+    expect(code).not.toContain('__mfBridgeExternalSharedProvider');
   });
 
   it('loads the local shared map dynamically when a local eager share is configured', async () => {
@@ -4873,7 +4874,7 @@ describe('virtualRemoteEntry', () => {
             entry: 'http://localhost:4174/remoteEntry.js',
           },
         },
-        shared: {},
+        shared: createSharedConfig({ react: {} }),
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'loaded-first',
@@ -4911,7 +4912,7 @@ describe('virtualRemoteEntry', () => {
         filename: 'remoteEntry.js',
         exposes: {},
         remotes: {},
-        shared: {},
+        shared: createSharedConfig({ react: {} }),
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'loaded-first',
@@ -5002,7 +5003,7 @@ describe('virtualRemoteEntry', () => {
         filename: 'remoteEntry.js',
         exposes: {},
         remotes: {},
-        shared: {},
+        shared: createSharedConfig({ 'default-only-singleton': {} }),
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'loaded-first',
@@ -5039,7 +5040,7 @@ describe('virtualRemoteEntry', () => {
         filename: 'remoteEntry.js',
         exposes: {},
         remotes: {},
-        shared: {},
+        shared: createSharedConfig({ 'default-only-singleton': {} }),
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',
@@ -5089,7 +5090,7 @@ describe('virtualRemoteEntry', () => {
           filename: 'remoteEntry.js',
           exposes: {},
           remotes: {},
-          shared: {},
+          shared: createSharedConfig({ react: {} }),
           runtimePlugins: [],
           shareScope: 'default',
           shareStrategy: 'version-first',
@@ -6253,7 +6254,7 @@ describe('virtualRemoteEntry', () => {
         filename: 'remoteEntry.js',
         exposes: {},
         remotes: {},
-        shared: {},
+        shared: createSharedConfig({ react: {} }),
         runtimePlugins: [],
         shareScope: 'default',
         shareStrategy: 'version-first',
