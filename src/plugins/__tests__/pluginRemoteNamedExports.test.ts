@@ -88,6 +88,18 @@ describe('pluginRemoteNamedExports', () => {
       expect(ctx.parse).not.toHaveBeenCalled();
     });
 
+    it('matches quoted aliases literally, including a later alias with regex characters', async () => {
+      const plugin = pluginRemoteNamedExports({
+        ...OPTIONS,
+        remotes: { ...OPTIONS.remotes, 'a+b.shop': OPTIONS.remotes.remoteApp },
+      });
+      const ctx = { ...createContext(), parse: vi.fn(createContext().parse) };
+      await callTransform(plugin, ctx, 'import x from "aaabXshop/Foo"', '/src/app.js');
+      expect(ctx.parse).not.toHaveBeenCalled();
+      await callTransform(plugin, ctx, 'import x from "a+b.shop/Foo"', '/src/app.js');
+      expect(ctx.parse).toHaveBeenCalledOnce();
+    });
+
     it('skips when no remotes configured', async () => {
       const result = await transform(
         'import { foo } from "remoteApp/utils"',
