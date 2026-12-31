@@ -65,9 +65,8 @@ async function collectSharePreloads(
   context: Pick<Rollup.PluginContext, 'resolve'>,
   options: NormalizedModuleFederationOptions,
   chunks: RenderedChunks,
-  entry: Rollup.RenderedChunk
+  collectPreloads: (roots: string[]) => string[]
 ) {
-  const collectPreloads = createPreloadCollector(chunks, entry);
   const sharePreloads: Record<string, string[]> = {};
 
   for (const pkg of getUsedShares(options)) {
@@ -90,9 +89,11 @@ async function collectExposePreloads(
   context: Pick<Rollup.PluginContext, 'resolve'>,
   options: NormalizedModuleFederationOptions,
   chunks: RenderedChunks,
+  collectPreloads: (roots: string[]) => string[],
   entry: Rollup.RenderedChunk
 ) {
-  const collectPreloads = createPreloadCollector(chunks, entry);
+  const exposes = Object.entries(options.exposes);
+  if (!exposes.length) return {};
   const exposePreloads: Record<string, string[]> = {};
   const targetsByModule = new Map<string | null, Set<string>>();
 
@@ -105,7 +106,7 @@ async function collectExposePreloads(
     }
   }
 
-  for (const [exposeKey, expose] of Object.entries(options.exposes)) {
+  for (const [exposeKey, expose] of exposes) {
     const resolved = await context.resolve(expose.import, getVirtualExposesId(options));
     if (!resolved) continue;
 
@@ -153,8 +154,17 @@ export default function pluginSharePreloads(
 
       const rewriter = new CodeRewriter(code);
 
+      // Both tables use the same chunk graph. Avoid building it until a preload needs it.
+      let collector: ReturnType<typeof createPreloadCollector> | undefined;
+      const collectPreloads = (roots: string[]) => {
+        collector ??= createPreloadCollector(chunks, chunk);
+        return collector(roots);
+      };
+
       for (const { match, collect } of matches) {
-        const preloads = preloadable ? await collect(this, options, chunks, chunk) : {};
+        const preloads = preloadable
+          ? await collect(this, options, chunks, collectPreloads, chunk)
+          : {};
         rewriter.overwrite(match.index, match.index + match[0].length, JSON.stringify(preloads));
       }
 
