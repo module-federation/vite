@@ -28,25 +28,6 @@ export function generateExposes(
   );
   const needsCssInjection = options.bundleAllCSS || manualCssExposes.length > 0;
   return `
-    const exposeLoadPromises = new Map();
-
-    // Shared and remote readiness is handled by explicit Promise barriers below
-    // and by remoteEntry's pendingShareLoads barrier. Keep this map scoped to a
-    // single expose: unrelated exposes must stay independent and load in parallel.
-    function loadExposedModule(exposeKey, loader) {
-      let load = exposeLoadPromises.get(exposeKey);
-      if (!load) {
-        load = Promise.resolve()
-          .then(loader)
-          .catch((error) => {
-            exposeLoadPromises.delete(exposeKey);
-            throw error;
-          });
-        exposeLoadPromises.set(exposeKey, load);
-      }
-      return load;
-    }
-
 ${
   needsCssInjection
     ? `
@@ -123,7 +104,7 @@ ${options.bundleAllCSS ? '' : '      return;\n'}`
     : ''
 }
 
-    export default {
+    const exposes = {
     ${Object.keys(options.exposes)
       .map((key) => {
         const remoteDependencyPreloads = (remoteDependencyMap[key] ?? [])
@@ -142,13 +123,20 @@ ${options.bundleAllCSS ? '' : '      return;\n'}`
         )`;
       })
       .join(',')}
-    }
+    };
+    export default exposes;
 
       function createExpose(exposeKey, loader, preload, isIsland) {
+        // Each expose shares its own in-flight load and can retry a rejected import.
+        let loadPromise;
         return async () => {
           ${needsCssInjection ? 'await injectCssAssets(exposeKey)' : ''}
           await Promise.all(preload ? preload() : [])
-          const importModule = await loadExposedModule(exposeKey, loader)
+          loadPromise ??= Promise.resolve().then(loader).catch((error) => {
+            loadPromise = undefined;
+            throw error;
+          });
+          const importModule = await loadPromise
           const dependencyPending = importModule && importModule.__mf_remote_dependency_pending;
           if (dependencyPending && typeof dependencyPending.then === "function") {
             await dependencyPending;
