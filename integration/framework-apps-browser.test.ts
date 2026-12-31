@@ -1,0 +1,100 @@
+import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { build, type Plugin } from 'vite';
+import { expect, it, onTestFinished } from 'vitest';
+import { serveDirectory } from './helpers/browser';
+import { createFederationTest, createViteConfig } from './helpers/federation';
+import { createWorkspace, pkg, writeFiles } from './helpers/workspace';
+
+const packageJson = (dependencies: Record<string, string>) =>
+  JSON.stringify({ name: 'app', type: 'module', dependencies });
+
+const kit = pkg('kit', { version: '1.0.0' }, { 'index.js': `export const text = 'shared';` });
+
+// These frameworks are not installed here. The tests contain the files and plugins that matter.
+
+it('starts a prerendered SvelteKit page after federation', async () => {
+  const { open } = await createFederationTest();
+  const { createProject } = await createWorkspace();
+  const root = await createProject('app', {
+    files: {
+      ...kit,
+      'package.json': packageJson({ '@sveltejs/kit': '2.0.0' }),
+      'index.html': '<head></head>',
+      'start.js': `import { text } from 'kit';
+        export const start = (app, element) => { element.textContent = text; };`,
+    },
+  });
+  // Like adapter-static, which writes the pages when the build of Vite is done.
+  const adapter: Plugin = {
+    name: 'adapter-static',
+    async writeBundle(_, bundle) {
+      const start = Object.values(bundle).find(({ name }) => name === 'start');
+      await writeFiles(root, {
+        'build/blog/post.html': `<body><div><script>
+            {
+              const element = document.currentScript.parentElement;
+              Promise.all([import("../${start!.fileName}"), {}]).then(([kit, app]) => {
+                kit.start(app, element);
+              });
+            }
+          </script></div></body>`,
+      });
+    },
+  };
+  await build(
+    createViteConfig({
+      root,
+      federation: { name: 'app', shared: ['kit'] },
+      viteConfig: {
+        plugins: [adapter],
+        build: {
+          outDir: 'build',
+          rollupOptions: {
+            input: { index: path.join(root, 'index.html'), start: path.join(root, 'start.js') },
+            preserveEntrySignatures: 'strict',
+          },
+        },
+      },
+    })
+  );
+  const page = path.join(root, 'build/blog/post.html');
+  await expect.poll(() => readFile(page, 'utf8')).toContain('initHost');
+  const server = await serveDirectory(path.join(root, 'build'));
+  onTestFinished(() => server.close());
+
+  const { waitFor } = await open({ origin: `${server.origin}/blog/post.html` });
+
+  await waitFor(() => document.body.innerText === 'shared');
+});
+
+it('runs the browser entry of Vinext with shared packages', async () => {
+  const { app, open } = await createFederationTest();
+  const modules: Record<string, string> = {
+    // The browser entries that Vinext and its plugin for React Server Components generate.
+    'virtual:vite-rsc/entry-browser': `import 'virtual:vite-rsc/remove-duplicate-server-css';
+      import { text } from 'kit';
+      document.body.innerText += text;`,
+    'virtual:vite-rsc/remove-duplicate-server-css': `import React from 'react';
+      document.body.innerText += React.version;`,
+  };
+  const vinext: Plugin = {
+    name: 'vinext',
+    resolveId: (id) => (id in modules ? `\0${id}` : undefined),
+    load: (id) => modules[id.slice(1)],
+  };
+  const page = await app({
+    files: {
+      ...kit,
+      ...pkg('react', { version: '19.0.0' }, { 'index.js': `export const version = '19.0.0';` }),
+      'package.json': packageJson({ vinext: '1.0.0' }),
+      'main.js': `import 'virtual:vite-rsc/entry-browser';`,
+    },
+    federation: { name: 'app', shared: ['kit'] },
+    viteConfig: { plugins: [vinext] },
+  });
+
+  const { waitFor } = await open(page);
+
+  await waitFor(() => document.body.innerText === '19.0.0shared');
+});
