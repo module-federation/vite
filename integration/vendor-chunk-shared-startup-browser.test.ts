@@ -5,7 +5,8 @@ import { isRollupChunk } from './helpers/assertions';
 import { createFederationTest, createViteConfig } from './helpers/federation';
 import { createWorkspace, pkg } from './helpers/workspace';
 
-const isVite8Plus = Number(viteVersion.split('.')[0]) >= 8;
+const viteMajor = Number(viteVersion.split('.')[0]);
+const isVite8Plus = viteMajor >= 8;
 
 const files = {
   ...pkg(
@@ -147,16 +148,28 @@ describe('user vendor chunk with shared packages', () => {
     }
   );
 
-  it.each([
-    ['html hostInit', 'html' as const, false],
-    ['entry hostInit', 'entry' as const, false],
-    // Without `exposes` the loadShare wrappers import their fallbacks statically.
-    ['remotes and no exposes', 'html' as const, true],
-  ])(
+  it.each(
+    (
+      [
+        ['html hostInit', 'html', false, false],
+        ['entry hostInit', 'entry', false, false],
+        // Without `exposes` the loadShare wrappers import their fallbacks statically.
+        ['remotes and no exposes', 'html', true, false],
+        ['options of the client environment', 'html', false, true],
+      ] satisfies [string, 'html' | 'entry', boolean, boolean][]
+    ).slice(0, viteMajor < 6 ? 3 : 4)
+  )(
     'renders a host with %s whose vendor chunk contains libraries reading shared React on load',
-    async (_label, hostInitInjectLocation, remotesOnly) => {
+    async (_label, hostInitInjectLocation, remotesOnly, perEnvironment) => {
       const { app, open } = await createFederationTest();
       const vendor = (id: string) => (id.includes('node_modules') ? 'vendor' : undefined);
+      const build = isVite8Plus
+        ? {
+            rolldownOptions: {
+              output: { codeSplitting: { groups: [{ name: 'vendor', test: /node_modules/ }] } },
+            },
+          }
+        : { rollupOptions: { output: { manualChunks: vendor } } };
       const host = await app({
         files,
         federation: {
@@ -179,15 +192,7 @@ describe('user vendor chunk with shared packages', () => {
             ...(remotesOnly ? { 'theme-lib': {} } : {}),
           },
         },
-        viteConfig: {
-          build: isVite8Plus
-            ? {
-                rolldownOptions: {
-                  output: { codeSplitting: { groups: [{ name: 'vendor', test: /node_modules/ }] } },
-                },
-              }
-            : { rollupOptions: { output: { manualChunks: vendor } } },
-        },
+        viteConfig: perEnvironment ? { environments: { client: { build } } } : { build },
       });
 
       const chunks = host.output.filter(isRollupChunk);
