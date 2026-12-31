@@ -46,6 +46,7 @@ describe('virtualRuntimeInitStatus', () => {
       'return { cache: __mfModuleCache, share: __mfModuleCache.share, remote: __mfModuleCache.remote };'
     );
 
+    expect(getRuntimeModuleCacheBootstrapCode()).not.toContain('__mfTrackPendingShareLoad');
     expect(cache.cache).toBe((globalThis as any).__mf_module_cache__);
     expect(cache.share).toBe(share);
     expect(cache.remote).toBe(remote);
@@ -80,11 +81,11 @@ describe('virtualRuntimeInitStatus', () => {
   it('cleans settled loads in default and react-server caches without changing the original promises', async () => {
     const { getRuntimeModuleCacheBootstrapCode } = await import('../virtualRuntimeInitStatus');
     const defaultTracker = runCode<(promise: Promise<unknown>) => Promise<unknown>>(
-      getRuntimeModuleCacheBootstrapCode(),
+      getRuntimeModuleCacheBootstrapCode(undefined, true),
       'return __mfTrackPendingShareLoad;'
     );
     const reactServerTracker = runCode<(promise: Promise<unknown>) => Promise<unknown>>(
-      getRuntimeModuleCacheBootstrapCode(['react-server', 'node']),
+      getRuntimeModuleCacheBootstrapCode(['react-server', 'node'], true),
       'return __mfTrackPendingShareLoad;'
     );
     const defaultCache = (globalThis as any).__mf_module_cache__;
@@ -131,7 +132,7 @@ describe('virtualRuntimeInitStatus', () => {
   it('does not let rejected-load cleanup remove a newer retry in the same cache', async () => {
     const { getRuntimeModuleCacheBootstrapCode } = await import('../virtualRuntimeInitStatus');
     const tracker = runCode<(promise: Promise<unknown>) => Promise<unknown>>(
-      getRuntimeModuleCacheBootstrapCode(),
+      getRuntimeModuleCacheBootstrapCode(undefined, true),
       'return __mfTrackPendingShareLoad;'
     );
     const cache = (globalThis as any).__mf_module_cache__;
