@@ -153,7 +153,7 @@ describe('pluginRemoteNamedExports', () => {
       );
       expect(result).not.toContain('await ');
       expect(result).toContain('let foo;');
-      expect(result).toContain('if ("foo" in __mf_ns_0)');
+      expect(result).toContain('if (__mf_ns_0 && "foo" in __mf_ns_0)');
       expect(result).toContain('__mf_ns_0_pending.then(() =>');
       expect(result).not.toContain('const { foo: foo } = __mf_ns_0;');
       expect(result).not.toContain('import { foo }');
@@ -427,7 +427,7 @@ describe('pluginRemoteNamedExports', () => {
       );
       expect(result).not.toContain('await ');
       expect(result).toContain('__mf_re_');
-      expect(result).toContain('if ("foo" in __mf_ns_0)');
+      expect(result).toContain('if (__mf_ns_0 && "foo" in __mf_ns_0)');
       expect(result).not.toContain('let __mf_re_1 = __mf_ns_0["foo"]');
       expect(result).toContain('as foo');
     });
