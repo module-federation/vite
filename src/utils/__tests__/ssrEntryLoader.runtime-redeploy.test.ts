@@ -205,4 +205,17 @@ describe('ssrEntryLoaderPlugin — redeployed remotes in a running runtime host'
     r.setVersion('v2');
     expect(await load(mf, 'redeploy_g/Widget')).toBe('v2');
   });
+
+  it('picks up a redeployed remote in every instance that loaded it', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const r = await remote('redeploy_h');
+    const remotes = [{ name: 'redeploy_h', entry: r.manifestUrl }];
+    const hosts = [host(remotes, 60_000), host(remotes, 60_000)];
+    const loadAll = () => Promise.all(hosts.map(({ mf }) => load(mf, 'redeploy_h/Widget')));
+
+    expect(await loadAll()).toEqual(['v1', 'v1']);
+    r.setVersion('v2');
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 60_000);
+    expect(await loadAll()).toEqual(['v2', 'v2']);
+  });
 });
