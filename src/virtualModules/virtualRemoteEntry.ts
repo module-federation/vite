@@ -2935,11 +2935,13 @@ export function generateHostAutoInitCode(
     async function initHost() {
       if (!hostInitPromise) {
         hostInitPromise = (async () => {
-          ${sharedCacheHelperCode}
+          ${hasConfiguredShared ? sharedCacheHelperCode : ''}
           ${generateHostAutoInitSharedCacheSeedCode(isBundled, resolvedOptions)}
           const remoteEntry = await import(${remoteEntryImport});
           const runtime = await remoteEntry.init();
-          const {usedShared, shareBatches} = await remoteEntry.getLocalSharedImportMap();
+          ${
+            hasConfiguredShared
+              ? `const {usedShared, shareBatches} = await remoteEntry.getLocalSharedImportMap();
           ${normalizeRuntimeShareCode}
           ${
             shouldPreloadShares
@@ -3109,6 +3111,12 @@ export function generateHostAutoInitCode(
               provider.lib = share.lib;
               provider.loaded = true;
             }
+          }
+          `
+              : // A host without shares still waits for earlier hosts to finish negotiating.
+                shouldPreloadShares
+                ? 'await __mfModuleCache.hostShareInit;'
+                : ''
           }
           return runtime;
         })();
