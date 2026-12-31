@@ -11,6 +11,7 @@ import {
   hasRemotes,
   NormalizedModuleFederationOptions,
 } from '../utils/normalizeModuleFederationOptions';
+import { markNotCacheable } from '../utils/persistentCache';
 import { resolveExposeImport } from '../utils/buildPaths';
 import { getIsRolldown, isNuxtProjectRoot } from '../utils/packageUtils';
 import { getReactIslandExposes } from '../utils/reactIsland';
@@ -386,45 +387,52 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
         }
       },
 
-      resolveId(id, importer) {
-        // Register virtual SSR module IDs so they resolve to themselves.
-        if (id === remoteEntrySSRId || id.startsWith(remoteEntrySSRId)) return id;
-        if (id === virtualExposesSSRId || id.startsWith(virtualExposesSSRId)) return id;
-        if (importer === virtualExposesSSRId && id.startsWith('.')) {
-          return this.resolve(resolveExposeImport(id, viteConfig?.root), undefined, {
-            skipSelf: true,
-          });
-        }
-        // Not shared during build, so this is the instance that builds the current environment.
-        if (id === ssrHostInitId) {
-          return this.resolve(getHostAutoInitPath(options), importer, { skipSelf: true });
-        }
+      resolveId: {
+        cache: true,
+        handler(id, importer) {
+          // Register virtual SSR module IDs so they resolve to themselves.
+          if (id === remoteEntrySSRId || id.startsWith(remoteEntrySSRId)) return id;
+          if (id === virtualExposesSSRId || id.startsWith(virtualExposesSSRId)) return id;
+          if (importer === virtualExposesSSRId && id.startsWith('.')) {
+            return this.resolve(resolveExposeImport(id, viteConfig?.root), undefined, {
+              skipSelf: true,
+            });
+          }
+          // Not shared during build, so this is the instance that builds the current environment.
+          if (id === ssrHostInitId) {
+            return this.resolve(getHostAutoInitPath(options), importer, { skipSelf: true });
+          }
 
-        if (!importer || !ssrModuleIds.has(importer)) return;
+          if (importer && (ssrOnlyExternalPattern.test(id) || resolvedAbsToPackage.has(id))) {
+            markNotCacheable(this);
+          }
+          if (!importer || !ssrModuleIds.has(importer)) return;
+          markNotCacheable(this);
 
-        // Bare specifier match — fires when the alias hasn't run yet
-        // (e.g. for runtime-core, sdk which aren't aliased by Vite internals).
-        if (ssrOnlyExternalPattern.test(id) && !isNoExternal(id)) {
-          return { id, external: true };
-        }
+          // Bare specifier match — fires when the alias hasn't run yet
+          // (e.g. for runtime-core, sdk which aren't aliased by Vite internals).
+          if (ssrOnlyExternalPattern.test(id) && !isNoExternal(id)) {
+            return { id, external: true };
+          }
 
-        // Abs-path match — fires when Vite's alias already resolved a bare
-        // specifier (e.g. @module-federation/runtime → /abs/.../dist/index.js).
-        // Re-externalise using the original package name so Node can resolve it.
-        const pkg = resolvedAbsToPackage.get(id);
-        if (pkg) {
-          return { id: pkg, external: true };
-        }
+          // Abs-path match — fires when Vite's alias already resolved a bare
+          // specifier (e.g. @module-federation/runtime → /abs/.../dist/index.js).
+          // Re-externalise using the original package name so Node can resolve it.
+          const pkg = resolvedAbsToPackage.get(id);
+          if (pkg) {
+            return { id: pkg, external: true };
+          }
 
-        // Track other SSR imports so their transitive deps are also scoped.
-        // Skip bare specifiers — they're either SSR externals (handled above)
-        // or shared packages that should not be followed into the SSR graph.
-        if (id.startsWith('.') || id.startsWith('/') || id.startsWith('file:')) {
-          return this.resolve(id, importer, { skipSelf: true }).then((resolved) => {
-            if (resolved) ssrModuleIds.add(resolved.id);
-            return resolved;
-          });
-        }
+          // Track other SSR imports so their transitive deps are also scoped.
+          // Skip bare specifiers — they're either SSR externals (handled above)
+          // or shared packages that should not be followed into the SSR graph.
+          if (id.startsWith('.') || id.startsWith('/') || id.startsWith('file:')) {
+            return this.resolve(id, importer, { skipSelf: true }).then((resolved) => {
+              if (resolved) ssrModuleIds.add(resolved.id);
+              return resolved;
+            });
+          }
+        },
       },
     },
     {
@@ -689,18 +697,21 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
         });
       },
 
-      resolveId(id) {
-        // Register virtual SSR module IDs so they resolve to themselves.
-        if (id === remoteEntrySSRId || id.startsWith(remoteEntrySSRId)) return id;
-        if (id === virtualExposesSSRId || id.startsWith(virtualExposesSSRId)) return id;
+      resolveId: {
+        cache: true,
+        handler(id) {
+          // Register virtual SSR module IDs so they resolve to themselves.
+          if (id === remoteEntrySSRId || id.startsWith(remoteEntrySSRId)) return id;
+          if (id === virtualExposesSSRId || id.startsWith(virtualExposesSSRId)) return id;
 
-        // Vite 8+ dev path: allow server.fetchModule() to resolve the
-        // /__mf_ssr__/*.ssr.js URL as the virtual SSR entry. ModuleRunner
-        // imports this path and Vite resolves it here so load() can serve it.
-        const ssrDevPath = `/__mf_ssr__/${getSsrRemoteEntryFileName(options)}`;
-        if (id === ssrDevPath) return remoteEntrySSRId;
-        const exposesDevPath = `/__mf_ssr__/${ssrExposesFileName}`;
-        if (id === exposesDevPath) return virtualExposesSSRId;
+          // Vite 8+ dev path: allow server.fetchModule() to resolve the
+          // /__mf_ssr__/*.ssr.js URL as the virtual SSR entry. ModuleRunner
+          // imports this path and Vite resolves it here so load() can serve it.
+          const ssrDevPath = `/__mf_ssr__/${getSsrRemoteEntryFileName(options)}`;
+          if (id === ssrDevPath) return remoteEntrySSRId;
+          const exposesDevPath = `/__mf_ssr__/${ssrExposesFileName}`;
+          if (id === exposesDevPath) return virtualExposesSSRId;
+        },
       },
 
       load: {

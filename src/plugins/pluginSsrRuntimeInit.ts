@@ -3,6 +3,7 @@
  */
 import { version as viteVersion } from 'vite';
 import { findModuleImportSources } from '../utils/htmlEntryUtils';
+import { markNotCacheable } from '../utils/persistentCache';
 import { insertWithSourcemap } from '../utils/mapCodeToCodeWithSourcemap';
 import {
   hasRemotes,
@@ -56,6 +57,7 @@ export default function pluginSsrRuntimeInit(
       },
       resolveId: {
         order: 'pre',
+        cache: true,
         handler(id, _importer, resolveOptions) {
           if (server(this, resolveOptions.ssr) && id === options.implementation) {
             // The runtime's singleton is module-local. Keep the implementation's
@@ -64,24 +66,26 @@ export default function pluginSsrRuntimeInit(
           }
         },
       },
-      transform(code, id, transformOptions) {
-        if (!server(this, transformOptions?.ssr)) return;
-        if (isOwnedHostAutoInitId(id, options)) {
-          const pluginImports = options.runtimePlugins
-            .map(
-              (plugin, index) =>
-                `import plugin${index} from ${toSafeJsLiteral(getRuntimePluginSpecifier(plugin))};`
-            )
-            .join('\n');
-          const plugins = options.runtimePlugins
-            .map(
-              (plugin, index) =>
-                `plugin${index}(${Array.isArray(plugin) ? serializeRuntimeOptions(plugin[1]) : ''})`
-            )
-            .join(',');
-          const fallbackRemotes = toSafeJsLiteral(getSsrRuntimeRemotes(options));
-          return {
-            code: `
+      transform: {
+        cache: true,
+        handler(code, id, transformOptions) {
+          if (!server(this, transformOptions?.ssr)) return;
+          if (isOwnedHostAutoInitId(id, options)) {
+            const pluginImports = options.runtimePlugins
+              .map(
+                (plugin, index) =>
+                  `import plugin${index} from ${toSafeJsLiteral(getRuntimePluginSpecifier(plugin))};`
+              )
+              .join('\n');
+            const plugins = options.runtimePlugins
+              .map(
+                (plugin, index) =>
+                  `plugin${index}(${Array.isArray(plugin) ? serializeRuntimeOptions(plugin[1]) : ''})`
+              )
+              .join(',');
+            const fallbackRemotes = toSafeJsLiteral(getSsrRuntimeRemotes(options));
+            return {
+              code: `
             import { init } from ${toSafeJsLiteral(options.implementation)};
             import { usedShared, usedRemotes } from ${toSafeJsLiteral(getLocalSharedImportMapPath(options))};
             ${pluginImports}
@@ -121,17 +125,20 @@ export default function pluginSsrRuntimeInit(
             function initHost() { return hostInitPromise; }
             export { initHost, hostInitPromise };
           `,
-            map: null,
-          };
-        }
-        if (
-          !(command === 'build' && this.getModuleInfo(id)?.isEntry) &&
-          !findModuleImportSources(code).includes('@module-federation/runtime')
-        )
-          return;
-        const injection = `import ${toSafeJsLiteral(getHostAutoInitPath(options))};\n`;
-        if (code.includes(injection.trim())) return;
-        return insertWithSourcemap(code, 0, injection, id);
+              map: null,
+            };
+          }
+          const isBuildEntry = command === 'build' && this.getModuleInfo(id)?.isEntry;
+          if (isBuildEntry) markNotCacheable(this);
+          if (
+            !isBuildEntry &&
+            !findModuleImportSources(code).includes('@module-federation/runtime')
+          )
+            return;
+          const injection = `import ${toSafeJsLiteral(getHostAutoInitPath(options))};\n`;
+          if (code.includes(injection.trim())) return;
+          return insertWithSourcemap(code, 0, injection, id);
+        },
       },
     },
   ];

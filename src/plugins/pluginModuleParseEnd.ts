@@ -332,6 +332,7 @@ export default function (
       load: {
         // Before other plugins, which may load a module themselves and fail.
         order: 'pre',
+        cache: true,
         handler(id) {
           // Only the remote entry imports these exposes, and it waits for the barrier. They are
           // loaded from here because Rolldown ignores `this.load` in buildStart. If one fails, the

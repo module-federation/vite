@@ -72,7 +72,13 @@ export type OutputFile = Vite8OutputFile | Vite7OutputFile;
 
 type AnyModuleInfo = Pick<
   Rollup.ModuleInfo,
-  'id' | 'isEntry' | 'importers' | 'dynamicImporters' | 'importedIds' | 'dynamicallyImportedIds'
+  | 'id'
+  | 'isEntry'
+  | 'importers'
+  | 'dynamicImporters'
+  | 'importedIds'
+  | 'dynamicallyImportedIds'
+  | 'meta'
 >;
 type Vite8ModuleInfo = AnyModuleInfo & {
   implicitlyLoadedAfterOneOf?: undefined;
@@ -143,6 +149,7 @@ type VersionedThis<T> = T extends { meta: infer Meta }
 type VersionedHook<T> = T extends (this: infer This, ...args: infer Args) => infer Result
   ? (this: VersionedThis<This>, ...args: { [K in keyof Args]: VersionedArg<Args[K]> }) => Result
   : T extends { handler: infer Handler }
-    ? Omit<T, 'handler'> & { handler: VersionedHook<Handler> }
+    ? // Rolldown's `experimental.cache`, which the types of Vite do not have yet.
+      Omit<T, 'handler'> & { handler: VersionedHook<Handler>; cache?: boolean }
     : T;
 export type VitePlugin = { [K in keyof Plugin]: VersionedHook<Plugin[K]> };

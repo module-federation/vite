@@ -105,6 +105,7 @@ vi.mock('../../utils/packageUtils', async (importOriginal) => ({
   getSharedCacheDescriptor: (await importOriginal<PackageUtils>()).getSharedCacheDescriptor,
   sharedCacheHelperCode: (await importOriginal<PackageUtils>()).sharedCacheHelperCode,
   isFile: (await importOriginal<PackageUtils>()).isFile,
+  isPackageNameDecodable: (await importOriginal<PackageUtils>()).isPackageNameDecodable,
   hasPackageDependency: hasPackageDependencyMock,
   getInstalledPackageEntry: getInstalledPackageEntryMock,
   getDependencyNames: () => [],

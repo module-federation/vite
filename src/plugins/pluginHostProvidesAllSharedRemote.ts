@@ -11,6 +11,7 @@ import * as path from 'node:path';
 import type { Rollup } from 'vite';
 import packageJson from '../../package.json' with { type: 'json' };
 import { collectCssAssets } from '../utils/cssModuleHelpers';
+import { markNotCacheable } from '../utils/persistentCache';
 import {
   exposeEntryName,
   type HostProvidesAllSharedManifest,
@@ -103,11 +104,15 @@ export function pluginHostProvidesAllSharedRemote(
     buildStart() {
       unsharedSubpaths.clear();
     },
-    resolveId(id, importer) {
-      if (importer && !isExternal(id) && sharedKeyOwning(id, sharedKeys)) {
-        unsharedSubpaths.set(id, importer);
-      }
-      return null;
+    resolveId: {
+      cache: true,
+      handler(id, importer) {
+        if (importer && !isExternal(id) && sharedKeyOwning(id, sharedKeys)) {
+          unsharedSubpaths.set(id, importer);
+          markNotCacheable(this);
+        }
+        return null;
+      },
     },
     buildEnd() {
       for (const [id, importer] of unsharedSubpaths) {

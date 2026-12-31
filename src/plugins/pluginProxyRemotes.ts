@@ -8,9 +8,10 @@ import {
   hasRemotes,
   type NormalizedModuleFederationOptions,
 } from '../utils/normalizeModuleFederationOptions';
+import { markNotCacheable, restoreCachedModules } from '../utils/persistentCache';
 import { resolveRemoteConsumer } from '../utils/remoteConsumerTarget';
 import { getSsrCapabilities, isSsrConfig } from '../utils/ssrCapabilities';
-import { getInstalledPackageEntry } from '../utils/packageUtils';
+import { getInstalledPackageEntry, isPackageNameDecodable } from '../utils/packageUtils';
 import { filterId } from '../utils/pathNormalization';
 import { escapeRegExp } from '../utils/regexEscape';
 import {
@@ -19,7 +20,15 @@ import {
   loadReactIslandConsumerModule,
   resolveReactIslandConsumerId,
 } from '../utils/reactIsland';
-import { addUsedRemote, getRemoteVirtualModule } from '../virtualModules';
+import {
+  LOAD_REMOTE_TAG,
+  addUsedRemote,
+  getRemoteVirtualModule,
+  markStaticRemote,
+} from '../virtualModules';
+import { getLocalOwnerId } from '../virtualModules/virtualModuleScope';
+import VirtualModule, { MF_OWNER_INFIX } from '../utils/VirtualModule';
+import { isRemoteSpecifier } from '../utils/hostProvidesAllShared';
 import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
 import { getTargetEnvironment } from '../virtualModules/targetEnvironment';
 import type { HookContext, ViteConfig, VitePlugin } from '../utils/viteTypes';
@@ -77,6 +86,7 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
       consumer
     );
     addUsedRemote(remoteName, source, options);
+    if (!isPackageNameDecodable(remoteModule.name)) markNotCacheable(pluginContext);
     // Return the same "\0" id the virtual-module resolver produces so a
     // Rolldown lazy-compilation wrapper (Vite bundled dev) re-resolving this
     // id registers the module under the id the importer already holds.
@@ -109,6 +119,7 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
       ).enableSsrInitBootstrap;
     },
     resolveId: {
+      cache: true,
       filter: { id: [FEDERATION_ID_RE, ...remoteSpecifiers] },
       handler(source, importer) {
         const resolvedIslandConsumerId = resolveReactIslandConsumerId(source);
@@ -116,6 +127,7 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
 
         const islandRemoteId = getReactIslandImportRemoteId(source);
         if (islandRemoteId) {
+          markNotCacheable(this);
           for (const remoteAlias of Object.keys(remotes)) {
             if (islandRemoteId !== remoteAlias && !islandRemoteId.startsWith(`${remoteAlias}/`)) {
               continue;
@@ -131,6 +143,20 @@ export default function (options: NormalizedModuleFederationOptions): VitePlugin
           return resolveRemoteId(this, source, importer, remoteAlias);
         }
       },
+    },
+
+    options(inputOptions) {
+      const ownerSuffix = `${MF_OWNER_INFIX}${getLocalOwnerId(options)}`;
+      return restoreCachedModules(inputOptions, ({ id, importedIds, dynamicallyImportedIds }) => {
+        for (const importedId of [...importedIds, ...dynamicallyImportedIds]) {
+          const name = VirtualModule.findName(LOAD_REMOTE_TAG, importedId);
+          if (!name?.endsWith(ownerSuffix)) continue;
+          const source = name.slice(0, -ownerSuffix.length).replace(/__mf_consumer__\w+$/, '');
+          const remoteAlias = Object.keys(remotes).find((key) => isRemoteSpecifier(source, [key]))!;
+          resolveRemoteId(this, source, id, remoteAlias);
+          if (importedIds.includes(importedId)) markStaticRemote(source, options);
+        }
+      });
     },
 
     load: {

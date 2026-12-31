@@ -23,6 +23,7 @@
  * build time.  Use explicit named re-exports instead.
  */
 import type { ViteConfig, VitePlugin } from '../utils/viteTypes';
+import { markNotCacheable, restoreCachedModules } from '../utils/persistentCache';
 import { createCodePositionMap } from '../utils/codePositionMap';
 import { CodeRewriter, type SourceMapLike } from '../utils/codeRewriter';
 import { findModuleImportDescriptors } from '../utils/htmlEntryUtils';
@@ -40,10 +41,12 @@ import type { NormalizedModuleFederationOptions } from '../utils/normalizeModule
 import {
   LOAD_REMOTE_TAG,
   LOAD_SHARE_TAG,
+  addUsedRemote,
   getRemoteImportCode,
   markDynamicRemote,
   markStaticRemote,
 } from '../virtualModules';
+import { getFederationScopeKey } from '../virtualModules/virtualModuleScope';
 import { reactAdapter } from './hmr/react';
 
 const JS_EXTENSIONS_RE = /\.(?:[mc]?[jt]sx?|vue|svelte)(?:[?&]|$)/;
@@ -641,6 +644,8 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
     );
   }
 
+  const dynamicRemotesMetaKey = `module-federation:dynamic-remotes:${getFederationScopeKey(options)}`;
+
   return {
     name: 'module-federation-remote-named-exports',
     enforce: 'post',
@@ -654,7 +659,17 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
     watchChange() {
       remoteDependencyCache = new Map();
     },
+    options(inputOptions) {
+      return restoreCachedModules(inputOptions, ({ meta }) => {
+        for (const source of meta[dynamicRemotesMetaKey] ?? []) {
+          const remoteName = remoteNames.find((name) => isRemoteSpecifier(source, [name]))!;
+          addUsedRemote(remoteName, source, options);
+          markDynamicRemote(source, options);
+        }
+      });
+    },
     transform: {
+      cache: true,
       filter: {
         id: JS_EXTENSIONS_RE,
         code: waitsAtDynamicImports ? [...remoteSpecifiers, DYNAMIC_IMPORT_RE] : remoteSpecifiers,
@@ -701,6 +716,7 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
         if (!imports) return;
         for (const localImport of imports) {
           if (localImport.kind !== 'local-dynamic') continue;
+          markNotCacheable(this);
           let resolved: Awaited<ReturnType<ResolveContext['resolve']>>;
           try {
             resolved = await this.resolve(localImport.source, id);
@@ -715,15 +731,18 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
             { followDynamicImports: false, cache: remoteDependencyCache }
           );
         }
+        const dynamicRemotes: string[] = [];
         for (const remoteImport of imports) {
-          if (remoteImport.kind === 'dynamic') markDynamicRemote(remoteImport.source, options);
+          if (remoteImport.kind !== 'dynamic') continue;
+          markDynamicRemote(remoteImport.source, options);
+          dynamicRemotes.push(remoteImport.source);
         }
         // Server and dev wrappers have recovery and HMR paths of their own.
         const isBuild = viteConfig?.command === 'build';
         const isBrowserBuild = isBuild && !isServerBuildContext(this, viteConfig);
         const { build } = this.environment?.config ?? viteConfig ?? {};
 
-        return applyRewrites(
+        const result = applyRewrites(
           code,
           imports,
           id,
@@ -731,6 +750,7 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
           usesReactRefresh,
           isBrowserBuild ? (source) => getRemoteImportCode(source, options) : undefined
         );
+        return result && { ...result, meta: { [dynamicRemotesMetaKey]: dynamicRemotes } };
       },
     },
   };

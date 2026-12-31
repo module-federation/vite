@@ -50,6 +50,7 @@ export default function pluginVirtualModules(
       watchFileEvents(server.watcher, invalidateSharedExportInspectionCache);
     },
     resolveId: {
+      cache: true,
       filter: {
         id: [FEDERATION_ID_RE, new RegExp(`^${escapeRegExp(SSR_ENTRY_LOADER_SPECIFIER)}$`)],
       },
