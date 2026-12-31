@@ -49,11 +49,7 @@ describe('source maps', () => {
     });
     const remoteEntry = findChunk(output, 'remoteEntry')!;
 
-    expectNamesToMapBack(
-      remoteEntry.code,
-      remoteEntry.map!,
-      /\b(?:exposeLoadPromises|loadExposedModule)\b/g
-    );
+    expectNamesToMapBack(remoteEntry.code, remoteEntry.map!, /\b(?:createExpose|loadPromise)\b/g);
   });
 
   it('maps the written, minified remote entry with a relative base back to its source', async () => {
