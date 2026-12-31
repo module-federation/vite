@@ -1,4 +1,11 @@
+/**
+ * Keeps what belongs to one `federation()` call apart from the others in the process.
+ *
+ * Code that has the federation options keeps its state with `createInstanceState()`. Package lookups
+ * do not get the options: they read the project from the scope that the hooks of the call run in.
+ */
 import { AsyncLocalStorage } from 'node:async_hooks';
+import type { NormalizedModuleFederationOptions } from './normalizeModuleFederationOptions';
 
 /** Settings that a container's `config` hooks store for helpers that get no federation options. */
 export interface ContainerScope {
@@ -57,4 +64,16 @@ export function bindPluginsToScope<T extends object>(plugins: (T | Promise<T[]>)
         : bindPlugin(plugin)
     )
   );
+}
+
+/** State that every `federation()` call has for itself, created when it is first read. */
+export function createInstanceState<State>(
+  create: (options: NormalizedModuleFederationOptions) => State
+) {
+  const states = new WeakMap<NormalizedModuleFederationOptions, State>();
+  return (options: NormalizedModuleFederationOptions): State => {
+    let state = states.get(options);
+    if (!state) states.set(options, (state = create(options)));
+    return state;
+  };
 }

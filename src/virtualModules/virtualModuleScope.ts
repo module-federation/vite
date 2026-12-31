@@ -1,5 +1,6 @@
 import { sha256 } from '../utils/hash';
 import { MF_OWNER_INFIX } from '../utils/VirtualModule';
+import { createInstanceState } from '../utils/containerScope';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 
 export function getVirtualModuleScopeKey(
@@ -57,17 +58,8 @@ const ownerIdFilenames = new Map<bigint, string | undefined>();
 
 const scopeKeys = new WeakMap<object, string>();
 
-const localOwnerIds = new WeakMap<NormalizedModuleFederationOptions, number>();
 let nextLocalOwnerId = 1;
-
-export function getLocalOwnerId(options: NormalizedModuleFederationOptions) {
-  let ownerId = localOwnerIds.get(options);
-  if (!ownerId) {
-    ownerId = nextLocalOwnerId++;
-    localOwnerIds.set(options, ownerId);
-  }
-  return ownerId;
-}
+export const getLocalOwnerId = createInstanceState(() => nextLocalOwnerId++);
 
 export function getFederationScopeKey(
   options: Pick<NormalizedModuleFederationOptions, 'internalName'> &
