@@ -224,7 +224,8 @@ describe(`experiments.localRemotes (Vite ${viteVersion})`, () => {
     const { servers, plugin } = trackServers();
     await localRemote({
       files: VALUE,
-      viteConfig: { plugins: [plugin] },
+      // The missing sibling closes this server immediately. Finish pre-bundling during startup.
+      viteConfig: { plugins: [plugin], optimizeDeps: { noDiscovery: true } },
       federation: { name: 'catalog', exposes: EXPOSE },
     });
     await localRemote({ federation: { name: 'empty' } });
