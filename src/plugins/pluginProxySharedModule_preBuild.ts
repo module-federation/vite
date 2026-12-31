@@ -833,8 +833,7 @@ export function proxySharedModule(options: {
       name: 'proxyPreBuildShared',
       enforce: 'post',
       config(config, { command }) {
-        const root = config.root || process.cwd();
-        setPackageDetectionCwd(root);
+        setPackageDetectionCwd(path.resolve(config.root ?? ''));
         setTreeShakingBuildMode(command === 'build', federationOptions);
         resetTreeShakingExports(federationOptions);
         emittedTreeShakingProviders.clear();
