@@ -168,6 +168,20 @@ shared: {
 },
 ```
 
+### CommonJS files in your app (Vite 5–7)
+
+In builds, Vite 5–7 convert only the CommonJS files of packages. If your own source files use `require()` or `module.exports`, add them to `build.commonjsOptions.include`. Keep `/node_modules/`, because the option replaces Vite's default:
+
+```ts
+build: {
+  commonjsOptions: {
+    include: [/node_modules/, /src/],
+  },
+},
+```
+
+Vite 8 needs no configuration for this.
+
 ### CSS inside Shadow DOM
 
 A CSS file imported normally by an exposed module is appended to `document.head`, where it does not style elements inside a shadow root. To place it in a `ShadowRoot` instead, import it with Vite's `?url` suffix: Vite emits the processed, content-hashed stylesheet and returns its URL without injecting it anywhere.
