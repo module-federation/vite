@@ -15,7 +15,7 @@
  *   import("remote/xxx")
  *     → Promise.resolve(import("remote/xxx")).then(…)  // spreads __moduleExports into namespace
  *
- *   import("./page")  // loaded-first, when ./page's static graph imports remote/xxx
+ *   import("./page")  // loaded-first or dev, when ./page's static graph imports remote/xxx
  *     → Promise.all([import("remote/xxx").then(…pending)]).then(() => import("./page"))
  *
  * NOTE: `export * from "remote/xxx"` is not supported — Rolldown cannot
@@ -86,9 +86,10 @@ interface DynamicImportInfo extends ImportRange {
   originalText: string;
 }
 
-// A local `import()` whose target statically imports remotes. Under loaded-first nothing
-// else waits for those remotes, so the target would evaluate with their named bindings
-// still undefined unless it is loaded only after they are ready.
+// A local `import()` whose target statically imports remotes. Under loaded-first, and in dev
+// until the target has been transformed once, nothing else waits for those remotes, so the
+// target would evaluate with their named bindings still undefined unless it is loaded only
+// after they are ready.
 interface LocalDynamicImportInfo extends ImportRange {
   kind: 'local-dynamic';
   originalText: string;
@@ -255,6 +256,7 @@ function applyRewrites(
   id: string,
   sourcemap: boolean,
   pendingExportFooter: string,
+  waitMethod: 'all' | 'allSettled',
   getImportCode?: (source: string) => string
 ): { code: string; map: SourceMapLike | null } | undefined {
   if (imports.length === 0) return;
@@ -368,7 +370,7 @@ function applyRewrites(
         ms.overwrite(
           imp.start,
           imp.end,
-          `Promise.all([${ready.join(', ')}]).then(function() { return ${imp.originalText}; })`
+          `Promise.${waitMethod}([${ready.join(', ')}]).then(function() { return ${imp.originalText}; })`
         );
         changed = true;
         break;
@@ -647,7 +649,9 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
   const remoteSpecifiers = remoteNames.length
     ? [new RegExp(`['"\`](?:${remoteNames.map(escapeRegExp).join('|')})['"\`/]|${LOAD_REMOTE_TAG}`)]
     : [];
-  const waitsAtDynamicImports = options.shareStrategy === 'loaded-first';
+  const codeFilters = [...remoteSpecifiers];
+  const isLoadedFirst = options.shareStrategy === 'loaded-first';
+  let waitsAtDynamicImports = isLoadedFirst;
   let remoteDependencyCache: RemoteDependencyCache = new Map();
   let viteConfig: ViteConfig;
   let usesReactRefresh = false;
@@ -671,6 +675,8 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
     enforce: 'post',
     configResolved(config) {
       viteConfig = config;
+      waitsAtDynamicImports ||= config.command === 'serve';
+      if (waitsAtDynamicImports) codeFilters.push(DYNAMIC_IMPORT_RE);
       usesReactRefresh =
         config.command === 'serve' &&
         config.plugins.some(({ name }) => reactAdapter.pluginNames.includes(name));
@@ -691,7 +697,7 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
       cache: true,
       filter: {
         id: JS_EXTENSIONS_RE,
-        code: waitsAtDynamicImports ? [...remoteSpecifiers, DYNAMIC_IMPORT_RE] : remoteSpecifiers,
+        code: codeFilters,
       },
       async handler(code, id) {
         if (remoteNames.length === 0) return;
@@ -768,6 +774,7 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
           id,
           !isBuild || Boolean(build?.sourcemap),
           isServer ? LOG_FAILED_REMOTES : browserFooter,
+          isLoadedFirst ? 'all' : 'allSettled',
           isBuild && !isServer ? (source) => getRemoteImportCode(source, options) : undefined
         );
         return result && { ...result, meta: { [dynamicRemotesMetaKey]: dynamicRemotes } };
