@@ -66,7 +66,8 @@ export function invalidateServerRemote(
   const moduleCaches = [getModuleCacheGlobalKey(), getModuleCacheGlobalKey(['react-server'])].map(
     (key) => Reflect.get(globalThis, key)?.remote ?? {}
   );
-  const moduleGraphs = Object.values(server.environments ?? {}).map((env) => env.moduleGraph);
+  const environments = Object.values(server.environments ?? {});
+  const moduleGraphs = environments.map((env) => env.moduleGraph);
 
   dropLoadedRemote(options.remotes[remoteAlias].entry);
   for (const virtual of getRemoteModules(options).values()) {
@@ -83,6 +84,10 @@ export function invalidateServerRemote(
       const wrapper = moduleGraph.getModuleById(virtual.getResolvedId());
       if (wrapper) moduleGraph.invalidateModule(wrapper);
     }
+  }
+  // A bundled server has no module graph, so it starts over.
+  for (const { config, hot } of environments) {
+    if (config?.isBundled && config.consumer === 'server') hot.send({ type: 'full-reload' });
   }
 }
 

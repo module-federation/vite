@@ -46,6 +46,9 @@ import type { SsrEntryLoaderConfig } from './normalizeModuleFederationOptions';
 import type { VmStrategyOptions } from './ssrVmStrategy';
 import type { RunnerInvokeResult } from './viteTypes';
 
+// Exists only in code that Vite bundles in dev.
+declare const __rolldown_runtime__: object | undefined;
+
 // No static Node.js imports — this module is safe to import in the browser.
 // Node APIs are loaded on demand via dynamic import() which is tree-shaken
 // away when the caller is guarded by a Node environment check.
@@ -149,6 +152,7 @@ async function getModuleRunnerModule(): Promise<{
   ModuleRunner: new (
     opts: {
       hmr?: boolean;
+      rolldownRuntime?: boolean;
       transport: {
         invoke: (payload: {
           type: string;
@@ -326,6 +330,8 @@ async function getOrCreateRunner(
           // HMR requires a persistent connection (WebSocket); our HTTP transport
           // is request/response only so HMR must be disabled.
           hmr: false,
+          // Used by remotes that bundle their server in dev.
+          rolldownRuntime: true,
           transport: {
             async invoke(payload) {
               const res = await fetchWithTimeout(
@@ -894,9 +900,10 @@ async function clearRunnerCaches(remoteEntryUrl?: string): Promise<void> {
   }
 
   await Promise.all(
-    [...runnerCache.values()]
-      .filter((cached) => !remoteOrigin || cached.remoteOrigin === remoteOrigin)
-      .map(async (cached) => {
+    [...runnerCache]
+      .filter(([, cached]) => !remoteOrigin || cached.remoteOrigin === remoteOrigin)
+      .map(async ([key, cached]) => {
+        runnerCache.delete(key);
         try {
           (await cached.promise)?.clearCache?.();
         } catch {
@@ -1582,12 +1589,21 @@ async function fetchEsmGraphToTempFile(
   return rootFile;
 }
 
+/** Imports a file that is not part of the host's own code. */
+export async function importFile(url: string): Promise<unknown> {
+  // Vite bug workaround: a server that Vite bundles in dev can only import its own chunks, so
+  // importing any other file fails there. Node itself runs the modules of a data URL.
+  if (typeof __rolldown_runtime__ !== 'undefined') {
+    const node = await nodeImport('data:text/javascript,export const load = (url) => import(url)');
+    return (node as { load: typeof importFile }).load(url);
+  }
+  return import(/* @vite-ignore */ /* webpackIgnore: true */ url);
+}
+
 async function importTempModule(filePath: string, versionKey: string): Promise<RemoteContainer> {
   // The version query busts Node's ESM module cache (and any stale resolution
   // state) when a remote redeploys: same temp path + new version → fresh module.
-  return (await import(
-    /* @vite-ignore */ await getTempFileImportUrl(filePath, versionKey)
-  )) as RemoteContainer;
+  return (await importFile(await getTempFileImportUrl(filePath, versionKey))) as RemoteContainer;
 }
 
 let warnedVmUnavailable = false;
