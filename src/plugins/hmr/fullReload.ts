@@ -112,7 +112,6 @@ export function setupRemoteMetadataEndpoint(
   options: NormalizedModuleFederationOptions
 ) {
   const endpointPath = getRemoteHmrPath(server.config.base);
-  const wsUrl = getRemoteHmrWsUrl(server);
 
   server.middlewares.use((req, res, next) => {
     if (req.url?.replace(/\?.*/, '') !== endpointPath) {
@@ -126,7 +125,8 @@ export function setupRemoteMetadataEndpoint(
       JSON.stringify({
         remote: options.name,
         event: REMOTE_HMR_EVENT,
-        wsUrl,
+        // Vite only knows the port after the server has started.
+        wsUrl: getRemoteHmrWsUrl(server),
       })
     );
   });
