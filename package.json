@@ -43,6 +43,7 @@
     "preview-vv:ci": "pnpm run build:shared-lib && pnpm --filter 'examples-vite-vite*' --parallel run preview",
     "preview-vv:external": "pnpm clean && pnpm run build:shared-lib && EXTERNAL_RUNTIME=1 pnpm --filter 'examples-vite-vite*' --parallel run preview",
     "preview-vv:external:ci": "pnpm run build:shared-lib && EXTERNAL_RUNTIME=1 pnpm --filter 'examples-vite-vite*' --parallel run preview",
+    "e2e:bundled-dev": "playwright test --config=playwright.bundled-dev.config.ts",
     "e2e:external": "playwright test --config=playwright.external-runtime.config.ts",
     "build:shared-lib": "pnpm --filter @vite-vite/shared-lib run build",
     "typecheck": "tsc -p tsconfig.json && tsc -p integration",
@@ -50,8 +51,9 @@
     "mixed-vv:1": "pnpm clean && pnpm --filter 'examples-vite-vite*' run mixed:1",
     "mixed-vv:2": "pnpm clean && pnpm --filter 'examples-vite-vite*' run mixed:2",
     "multi-example": "pnpm clean && pnpm --filter 'multi-example-*' --parallel run start",
-    "test": "vitest run --dir src",
-    "test:integration": "vitest run integration",
+    "test": "vitest run --project unit",
+    "test:integration": "vitest run --project integration --project bundled-dev",
+    "test:integration:bundled-dev": "vitest run --project bundled-dev",
     "e2e": "playwright test"
   },
   "repository": {

@@ -3,7 +3,7 @@ import path from 'node:path';
 import { build, version, type Plugin } from 'vite';
 import { expect, it, onTestFinished } from 'vitest';
 import { serveDirectory } from './helpers/browser';
-import { createFederationTest, createViteConfig } from './helpers/federation';
+import { bundledDev, createFederationTest, createViteConfig } from './helpers/federation';
 import { createWorkspace, pkg, writeFiles } from './helpers/workspace';
 
 const packageJson = (dependencies: Record<string, string>) =>
@@ -154,7 +154,8 @@ it('runs the browser entry of Vinext with shared packages', async () => {
   await waitFor(() => document.body.innerText === '19.0.0shared');
 });
 
-it.each([
+// Both frameworks serve an entry that is not in the bundle, so they do not work in bundled dev yet.
+it.skipIf(bundledDev).each([
   ['Nuxt', 'nuxt', 'dist/app/entry.async.js'],
   ['SvelteKit', '@sveltejs/kit', 'src/runtime/client/entry.js'],
 ])('starts %s in dev after its shared packages are ready', async (_framework, name, entry) => {

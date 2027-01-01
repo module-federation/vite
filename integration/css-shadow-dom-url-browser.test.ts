@@ -1,9 +1,12 @@
 import { expect, it } from 'vitest';
+import { getFreePort } from './helpers/browser';
 import { createFederationTest } from './helpers/federation';
 
-// README "CSS inside Shadow DOM": `?url` CSS of a remote built with `base: './'`.
+// README "CSS inside Shadow DOM": `?url` CSS of a remote built with `base: './'`. In dev, the URLs of
+// assets need `server.origin`.
 it('lets an exposed module attach its ?url CSS to a ShadowRoot instead of document.head', async () => {
   const { app, open } = await createFederationTest();
+  const port = await getFreePort();
   const remote = await app({
     files: {
       'index.html': '<!doctype html>',
@@ -30,7 +33,7 @@ it('lets an exposed module attach its ?url CSS to a ShadowRoot instead of docume
           }
         `,
     },
-    viteConfig: { base: './' },
+    viteConfig: { base: './', server: { port, origin: `http://127.0.0.1:${port}` } },
     federation: {
       name: 'shadowRemote',
       exposes: { './Widget': './widget.js' },

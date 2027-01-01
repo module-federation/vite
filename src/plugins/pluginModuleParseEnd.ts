@@ -5,6 +5,7 @@
  * This plugin waits until all modules are built, then exposes them together.
  */
 import type { Rollup } from 'vite';
+import { bundledOnly } from '../virtualModules/targetEnvironment';
 import { resolveExposeImport } from '../utils/buildPaths';
 import { mfWarn } from '../utils/logger';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
@@ -171,6 +172,8 @@ interface FailureProbeContext {
  * quiet, ask for the modules that are still pending: one that settles without a `moduleParsed`
  * has most likely failed, unless another plugin's `moduleParsed` hook is slow. A module that is only
  * slow to load keeps its promise, and the barrier, open.
+ *
+ * Without any module of the app, its entry is missing, which bundled dev only reports at the end.
  */
 function scheduleFailureProbe(controller: ModuleParseController, ctx: FailureProbeContext) {
   // Rollup (Vite 5-7) aborts the build on the first error.
@@ -179,6 +182,10 @@ function scheduleFailureProbe(controller: ModuleParseController, ctx: FailurePro
   const { parsePromise } = controller;
   controller.failureTimeout = setTimeout(() => {
     controller.failureTimeout = null;
+    if (controller.entriesSeeded && !controller.parseStartSet.size) {
+      controller.resolve?.({ complete: false, reason: 'unparsed-module' });
+      return;
+    }
     for (const id of controller.loadedSet) {
       if (controller.parseEndSet.has(id) || controller.failureProbed.has(id)) continue;
       controller.failureProbed.add(id);
@@ -289,7 +296,7 @@ export default function (
     {
       enforce: 'pre',
       name: 'parseStart',
-      apply: 'build',
+      ...bundledOnly,
       configResolved(config) {
         root = config.root;
         exposesAreEntries = !isTanStackStart(config);
@@ -356,7 +363,7 @@ export default function (
     {
       enforce: 'post',
       name: 'parseEnd',
-      apply: 'build',
+      ...bundledOnly,
       moduleParsed(module) {
         clearSettleTimeout(controller);
         const id = module.id;

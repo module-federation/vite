@@ -1,8 +1,12 @@
 import { expect, it } from 'vitest';
-import { createFederationTest } from './helpers/federation';
+import { bundledDev, createFederationTest } from './helpers/federation';
 import { pkg } from './helpers/workspace';
 
-it('a dev server starts an app after federation if its page has icons and inline scripts', async () => {
+it('a dev server starts an app after federation if its page has icons and inline scripts', async ({
+  skip,
+}) => {
+  // In bundled dev, Vite also bundles the scripts in <template>, also without this plugin.
+  skip(bundledDev);
   const { devApp, open } = await createFederationTest();
   const host = await devApp({
     files: {

@@ -5,6 +5,7 @@
  * share scope, so they are removed from the preload lists that Vite writes.
  */
 import * as path from 'node:path';
+import { bundledOnly } from '../virtualModules/targetEnvironment';
 import { escapeRegExp } from '../utils/regexEscape';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import { LOAD_SHARE_TAG } from '../virtualModules';
@@ -51,7 +52,7 @@ export default function pluginModulePreload(
   return {
     name: 'module-federation-module-preload',
     enforce: 'pre',
-    apply: 'build',
+    ...bundledOnly,
     config(config) {
       config.build = config.build || {};
       if (config.build.modulePreload === false) return;

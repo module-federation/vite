@@ -5,8 +5,8 @@ import { createFederationTest } from './helpers/federation';
 it.each(['remoteEntry.js', 'mf-manifest.json'])(
   'leaves manual expose CSS out of document.head and publishes its URLs; head exposes keep it (%s)',
   async (entryFile) => {
-    const { app, open } = await createFederationTest();
-    const remote = await app({
+    const { app, builtApp, open } = await createFederationTest();
+    const remote = await builtApp({
       files: {
         'index.html': '<!doctype html>',
         'plain.css': '.plain { color: rgb(0, 128, 0); }',

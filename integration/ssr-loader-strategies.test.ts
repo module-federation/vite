@@ -3,10 +3,11 @@ import path from 'node:path';
 import { createInstance } from '@module-federation/runtime';
 import { expect, it } from 'vitest';
 import ssrEntryLoader from '../src/utils/ssrEntryLoader';
-import { createFederationTest } from './helpers/federation';
+import { bundledDev, createFederationTest } from './helpers/federation';
 import { createWorkspace, pkg } from './helpers/workspace';
 
-it.each(['temp-file', 'vm'] as const)(
+// Bundled dev does not run the SSR build that this test needs.
+it.skipIf(bundledDev).each(['temp-file', 'vm'] as const)(
   'a server loads a remote with the packages of the host (%s)',
   async (strategy) => {
     const { app } = await createFederationTest();

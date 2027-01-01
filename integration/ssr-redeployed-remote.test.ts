@@ -3,9 +3,10 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { expect, it } from 'vitest';
 import { revalidate } from '../src/utils/ssrEntryLoader';
-import { createFederationTest } from './helpers/federation';
+import { bundledDev, createFederationTest } from './helpers/federation';
 
-it.each([
+// Bundled dev does not run the SSR build that this test needs.
+it.skipIf(bundledDev).each([
   ['maxAgeMs elapsed', { maxAgeMs: 0 }, () => {}],
   ['revalidate() with its name', {}, () => revalidate('catalog')],
   ['revalidate() with its manifest', {}, (origin) => revalidate(`${origin}/mf-manifest.json`)],

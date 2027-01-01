@@ -4,7 +4,7 @@ import path from 'node:path';
 import { version as viteVersion } from 'vite';
 import { describe, expect, it } from 'vitest';
 import { serveDirectory } from './helpers/browser';
-import { createFederationTest } from './helpers/federation';
+import { bundledDev, createFederationTest } from './helpers/federation';
 import { pkg } from './helpers/workspace';
 
 async function waitForCommittedDep(cacheDir: string, dep: string): Promise<void> {
@@ -29,7 +29,9 @@ describe(`pre-bundled shared imports on a warm optimizer cache (Vite ${viteVersi
       hasRemotes: false,
     },
   ]) {
-    it(`mounts through react-dom/client after a restart (${variant.name})`, async () => {
+    it(`mounts through react-dom/client after a restart (${variant.name})`, async ({ skip }) => {
+      // Bundled dev has no dependency optimizer.
+      skip(bundledDev);
       const { devApp, open } = await createFederationTest();
 
       async function loadWidget(app: { origin: string }) {

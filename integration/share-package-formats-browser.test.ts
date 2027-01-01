@@ -1,6 +1,6 @@
 import { rolldownVersion } from 'vite';
 import { describe, expect, it } from 'vitest';
-import { createFederationTest } from './helpers/federation';
+import { bundledDev, createFederationTest } from './helpers/federation';
 import { nodeModules } from './helpers/react';
 import { pkg, type Files } from './helpers/workspace';
 
@@ -193,7 +193,8 @@ describe.each([
   }, 30_000);
 });
 
-it.skipIf(!rolldownVersion)(
+// Builds of Vite 8 and bundled dev turn the shared package into a module, which cannot be called.
+it.skipIf(!rolldownVersion || bundledDev)(
   'dev: a CommonJS package can call a shared function',
   async () => {
     const { devApp, open } = await createFederationTest();

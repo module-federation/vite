@@ -101,6 +101,10 @@ const REACT_REFRESH_PROXY_MODULE = [
  */
 const BUNDLED_REACT_REFRESH_MODULE = [
   `import * as __local from '${LOCAL_REACT_REFRESH_ID}';`,
+  `if (window.$RefreshReg$?.__mfRemote && !globalThis.${HOST_REACT_REFRESH_URL} && !globalThis.${HOST_REACT_REFRESH_RUNTIME}) {`,
+  `  globalThis.${HOST_REACT_REFRESH_RUNTIME} = __local;`,
+  `  __local.injectIntoGlobalHook(window);`,
+  `}`,
   `const __rt = () => globalThis.${HOST_REACT_REFRESH_RUNTIME} || __local;`,
   ...REACT_REFRESH_EXPORTS.map(
     (name) => `export function ${name}(...args) { return __rt().${name}(...args); }`

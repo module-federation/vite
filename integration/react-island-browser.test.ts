@@ -3,12 +3,13 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { version as viteVersion } from 'vite';
 import { expect, it } from 'vitest';
-import { createFederationTest } from './helpers/federation';
+import { bundledDev, createFederationTest } from './helpers/federation';
 
 const nodeModules = 'examples/vite-vite/vite-remote/node_modules';
 
 // Vite 5 writes the SSR build's `remoteEntry.js` over the one for the browser.
-it.skipIf(viteVersion.startsWith('5.'))(
+// Bundled dev does not run the SSR build that this test needs.
+it.skipIf(viteVersion.startsWith('5.') || bundledDev)(
   'renders a React island of a remote on the server and hydrates it in the browser',
   async () => {
     const { app, open } = await createFederationTest();

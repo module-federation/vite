@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { HookContext, ViteConfig } from '../../utils/viteTypes';
-import { getTargetEnvironment, isSsrBuild } from '../targetEnvironment';
+import { getClientEnvironment, getTargetEnvironment, isSsrBuild } from '../targetEnvironment';
 
 const nodeConditions = ['node', 'import', 'module', 'default'];
 const browserConditions = ['browser', 'import', 'module', 'default'];
@@ -41,6 +41,18 @@ describe('getTargetEnvironment', () => {
     },
   ])('picks the conditions for $name in Vite 5', ({ config, ssr, expected }) => {
     expect(getTargetEnvironment(config, vite5Context, { ssr }).exportConditions).toEqual(expected);
+  });
+});
+
+describe('with experimental.bundledDev', () => {
+  it('bundles the client in dev, but not the other environments', () => {
+    const config = { experimental: { bundledDev: true } };
+    const client = { environment: { name: 'client', config: { isBundled: true } } };
+    const ssr = { environment: { name: 'ssr', config: { isBundled: false } } };
+
+    expect(getClientEnvironment(config, 'serve').isBundled).toBe(true);
+    expect(getTargetEnvironment(createConfig('serve'), client as HookContext).isBundled).toBe(true);
+    expect(getTargetEnvironment(createConfig('serve'), ssr as HookContext).isBundled).toBe(false);
   });
 });
 

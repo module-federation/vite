@@ -11,6 +11,7 @@ import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import type { HtmlTagDescriptor, IndexHtmlTransformContext, ResolveFn } from 'vite';
+import { isClientBundled } from '../virtualModules/targetEnvironment';
 import { disableServerChunkImportMap, findChunkImportMap } from '../utils/chunkImportMap';
 import { markNotCacheable } from '../utils/persistentCache';
 import {
@@ -128,7 +129,7 @@ export function pluginHostProvidesAllSharedHost(
 ): VitePlugin {
   const sharedKeys = Object.keys(options.shared);
   const remoteKeys = Object.keys(options.remotes);
-  let isBuild = true;
+  let isBundled = true;
   let base = '/';
   let root = process.cwd();
   let remoteImports: Record<string, string> = {};
@@ -141,14 +142,14 @@ export function pluginHostProvidesAllSharedHost(
     enforce: 'pre',
     configEnvironment: disableServerChunkImportMap,
     configResolved(config) {
-      isBuild = config.command === 'build';
+      isBundled = isClientBundled(config, config.command);
       base = ensureTrailingSlash(config.base);
       root = config.root;
-      resolveEntry = isBuild ? undefined : config.createResolver();
+      resolveEntry = isBundled ? undefined : config.createResolver();
     },
     async buildStart() {
       remoteImports = await collectRemoteImports(options.remotes, root);
-      if (!isBuild) return;
+      if (!isBundled) return;
       for (const key of sharedKeys) {
         this.emitFile({
           type: 'chunk',
@@ -163,10 +164,10 @@ export function pluginHostProvidesAllSharedHost(
       handler(id) {
         if (id.startsWith(SHARE_MODULE_PREFIX)) return id;
         if (!isRemoteSpecifier(id, remoteKeys)) return null;
-        if (!isBuild) markNotCacheable(this);
+        if (!isBundled) markNotCacheable(this);
         // Build: keep the bare specifier for the browser's import map. Dev: import analysis
         // would turn a bare id into a URL, so resolve straight to the URL the map points at.
-        return { id: isBuild ? id : (remoteImports[id] ?? id), external: true };
+        return { id: isBundled ? id : (remoteImports[id] ?? id), external: true };
       },
     },
     load: {

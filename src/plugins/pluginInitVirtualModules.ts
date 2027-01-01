@@ -32,7 +32,12 @@ export function pluginEarlyInit(options: NormalizedModuleFederationOptions): Vit
       // Configure SSR runtime with the host's remotes so server-side loadRemote
       // knows the entry URL for each remote when ssrEntryLoader intercepts it.
       // Create core virtual modules
-      initVirtualModules(options, getClientEnvironment(_command), getRemoteEntryId(options), false);
+      initVirtualModules(
+        options,
+        getClientEnvironment(config, _command),
+        getRemoteEntryId(options),
+        false
+      );
     },
   };
 }
@@ -57,7 +62,7 @@ export function pluginInitVirtualModules(
       warnIfReactFamilySharesDiffer(shared);
       initVirtualModules(
         options,
-        getClientEnvironment(config.command),
+        getClientEnvironment(config, config.command),
         getRemoteEntryId(options),
         ssrCapabilities.enableSsrInitBootstrap
       );

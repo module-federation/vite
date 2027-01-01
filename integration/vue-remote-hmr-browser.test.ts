@@ -1,7 +1,7 @@
 import vue from '@vitejs/plugin-vue';
 import { version as viteVersion } from 'vite';
 import { expect, it } from 'vitest';
-import { createFederationTest } from './helpers/federation';
+import { bundledDev, createFederationTest } from './helpers/federation';
 
 const nodeModules = 'examples/vite-vite/vite-remote/node_modules';
 const shared = { vue: { singleton: true } };
@@ -15,7 +15,8 @@ const counter = (label: string) => `
   <template><button @click="count++">${label} {{ count }}</button></template>`;
 
 // @vitejs/plugin-vue 6.1 cannot load components on a Vite 5 dev server.
-it.skipIf(viteVersion.startsWith('5.'))(
+// In bundled dev, Vue components lose their state on an edit, also without this plugin.
+it.skipIf(viteVersion.startsWith('5.') || bundledDev)(
   'hot updates a Vue component of a remote that has the same path as one of the host',
   async () => {
     const { devApp, open } = await createFederationTest();

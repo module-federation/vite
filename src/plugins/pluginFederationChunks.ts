@@ -9,6 +9,7 @@
  * `serve`.
  */
 import type { UserConfig } from 'vite';
+import { bundledOnly } from '../virtualModules/targetEnvironment';
 import { findSharedKey } from '../utils/sharedKeyMatcher';
 import { sha256 } from '../utils/hash';
 import { mfWarn } from '../utils/logger';
@@ -59,6 +60,8 @@ const PRELOAD_HELPER_CHUNK = 'vite-preload-helper';
 // Anchored on the `vite/` segment so a user module merely named "preload-helper"
 // isn't pulled into this chunk; the leading virtual-module NUL is optional.
 const PRELOAD_HELPER_TEST = /\0?vite\/preload-helper/;
+
+export const HTML_PREAMBLE_SCRIPTS_CHUNK = 'mf-html-preamble-scripts';
 
 type FederationChunkReachability = {
   hasBootstrap: boolean;
@@ -220,17 +223,43 @@ function getFederationDependencyChunkName(
 const MF_GROUP_PRIORITY = 1_000_000;
 const USER_GROUP_MAX_PRIORITY = MF_GROUP_PRIORITY - 1;
 
-function getBundledDevHtmlPreambleChunk(id: string, ctx: ChunkingContext): string | null {
-  return safeGetChunkModuleInfo(ctx, id)?.importers?.some((importer) =>
-    importer.includes('?html-proxy')
-  )
-    ? 'mf-html-preamble'
-    : null;
+const isInlineScript = (id: string) => id.includes('?html-proxy');
+
+/** The inline scripts that a page runs before its entry, as long as they do not need federation. */
+function getHtmlPreambleScripts(html: string, ctx: ChunkingContext, runtimeInitId: string) {
+  const needsFederation = (id: string, seen = new Set<string>()): boolean => {
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return (
+      isFederationBootstrapModule(id, runtimeInitId) ||
+      !!safeGetChunkModuleInfo(ctx, id)?.importedIds?.some((child) => needsFederation(child, seen))
+    );
+  };
+  const scripts = (safeGetChunkModuleInfo(ctx, html)?.importedIds ?? []).filter(
+    (id) => !id.startsWith('\0')
+  );
+  const end = scripts.findIndex((id) => needsFederation(id));
+  return end < 0 ? scripts : scripts.slice(0, end);
+}
+
+function getBundledDevHtmlPreambleChunk(
+  id: string,
+  ctx: ChunkingContext,
+  runtimeInitId: string
+): string | null {
+  const importers = safeGetChunkModuleInfo(ctx, id)?.importers ?? [];
+  if (isInlineScript(id)) {
+    const html = importers.find((page) =>
+      getHtmlPreambleScripts(page, ctx, runtimeInitId).includes(id)
+    );
+    return html ? `${HTML_PREAMBLE_SCRIPTS_CHUNK}-${hashChunkKey(html)}` : null;
+  }
+  return importers.some(isInlineScript) ? 'mf-html-preamble' : null;
 }
 
 export default function pluginFederationChunks(
   options: NormalizedModuleFederationOptions
-): VitePlugin[] {
+): VitePlugin {
   const { shared } = options;
   // Rolldown up to 1.2.5 hands every `name()` call a new chunking context, so
   // the cache lives here and is cleared per output instead of per context.
@@ -424,9 +453,7 @@ export default function pluginFederationChunks(
       const userGroups = Array.isArray(existingGroups)
         ? existingGroups.filter((group) => !isFederationGroup(group)).map(clampUserGroup)
         : [];
-      // Build only: bundledDev rebuilds never reach the `renderStart` that
-      // clears the reachability cache.
-      const isolateFederationDeps = isBuild && userGroups.length > 0;
+      const isolateFederationDeps = userGroups.length > 0;
       const mfPreloadGroup = {
         name: PRELOAD_HELPER_CHUNK,
         test: PRELOAD_HELPER_TEST,
@@ -435,8 +462,9 @@ export default function pluginFederationChunks(
       // Keep the stock runtime, its helpers and the preload helper in one cacheable
       // chunk. Otherwise Rolldown can emit a separate request for each tiny file.
       const runtimeHelpers = getRuntimeHelpersImplementation(options.implementation);
-      const groupRuntime =
-        isBuild && options.implementation.endsWith('/@module-federation/runtime/dist/index.js');
+      const groupRuntime = options.implementation.endsWith(
+        '/@module-federation/runtime/dist/index.js'
+      );
       const mfRuntimeGroup = {
         name: 'mf-runtime',
         test: (id: string) =>
@@ -464,7 +492,8 @@ export default function pluginFederationChunks(
         // index.html inline scripts and by exposed modules. Left in the html
         // entry chunk, loading an expose from a host would run the app entry.
         const htmlPreambleGroup = {
-          name: getBundledDevHtmlPreambleChunk,
+          name: (id: string, ctx: ChunkingContext) =>
+            getBundledDevHtmlPreambleChunk(id, ctx, runtimeInitId),
           // Above the loadShare group, which would otherwise pull the preamble
           // runtime into a shared chunk as a dependency of its consumers.
           priority: MF_GROUP_PRIORITY + 2,
@@ -488,40 +517,27 @@ export default function pluginFederationChunks(
     }
   }
 
-  return [
-    {
-      // Vite bundledDev bundles the client graph in serve too; without these
-      // groups a loadShare wrapper shares a chunk with its consumers, so
-      // preloading the share evaluates them before the share is ready.
-      name: 'module-federation-bundled-dev-chunks',
-      apply: 'serve',
-      config(config) {
-        if (!config.experimental?.bundledDev) return;
-        applyFederationChunking(config, this, false);
-      },
+  return {
+    name: 'module-federation-chunks',
+    enforce: 'pre',
+    ...bundledOnly,
+    renderStart() {
+      federationReachability.clear();
     },
-    {
-      name: 'module-federation-chunks',
-      enforce: 'pre',
-      apply: 'build',
-      renderStart() {
-        federationReachability.clear();
-      },
-      config(config) {
-        // Force loadShare modules and runtimeInitStatus into separate chunks.
-        //
-        // For Vite 8+: loadShare chunks need separate async init barriers
-        // so the generateBundle hook can patch generated CJS factories.
-        //
-        // For Rollup (standard vite): runtimeInitStatus MUST be in its own chunk
-        // to break init deadlock: loadShare waits for initPromise, remoteEntry
-        // resolves initPromise via initResolve. If both are in the same chunk,
-        // loadShare blocks remoteEntry from ever executing.
-        applyFederationChunking(config, this, true);
-      },
-      configEnvironment(name, config) {
-        if (name === 'client') applyFederationChunking(config, this, true);
-      },
+    config(config, { command }) {
+      // Force loadShare modules and runtimeInitStatus into separate chunks.
+      //
+      // For Vite 8+: loadShare chunks need separate async init barriers
+      // so the generateBundle hook can patch generated CJS factories.
+      //
+      // For Rollup (standard vite): runtimeInitStatus MUST be in its own chunk
+      // to break init deadlock: loadShare waits for initPromise, remoteEntry
+      // resolves initPromise via initResolve. If both are in the same chunk,
+      // loadShare blocks remoteEntry from ever executing.
+      applyFederationChunking(config, this, command === 'build');
     },
-  ];
+    configEnvironment(name, config, { command }) {
+      if (name === 'client') applyFederationChunking(config, this, command === 'build');
+    },
+  };
 }

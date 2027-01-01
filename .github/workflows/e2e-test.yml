@@ -49,6 +49,9 @@ jobs:
       - name: Run Playwright Tests
         run: pnpm playwright test
 
+      - name: Run Playwright Tests in Bundled Dev
+        run: pnpm e2e:bundled-dev
+
       - name: Upload Artifacts on Failure
         if: failure()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

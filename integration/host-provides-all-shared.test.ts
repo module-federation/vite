@@ -10,6 +10,7 @@ import { createBrowser, serveDirectory, type StaticServer } from './helpers/brow
 import { getBuildOutput, type FederationOptions } from './helpers/build';
 import { createFederationTest } from './helpers/federation';
 import { findAsset, getHtmlAsset } from './helpers/matchers';
+import { pkg } from './helpers/workspace';
 
 const SHARED = {
   'shared-base': {},
@@ -373,11 +374,46 @@ describe('experiments.hostProvidesAllShared', () => {
   });
 });
 
+it.each(['app', 'devApp'] as const)(
+  'shares the packages of a host with a built remote (%s)',
+  async (serve) => {
+    const { builtApp, open, ...test } = await createFederationTest();
+    const kit = pkg(
+      'kit',
+      { version: '1.0.0', type: 'module', exports: './index.js' },
+      { 'index.js': 'export const instance = {};' }
+    );
+    const options = { shared: { kit: {} }, experiments: EXPERIMENTS };
+    const remote = await builtApp({
+      files: { ...kit, 'main.js': '', 'widget.js': `export { instance } from 'kit';` },
+      federation: { name: 'remote', exposes: { './widget': './widget.js' }, ...options },
+    });
+    const host = await test[serve]({
+      files: {
+        ...kit,
+        'main.js': `import { instance } from 'kit'; import * as remote from 'remote/widget';
+          document.body.textContent = remote.instance === instance ? 'shared' : 'different';`,
+      },
+      federation: {
+        name: 'host',
+        remotes: { remote: `${remote.origin}/mf-manifest.json` },
+        ...options,
+      },
+    });
+
+    const { page, waitFor } = await open(host);
+    await waitFor(() => document.body.innerText);
+
+    expect(await page.innerText('body')).toBe('shared');
+  },
+  45_000
+);
+
 it.each([true, false])(
   'loads the CSS of exposes once with cssCodeSplit: %s',
   async (cssCodeSplit) => {
-    const { app, open } = await createFederationTest();
-    const remote = await app({
+    const { app, builtApp, open } = await createFederationTest();
+    const remote = await builtApp({
       files: {
         'index.html': '<!doctype html>',
         'base.css': '.base { color: rgb(1, 1, 1); margin: 1px; }',

@@ -76,3 +76,41 @@ it.each(
   },
   30_000
 );
+
+it.each(['app', 'devApp'] as const)(
+  'shares a subpath that only a dependency imports (%s)',
+  async (serve) => {
+    const { open, ...test } = await createFederationTest();
+    const files = {
+      ...pkg(
+        'kit',
+        { version: '1.0.0', type: 'module', exports: { './*': './*.js' } },
+        { 'instance.js': 'export const instance = {};' }
+      ),
+      ...pkg(
+        'ui',
+        { version: '1.0.0', type: 'module', exports: './index.js' },
+        { 'index.js': `export { instance } from 'kit/instance';` }
+      ),
+    };
+    const shared = { 'kit/': { singleton: true } };
+    const remote = await test[serve]({
+      files: { ...files, 'main.js': '', 'widget.js': `export { instance } from 'ui';` },
+      federation: { name: 'remote', exposes: { './widget': './widget.js' }, shared },
+    });
+    const host = await test[serve]({
+      files: {
+        ...files,
+        'main.js': `import { instance } from 'ui'; import * as remote from 'remote/widget';
+          document.body.textContent = remote.instance === instance ? 'shared' : 'different';`,
+      },
+      federation: { name: 'host', shared },
+      remotes: { remote },
+    });
+
+    const { page } = await open(host);
+
+    await expect.poll(() => page.innerText('body'), { timeout: 15_000 }).toBe('shared');
+  },
+  60_000
+);

@@ -5,6 +5,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import packageJson from '../../package.json' with { type: 'json' };
+import { isClientBundled, unbundledDevOnly } from '../virtualModules/targetEnvironment';
 import {
   getNormalizeShareItem,
   isRemoteContainer,
@@ -248,22 +249,19 @@ function getRemoteContainerName(remoteKey: string, remote: NormalizedRemote) {
   return remote.name;
 }
 
+export function getManifestFileNames(
+  manifest: NormalizedModuleFederationOptions['manifest']
+): string[] {
+  if (!manifest) return [];
+  const { filePath = '', fileName = '' } = manifest === true ? {} : manifest;
+  const name = normalizePathForImport(path.join(filePath, fileName || 'mf-manifest.json'));
+  return [name, getStatsFileName(name)];
+}
+
 const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] => {
   const { filename, getPublicPath, manifest: manifestOptions } = mfOptions;
 
-  let mfManifestName =
-    manifestOptions === true
-      ? 'mf-manifest.json'
-      : typeof manifestOptions === 'object'
-        ? normalizePathForImport(
-            path.join(
-              manifestOptions?.filePath || '',
-              manifestOptions?.fileName || 'mf-manifest.json'
-            )
-          )
-        : undefined;
-
-  let mfManifestStatsName = mfManifestName ? getStatsFileName(mfManifestName) : undefined;
+  const [mfManifestName, mfManifestStatsName] = getManifestFileNames(manifestOptions);
   const isConsumerProject = !isRemoteContainer(mfOptions);
   let disableAssetsAnalyze = false;
 
@@ -278,7 +276,7 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
   return [
     {
       name: 'module-federation-manifest',
-      apply: 'serve',
+      ...unbundledDevOnly,
       /**
        * Stores resolved Vite config for later use
        */
@@ -343,7 +341,7 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
         // Consumer dev servers skip asset analysis unless explicitly configured.
         disableAssetsAnalyze = resolveDisableAssetsAnalyze(
           manifestOptions,
-          command === 'serve' && isConsumerProject
+          !isClientBundled(config, command) && isConsumerProject
         );
         _originalConfigBase = config.base;
       },

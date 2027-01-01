@@ -5,11 +5,12 @@ import path from 'node:path';
 import { build, createBuilder, version } from 'vite';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { serveDirectory } from './helpers/browser';
-import { createFederationTest, createViteConfig } from './helpers/federation';
+import { bundledDev, createFederationTest, createViteConfig } from './helpers/federation';
 import { createWorkspace, pkg, type Files } from './helpers/workspace';
 
 const [major, minor] = version.split('.').map(Number);
-const isSupported = major > 8 || (major === 8 && minor >= 1);
+// Bundled dev ignores the option, as Vite only applies it to builds.
+const isSupported = !bundledDev && (major > 8 || (major === 8 && minor >= 1));
 const chunkImportMap = { build: { chunkImportMap: true } };
 
 type FederationTest = Awaited<ReturnType<typeof createFederationTest>>;
@@ -513,7 +514,11 @@ describe.runIf(isSupported)('build.chunkImportMap', () => {
 });
 
 // Every version of Vite: those before 8.1 ignore the option.
-it('adds the shares of experiments.hostProvidesAllShared to the import map of the page', async () => {
+it('adds the shares of experiments.hostProvidesAllShared to the import map of the page', async ({
+  skip,
+}) => {
+  // Bundled dev writes no HTML file.
+  skip(bundledDev);
   const { app } = await createFederationTest();
   const { outDir } = await app({
     files: {

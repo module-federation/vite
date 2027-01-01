@@ -202,13 +202,13 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
 
     // Shape the output of a build.
     pluginModulePreload(options),
-    ...pluginFederationChunks(options),
+    pluginFederationChunks(options),
     pluginEsmShims(options, loader, moduleParseController),
     pluginUntangleShareChunks(),
 
     // Set up the federation runtime.
     pluginFederationRuntime(options),
-    ...pluginBundledDev(),
+    ...pluginBundledDev(options),
     pluginRuntimeDefines(options),
     pluginNitro(),
 

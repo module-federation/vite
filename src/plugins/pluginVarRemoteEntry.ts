@@ -2,6 +2,7 @@
  * Writes a second remote entry that sets a global variable (`varFilename`), for hosts that load
  * remotes with a script tag.
  */
+import { unbundledDevOnly } from '../virtualModules/targetEnvironment';
 import { findRemoteEntryFile } from '../utils/bundleHelpers';
 import { createModuleFederationError, mfWarn } from '../utils/logger';
 import { isValidJsIdentifier, toSafeJsLiteral } from '../utils/serializeRuntimeOptions';
@@ -17,7 +18,7 @@ const VarRemoteEntry = (mfOptions: NormalizedModuleFederationOptions): VitePlugi
   return [
     {
       name: 'module-federation-var-remote-entry',
-      apply: 'serve',
+      ...unbundledDevOnly,
       /**
        * Stores resolved Vite config for later use
        */
@@ -71,9 +72,6 @@ const VarRemoteEntry = (mfOptions: NormalizedModuleFederationOptions): VitePlugi
        */
       async generateBundle(_options, bundle) {
         if (!varFilename) return;
-        // Vite bundledDev generates bundles in serve too; the dev middleware
-        // above already serves the var entry.
-        if (viteConfig?.command === 'serve') return;
         // The var entry locates itself through `document.currentScript`, and a
         // server build has no browser remoteEntry chunk for it to wrap.
         if (isServerBuildContext(this, viteConfig)) return;

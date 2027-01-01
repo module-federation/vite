@@ -4,6 +4,7 @@
  */
 import * as path from 'node:path';
 import { fileURLToPath } from 'url';
+import { getTargetEnvironment, isGraphBundled } from '../virtualModules/targetEnvironment';
 import { normalizePathForImport, resolveExposeImport } from '../utils/buildPaths';
 import { readStableNamesByFile } from '../utils/chunkImportMap';
 import {
@@ -42,7 +43,6 @@ import {
   isOwnedHostAutoInitId,
 } from '../virtualModules/virtualRemoteEntry';
 import type { ParseCompletion } from './pluginModuleParseEnd';
-import { getTargetEnvironment } from '../virtualModules/targetEnvironment';
 import type { HookContext, ViteConfig, VitePlugin } from '../utils/viteTypes';
 import type { MfCommand } from '../utils/ssrCapabilities';
 
@@ -131,7 +131,7 @@ export default function ({
     context: HookContext & Parameters<typeof collectHostProvidedImports>[0]
   ) =>
     getParsePromise().then((_) => {
-      if (_command === 'build') collectHostProvidedImports(context, options);
+      if (isGraphBundled(context, _command)) collectHostProvidedImports(context, options);
       return generateRemoteEntry(
         options,
         getTargetEnvironment(viteConfig, context),
@@ -159,7 +159,7 @@ export default function ({
     return isRemoteSpecifier(source, Object.keys(options.remotes));
   }
 
-  async function refreshExposeRemoteDependencies(ctx: ResolveContext) {
+  async function refreshExposeRemoteDependencies(ctx: ResolveContext & HookContext) {
     if (!exposeRemoteDependenciesDirty) return;
     // Without remotes there is no remote import to find, so skip walking each expose's graph.
     if (!hasRemotes(options)) {
@@ -175,7 +175,7 @@ export default function ({
         // Under loaded-first, pluginRemoteNamedExports loads each local import() only after its
         // own chunk's remotes are ready, so the expose only waits for its static graph.
         const followDynamicImports = options.shareStrategy !== 'loaded-first';
-        const isGraphComplete = _command === 'build' && (await getParsePromise()).complete;
+        const isGraphComplete = isGraphBundled(ctx, _command) && (await getParsePromise()).complete;
 
         for (const [exposeKey, expose] of Object.entries(options.exposes)) {
           const resolved = await resolveExpose(ctx, expose.import);
@@ -221,7 +221,8 @@ export default function ({
       order: 'post',
       sequential: true,
       async handler() {
-        if (_command === 'serve') refreshExposeRemoteDependencies(this).catch(() => {});
+        const isBundled = isGraphBundled(this, _command);
+        if (!isBundled) refreshExposeRemoteDependencies(this).catch(() => {});
         else invalidateExposeRemoteDependencies();
 
         // TanStack Start 1.171.x (react/solid/vue, via the shared
@@ -229,7 +230,7 @@ export default function ({
         // Its manifest plugin rejects the additional exposed-module entries
         // emitted here. Preserve those entries for other Vite integrations,
         // where they keep exposed modules separated from the host entry.
-        if (_command !== 'build' || isStart) return;
+        if (!isBundled || isStart) return;
         // The dedicated SSR remote entry build only holds the SSR entry graph.
         if (isDedicatedSsrEnvironment(this, options)) return;
         for (const expose of Object.values(options.exposes)) {
@@ -305,8 +306,6 @@ export default function ({
     generateBundle: {
       order: 'post',
       handler(_, bundle) {
-        if (_command !== 'build') return;
-
         const { cssCodeSplit } = (this.environment?.config ?? viteConfig).build;
         // A single stylesheet still needs the missing-CSS warning below.
         const exposeEntries = Object.entries(options.exposes);

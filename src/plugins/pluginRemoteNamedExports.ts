@@ -22,6 +22,7 @@
  * statically resolve the set of exported names from a federated remote at
  * build time.  Use explicit named re-exports instead.
  */
+import { isGraphBundled } from '../virtualModules/targetEnvironment';
 import type { ViteConfig, VitePlugin } from '../utils/viteTypes';
 import { markNotCacheable, restoreCachedModules } from '../utils/persistentCache';
 import { createCodePositionMap } from '../utils/codePositionMap';
@@ -763,8 +764,9 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
           dynamicRemotes.push(remoteImport.source);
         }
         // Server and dev wrappers have recovery and HMR paths of their own.
-        const isBuild = viteConfig?.command === 'build';
+        const command = viteConfig?.command ?? 'serve';
         const isServer = isServerBuildContext(this, viteConfig);
+        const isBrowserBundle = isGraphBundled(this, command) && !isServer;
         const browserFooter = usesReactRefresh ? IGNORE_PENDING_EXPORT_IN_REACT_REFRESH : '';
         const { build } = this.environment?.config ?? viteConfig ?? {};
 
@@ -772,10 +774,10 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
           code,
           imports,
           id,
-          !isBuild || Boolean(build?.sourcemap),
+          command === 'serve' || Boolean(build?.sourcemap),
           isServer ? LOG_FAILED_REMOTES : browserFooter,
           isLoadedFirst ? 'all' : 'allSettled',
-          isBuild && !isServer ? (source) => getRemoteImportCode(source, options) : undefined
+          isBrowserBundle ? (source) => getRemoteImportCode(source, options) : undefined
         );
         return result && { ...result, meta: { [dynamicRemotesMetaKey]: dynamicRemotes } };
       },

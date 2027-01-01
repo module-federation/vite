@@ -1,8 +1,10 @@
 import { expect, it } from 'vitest';
-import { createFederationTest } from './helpers/federation';
+import { bundledDev, createFederationTest } from './helpers/federation';
 import { pkg } from './helpers/workspace';
 
-it('a host and a remote start with their own runtime, file names and URLs', async () => {
+it('a host and a remote start with their own runtime, file names and URLs', async ({ skip }) => {
+  // Bundled dev does not write its files to disk, and ignores options such as `renderBuiltUrl`.
+  skip(bundledDev);
   const { app, open } = await createFederationTest();
   const files = pkg(
     'kit',
