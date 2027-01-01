@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findFileReferences } from '../chunkImportMap';
+import { findFileReferences, findFilesWithMappedImports } from '../chunkImportMap';
 
 const stableNames = new Map([
   ['assets/App-KEY.js', 'assets/App-HASH.js'],
@@ -80,4 +80,38 @@ describe('findFileReferences', () => {
       [`"./it's 페이지-KEY.js"`, true],
     ]);
   });
+});
+
+it('only checks sync preloads outside the entry for mapped imports', () => {
+  const context = {
+    environment: { name: 'client', config: { build: { chunkImportMap: true } } },
+  } as Parameters<typeof findFilesWithMappedImports>[0];
+  const chunk = (fileName: string) => ({
+    type: 'chunk' as const,
+    fileName,
+    modules: {},
+    dynamicImports: [],
+    code: 'import "./assets/App-KEY.js";',
+  });
+  const files = findFilesWithMappedImports(
+    context,
+    {
+      'importmap.json': {
+        type: 'asset',
+        fileName: 'importmap.json',
+        source: JSON.stringify({ imports: { '/assets/App-KEY.js': '/assets/App-HASH.js' } }),
+      },
+      'entry.js': chunk('entry.js'),
+      'widget.js': chunk('widget.js'),
+      'lazy.js': chunk('lazy.js'),
+    },
+    ['entry.js'],
+    {
+      widget: {
+        js: { sync: ['entry.js', 'widget.js'], async: ['lazy.js'] },
+        css: { sync: [], async: [] },
+      },
+    }
+  );
+  expect([...files]).toEqual(['widget.js']);
 });
