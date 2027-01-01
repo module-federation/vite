@@ -46,15 +46,13 @@ import type { SsrEntryLoaderConfig } from './normalizeModuleFederationOptions';
 import type { VmStrategyOptions } from './ssrVmStrategy';
 import type { RunnerInvokeResult } from './viteTypes';
 
-// Exists only in code that Vite bundles in dev.
-declare const __rolldown_runtime__: object | undefined;
-
 // No static Node.js imports — this module is safe to import in the browser.
 // Node APIs are loaded on demand via dynamic import() which is tree-shaken
 // away when the caller is guarded by a Node environment check.
 const importCache = new Map<string, Promise<unknown>>();
 async function nodeImport(id: string): Promise<unknown> {
-  if (!importCache.has(id)) importCache.set(id, import(/* @vite-ignore */ id));
+  if (!importCache.has(id))
+    importCache.set(id, import(/* @vite-ignore */ /* webpackIgnore: true */ id));
   return importCache.get(id);
 }
 
@@ -1589,15 +1587,15 @@ async function fetchEsmGraphToTempFile(
   return rootFile;
 }
 
-/** Imports a file that is not part of the host's own code. */
+/**
+ * Imports a file that is not part of the host's own code. Node runs the modules of a data URL
+ * itself, so the file does not belong to Vite's module runner, which a restart of the dev server
+ * closes.
+ */
 export async function importFile(url: string): Promise<unknown> {
-  // Vite bug workaround: a server that Vite bundles in dev can only import its own chunks, so
-  // importing any other file fails there. Node itself runs the modules of a data URL.
-  if (typeof __rolldown_runtime__ !== 'undefined') {
-    const node = await nodeImport('data:text/javascript,export const load = (url) => import(url)');
-    return (node as { load: typeof importFile }).load(url);
-  }
-  return import(/* @vite-ignore */ /* webpackIgnore: true */ url);
+  // Vite bug workaround: a server that Vite bundles in dev can only import its own chunks.
+  const node = await nodeImport('data:text/javascript,export const load = (url) => import(url)');
+  return (node as { load: typeof importFile }).load(url);
 }
 
 async function importTempModule(filePath: string, versionKey: string): Promise<RemoteContainer> {

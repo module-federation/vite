@@ -27,7 +27,7 @@ it('preserves the import ignore annotations on the bundled shared module URL', a
     .find((chunk) => chunk.moduleIds.some((id) => id.endsWith('/ssrEntryLoader.ts')));
 
   expect(chunk?.code).toMatch(
-    /return import\(\s*\/\* @vite-ignore \*\/\s*\/\* webpackIgnore: true \*\/\s*\w+\s*\)/
+    /import\(\s*\/\* @vite-ignore \*\/\s*\/\* webpackIgnore: true \*\/\s*\w+\s*\)/
   );
 });
 

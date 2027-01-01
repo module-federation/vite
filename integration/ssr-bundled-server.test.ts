@@ -85,13 +85,21 @@ describe.runIf(Number.parseInt(version) >= 8)('dev SSR with a bundled server', (
     expect(await render(server)).toBe('<b>Lamp, 10 EUR</b>');
   });
 
-  it('renders a remote from production', async () => {
-    const { app, devApp } = await createFederationTest();
-    const remote = await app({ ...catalog, ssr: 'entry-server.js' });
-    const { server } = await devApp(shop(remote, bundledServer));
+  it.each([
+    ['a host', unbundled],
+    ['a host that bundles its server', bundledServer],
+  ])(
+    'renders a remote from production before and after a restart of %s',
+    async (_setup, config) => {
+      const { app, devApp } = await createFederationTest();
+      const remote = await app({ ...catalog, ssr: 'entry-server.js' });
+      const { server } = await devApp(shop(remote, config));
 
-    expect(await render(server)).toBe('<b>Lamp, 10 EUR</b>');
-  });
+      expect(await render(server)).toBe('<b>Lamp, 10 EUR</b>');
+      await server.restart();
+      expect(await render(server)).toBe('<b>Lamp, 10 EUR</b>');
+    }
+  );
 
   it('bundles a shared package that Node cannot load with resolve.noExternal', async () => {
     const { devApp } = await createFederationTest();
