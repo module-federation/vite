@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { build, type Plugin } from 'vite';
+import { build, version, type Plugin } from 'vite';
 import { expect, it, onTestFinished } from 'vitest';
 import { serveDirectory } from './helpers/browser';
 import { createFederationTest, createViteConfig } from './helpers/federation';
@@ -67,6 +67,61 @@ it('starts a prerendered SvelteKit page after federation', async () => {
 
   await waitFor(() => document.body.innerText === 'shared');
 });
+
+// Vite 5 cannot load a package with these exports on the server, even without federation.
+it.skipIf(Number.parseInt(version) < 6)(
+  'renders a Nuxt page with a shared vue on the server and in the browser in dev',
+  async () => {
+    const { devApp, open } = await createFederationTest();
+    const files = pkg(
+      'vue',
+      { version: '3.5.0', exports: { node: './index.mjs', default: './browser.mjs' } },
+      {
+        'index.mjs': `export * from './index.js';`,
+        'index.js': `exports.h = (text) => text;`,
+        'browser.mjs': `export const h = (text) => text;`,
+      }
+    );
+    const shared = { vue: { singleton: true } };
+    const remote = await devApp({
+      files: {
+        ...files,
+        'main.js': '',
+        'title.js': `import { h } from 'vue'; export const title = h('remote');`,
+      },
+      federation: { name: 'remote', exposes: { './title': './title.js' }, shared },
+    });
+    let root: string;
+    // Nuxt resolves every import of vue from the app itself, so that there is only one copy.
+    const vuePackages: Plugin = {
+      name: 'nuxt:vue-packages',
+      enforce: 'pre',
+      configResolved: (config) => void (root = config.root),
+      resolveId: {
+        order: 'pre',
+        handler(source, importer, options) {
+          if (source !== 'vue' || importer?.includes('/node_modules/vue/')) return;
+          return this.resolve(source, `${root}/index.html`, { ...options, skipSelf: true });
+        },
+      },
+    };
+    const host = await devApp({
+      files: {
+        ...files,
+        'page.js': `import { h } from 'vue'; export const page = h('host');`,
+        'main.js': `import { page } from './page.js';
+          import('remote/title').then(({ title }) => { document.body.innerText = [page, title]; });`,
+      },
+      federation: { name: 'host', shared },
+      remotes: { remote },
+      viteConfig: { plugins: [vuePackages], ssr: { noExternal: ['vue'] } },
+    });
+
+    expect(await host.server.ssrLoadModule('/page.js')).toMatchObject({ page: 'host' });
+    const { waitFor } = await open(host);
+    await waitFor(() => document.body.innerText === 'host,remote');
+  }
+);
 
 it('runs the browser entry of Vinext with shared packages', async () => {
   const { app, open } = await createFederationTest();
