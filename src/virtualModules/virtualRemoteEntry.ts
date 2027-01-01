@@ -139,6 +139,10 @@ function getDirectSharedCacheSeedImportPath(pkg: string, shareItem: ShareItem) {
   );
 }
 
+function serializeUsedRemotes(options: NormalizedModuleFederationOptions) {
+  return toSafeJsLiteral(getSsrRuntimeRemotes(options, Object.keys(getUsedRemotesMap(options))));
+}
+
 export function generateLocalSharedImportMap(
   resolvedOptions: NormalizedModuleFederationOptions,
   exportConditions?: string[]
@@ -412,7 +416,7 @@ export function generateLocalSharedImportMap(
         .filter((x) => x !== null)
         .join(',')}
     }
-      const usedRemotes = ${toSafeJsLiteral(getSsrRuntimeRemotes(resolvedOptions, Object.keys(getUsedRemotesMap(resolvedOptions))))};
+      const usedRemotes = ${serializeUsedRemotes(resolvedOptions)};
       // Ordered here, not in hostInit: this module is generated after the build has resolved
       // every share, alias-only ones included (#1630).
       const shareBatches = ${toSafeJsLiteral(getShareBatches(resolvedOptions, false))};
@@ -1735,7 +1739,10 @@ export function generateRemoteEntry(
       // even if the dynamic import is unreachable.
       bundleSharedImportMap
         ? 'return {usedShared: __mfUsedShared, usedRemotes: __mfUsedRemotes, shareBatches: __mfShareBatches};'
-        : `if (!localSharedImportMapPromise) {
+        : !needsSharedProviderSelectionHelper
+          ? // Configured remotes are already registered. Only providers need a separate dev module.
+            `return localSharedImportMapPromise ||= Promise.resolve({usedShared: {}, usedRemotes: ${serializeUsedRemotes(options)}, shareBatches: []});`
+          : `if (!localSharedImportMapPromise) {
       localSharedImportMapPromise = retrySharedInit(() => import("${getLocalSharedImportMapPath(options)}"))
         .catch((e) => { localSharedImportMapPromise = undefined; throw e; });
     }

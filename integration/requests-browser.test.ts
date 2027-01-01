@@ -137,7 +137,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "18 requests in 11 round trips
+      "16 requests in 10 round trips
       host/index.html
         host/client
           host/env.mjs
@@ -145,15 +145,13 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
               host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
                 host/@module-federation_runtime.js
                 host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
-                  host/virtual:mf-localSharedImportMap:
             remote/remoteEntry.js
               remote/@module-federation_runtime.js
                 remote/client
                   remote/env.mjs
-                    remote/virtual:mf-localSharedImportMap:
-                      remote/widget.js
-                        host/main.js
-                          host/virtual:mf:__loadRemote__.js
+                    remote/widget.js
+                      host/main.js
+                        host/virtual:mf:__loadRemote__.js
               remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
         host/virtual:mf-html-entry-proxy"
     `);
@@ -352,7 +350,7 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     });
 
     expect(formatRequests(requests)).toMatchInlineSnapshot(`
-      "19 requests in 12 round trips
+      "17 requests in 11 round trips
       host/index.html
         host/client
           host/env.mjs
@@ -360,16 +358,14 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
               host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
                 host/@module-federation_runtime.js
                 host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
-                  host/virtual:mf-localSharedImportMap:
             remote/remoteEntry.js
               remote/@module-federation_runtime.js
                 remote/client
                   remote/env.mjs
-                    remote/virtual:mf-localSharedImportMap:
-                      host/main.js
-                        host/virtual:mf:__loadRemote__.js
-                          remote/widget.js
-                            host/page.js
+                    host/main.js
+                      host/virtual:mf:__loadRemote__.js
+                        remote/widget.js
+                          host/page.js
               remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
         host/virtual:mf-html-entry-proxy"
     `);
