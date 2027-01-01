@@ -131,6 +131,10 @@ interface EntryBootstrapChain {
   fileNames: string[];
 }
 
+// The modules that Nuxt and SvelteKit serve to the browser in dev. Each loads the app with import().
+const FRAMEWORK_DEV_ENTRY_RE =
+  /\/(?:nuxt\/dist\/app\/entry\.async|@sveltejs\/kit\/src\/runtime\/client\/entry)\.js(?:\?|$)/;
+
 /** The HTML entry bootstraps of a build by URL, shared by the federation instances of one config. */
 const entryBootstrapsByConfig = new WeakMap<ViteConfig, Map<string, EntryBootstrapChain>>();
 
@@ -699,7 +703,6 @@ const __mfCurrentScript = document.currentScript;
     entrySrc: string,
     useSystemImportFallback = false,
     options?: {
-      skipRemotePreload?: boolean;
       pendingSharesSrc?: string;
       isBundled?: boolean;
       isSsr?: boolean;
@@ -745,8 +748,7 @@ const __mfCurrentScript = document.currentScript;
     // evaluated. Preload only those statically imported remotes in the client
     // production host bootstrap so dynamic-only remotes remain on-demand.
     const shouldPreloadRemotes =
-      !options?.skipRemotePreload &&
-      (normalizedOptions.shareStrategy !== 'loaded-first' || isLoadedFirstClientBuild);
+      normalizedOptions.shareStrategy !== 'loaded-first' || isLoadedFirstClientBuild;
 
     const remoteSources = isLoadedFirstClientBuild
       ? Array.from(getPreloadRemotes(normalizedOptions))
@@ -1823,19 +1825,11 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
             return insertWithSourcemap(code, 0, injection, id);
           }
 
-          const isNuxtMountEntry =
-            _command === 'serve' &&
-            inject === 'entry' &&
-            waitsForInit &&
-            !clientInjected &&
-            /(?:^|\/)nuxt\/dist\/app\/entry\.js(?:\?|$)/.test(id) &&
-            code.includes('vueApp.mount(vueAppRootContainer);');
-          if (isNuxtMountEntry) {
+          if (_command === 'serve' && waitsForInit && FRAMEWORK_DEV_ENTRY_RE.test(id)) {
             markNotCacheable(this);
             clientInjected = true;
-            const injection = `await import(${JSON.stringify(getEntryPath())}).then(({ initHost }) => initHost());\n      `;
-            const mountIndex = code.indexOf('vueApp.mount(vueAppRootContainer);');
-            return insertWithSourcemap(code, mountIndex, injection, id);
+            const injection = `await import(${JSON.stringify(getEntryPath())}).then(({ initHost }) => initHost());\n`;
+            return insertWithSourcemap(code, 0, injection, id);
           }
 
           // SSR hosts without index.html (Nitro, TanStack Start) and
@@ -1864,26 +1858,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
             !isWorkspaceSourceId(id);
           const isHydrationEntryFallback = isHydrationEntryCandidate && !clientInjected;
 
-          const isNuxtEntryAsyncModule =
-            /(?:^|\/)nuxt\/dist\/app\/entry\.async\.js(?:\?|$)/.test(id) &&
-            code.includes('entry();');
-          const isNuxtClientEntryFallback =
-            _command === 'serve' &&
-            inject === 'entry' &&
-            (!htmlFilePath || !fs.existsSync(htmlFilePath)) &&
-            !clientInjected &&
-            !hasEntryBootstrapParam(id) &&
-            !id.includes('node_modules/.vite') &&
-            isNuxtEntryAsyncModule &&
-            !entryFiles.some((file) => projectId === file);
-
-          // Nuxt dev loads entry.async.js as the HTML module script; wrapping it in
-          // the async host-init bootstrap sets clientInjected before entry.js is
-          // processed, so the mount-time init injection never runs and Vue stays inert.
-          const skipNuxtDevEntryAsyncInject = _command === 'serve' && isNuxtEntryAsyncModule;
-
           const shouldInject =
-            !skipNuxtDevEntryAsyncInject &&
             // Stylesheet inputs (e.g. an Angular theme) and single-file component styles cannot run JS.
             !isCSSRequest(id) &&
             (injectedTransformIds.has(projectId) ||
@@ -1908,8 +1883,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
               // React Router v8 hides its framework client entry from bundler
               // inputs. Match the documented entry filename in dev and build;
               // source matching can select an imported helper and erase exports.
-              (inject === 'entry' && waitsForInit && isReactRouterEntry) ||
-              isNuxtClientEntryFallback);
+              (inject === 'entry' && waitsForInit && isReactRouterEntry));
           if (shouldInject || isHydrationEntryCandidate) markNotCacheable(this);
           if (shouldInject) {
             clientInjected = true;
@@ -1944,7 +1918,6 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
               entrySrc = toViteEncodedId(entrySrc.slice(1));
             }
             const bootstrap = getBootstrapSource(getEntryPath(), entrySrc, false, {
-              skipRemotePreload: _command === 'serve' && isNuxtEntryAsyncModule,
               isBundled: _command === 'serve' && this.environment?.config?.isBundled === true,
             });
             return mapCodeToCodeWithSourcemap(bootstrap);
