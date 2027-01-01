@@ -2,7 +2,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { version, type RunnableDevEnvironment } from 'vite';
 import { describe, expect, it, vi } from 'vitest';
-import { createFederationTest } from './helpers/federation';
+import { bundledDev, createFederationTest } from './helpers/federation';
 
 const files = {
   'main.js': '',
@@ -31,7 +31,9 @@ async function buildCatalog({ app }: Awaited<ReturnType<typeof createFederationT
 
 // Rendering remotes on a dev server needs Vite 8.
 const rendersInDev = Number(version.split('.')[0]) >= 8;
-const modes = rendersInDev ? ['production', 'dev'] : ['production'];
+const modes = [...(bundledDev ? [] : ['production']), ...(rendersInDev ? ['dev'] : [])];
+// Vite does not watch the files of a host in bundled dev.
+const seesHostEdits = rendersInDev && !bundledDev;
 
 describe.each(modes)('a %s server that statically imports a remote', (mode) => {
   async function startShop(
@@ -64,7 +66,7 @@ describe.each(modes)('a %s server that statically imports a remote', (mode) => {
   }, 30_000);
 });
 
-it.runIf(rendersInDev)('a dev server renders a remote after an edit in the host', async () => {
+it.runIf(seesHostEdits)('a dev server renders a remote after an edit in the host', async () => {
   const test = await createFederationTest();
   const { server, writeFiles } = await test.devApp({
     files: {

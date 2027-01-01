@@ -7,7 +7,9 @@ test.describe('vite-vite remote preview', () => {
     await expect(heading).toBeVisible();
   });
 
-  test('keeps a user manualChunks chunk alongside federation chunks', async ({ page }) => {
+  test('keeps a user manualChunks chunk alongside federation chunks', { tag: '@build' }, async ({
+    page,
+  }) => {
     // The remote runs Vite 7 (Rollup). Its user `manualChunks` function emits
     // deployInfo as a stable-named chunk, composed behind the federation chunks
     // the plugin claims first.

@@ -2,7 +2,7 @@ import { once } from 'node:events';
 import { createServer as createNetServer, type AddressInfo } from 'node:net';
 import { version as viteVersion } from 'vite';
 import { describe, expect, it } from 'vitest';
-import { createFederationTest } from './helpers/federation';
+import { bundledDev, createFederationTest } from './helpers/federation';
 import { counter, MOUNT, nodeModules, react } from './helpers/react';
 import { pkg } from './helpers/workspace';
 
@@ -40,7 +40,8 @@ const share = (version: string) =>
     }
   );
 
-describe(`experiments.localRemotes (Vite ${viteVersion})`, () => {
+// Vite's bundled dev does not support local remotes. The plugin warns and ignores them.
+describe.skipIf(bundledDev)(`experiments.localRemotes (Vite ${viteVersion})`, () => {
   it('hot updates two local remotes next to a remote that uses its configured entry', async () => {
     const { devApp, localRemote, open } = await createFederationTest();
     const shared = { react: { singleton: true }, 'react-dom': { singleton: true } };

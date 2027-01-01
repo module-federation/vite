@@ -7,7 +7,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { federation } from '../src';
 import { getPackageDetectionCwd } from '../src/utils/packageUtils';
 import { getBuildOutput } from './helpers/build';
-import { createFederationTest, createViteConfig } from './helpers/federation';
+import { bundledDev, createFederationTest, createViteConfig } from './helpers/federation';
 
 const viteMajor = Number.parseInt(viteVersion, 10);
 
@@ -40,7 +40,8 @@ function collectWarnings() {
       .filter((text) => /local remote|localRemotes/i.test(text));
 }
 
-describe(`experiments.localRemotes (Vite ${viteVersion})`, () => {
+// Vite's bundled dev does not support local remotes. The plugin warns and ignores them.
+describe.skipIf(bundledDev)(`experiments.localRemotes (Vite ${viteVersion})`, () => {
   it('closes the servers of local remotes with the host and when the host restarts', async () => {
     const { devApp, localRemote } = await createFederationTest();
     const { servers, plugin } = trackServers();
@@ -172,6 +173,26 @@ describe(`experiments.localRemotes (Vite ${viteVersion})`, () => {
     const [{ ws }] = servers.map(({ config }) => config.server);
     if (viteMajor >= 8) expect(ws && ws.server === server.httpServer).toBe(true);
     else expect(ws).toBe(false);
+  }, 60_000);
+
+  it('serves a local remote that turns on experimental.bundledDev', async () => {
+    const { devApp, localRemote } = await createFederationTest();
+    await localRemote({
+      files: VALUE,
+      // Vite 5-7 hang when they close before they optimized the dependencies they discovered.
+      viteConfig: { experimental: { bundledDev: true }, optimizeDeps: { noDiscovery: true } },
+      federation: { name: 'catalog', exposes: EXPOSE },
+    });
+    const { origin } = await devApp({
+      federation: {
+        name: 'host',
+        remotes: configured('catalog'),
+        experiments: { localRemotes: { catalog: '../catalog' } },
+      },
+    });
+
+    const response = await fetch(`${origin}/__mf_remote__/catalog/remoteEntry.js`);
+    expect(response.status).toBe(200);
   }, 60_000);
 
   it('answers with the error of a file that Vite cannot transform', async () => {

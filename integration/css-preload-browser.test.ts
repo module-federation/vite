@@ -48,8 +48,8 @@ it.each<Case>([
 ])(
   'loads the CSS of a remote once ($css, $source, corsCss: $corsCss, shareStrategy: $shareStrategy)',
   async ({ css, source, corsCss, shareStrategy }) => {
-    const { app, open } = await createFederationTest();
-    const { outDir } = await app({
+    const { app, builtApp, open } = await createFederationTest();
+    const { outDir } = await builtApp({
       files: {
         'index.html': '<!doctype html>',
         'widget.css': '.widget { color: rgb(255, 0, 0); }',

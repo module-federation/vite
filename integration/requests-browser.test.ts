@@ -10,7 +10,8 @@
  * To add a case, copy a test, describe its apps and leave `toMatchInlineSnapshot()` empty. Vitest
  * fills it in. The pull requests in a title are changes that the test keeps from regressing.
  *
- * Bundlers split chunks differently, so this only runs with Vite 8.
+ * Bundlers split chunks differently, so this only runs with Vite 8. Bundled dev splits them
+ * differently too, and is not what users download.
  */
 import { version } from 'vite';
 import { describe, expect, it } from 'vitest';
@@ -25,6 +26,7 @@ import {
   widget,
   type PageApp,
 } from './helpers/recordPageLoad';
+import { bundledDev } from './helpers/federation';
 import { pkg } from './helpers/workspace';
 
 const REACT = 'examples/vite-webpack-rspack/remote/node_modules';
@@ -83,7 +85,9 @@ const multiPageHost: PageApp = {
   viteConfig: { build: { rollupOptions: { input: ['index.html', 'admin.html'] } } },
 };
 
-describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 }, () => {
+const isSupported = Number.parseInt(version) >= 8 && !bundledDev;
+
+describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
   it('a dynamically imported remote (#1682, #1688, #1701, #1714, #1715, #1768)', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: widget },

@@ -246,7 +246,7 @@ export async function recordPageLoad(
   return requests;
 }
 
-export const countRequests = (requests: RecordedRequest[]) =>
+const countRequests = (requests: RecordedRequest[]) =>
   `${requests.length} requests in ${requests.at(-1)?.round} round trips`;
 
 export function formatRequests(requests: RecordedRequest[]) {
@@ -279,6 +279,39 @@ export const showWidget = `import('remote/Widget')
 
 export const showStaticWidget = `import { value } from 'remote/Widget';
   document.body.textContent = value;`;
+
+const entries = ['remoteEntry.js', 'mf-manifest.json', 'remoteEntry.var.js'];
+const imports = { dynamic: showWidget, static: showStaticWidget };
+const strategies = ['version-first', 'loaded-first'] as const;
+
+export async function countCombinations(
+  remote: PageApp,
+  createHost: (files: Files) => PageApp,
+  result: string,
+  serve?: 'devApp'
+) {
+  const test = createFederationTest();
+  const lines: string[] = [];
+
+  for (const entry of entries) {
+    for (const [importType, code] of Object.entries(imports)) {
+      for (const shareStrategy of strategies) {
+        const withStrategy = (app: PageApp): PageApp => ({
+          ...app,
+          federation: { ...app.federation, shareStrategy },
+        });
+
+        const remotes = { remote: withStrategy(remote) };
+        const host = withStrategy(createHost({ 'main.js': code }));
+        const requests = await recordPageLoad({ serve, entry, remotes, host, result }, test);
+
+        lines.push(`${entry}, ${importType}, ${shareStrategy}: ${countRequests(requests)}`);
+      }
+    }
+  }
+
+  return lines.join('\n');
+}
 
 export const chainedShares = (options: object) => ({
   alpha: options,

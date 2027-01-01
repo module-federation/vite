@@ -23,7 +23,7 @@ async function getSharedProviderUrls(
  * shared deps, default imports, named imports, CJS interop, etc.
  */
 test.describe('vite-vite host preview', () => {
-  test('publishes an aliased prefix share under its shareKey, not its property name', async ({
+  test('publishes an aliased prefix share under its shareKey, not its property name', { tag: '@build' }, async ({
     request,
   }) => {
     // Both configs declare `reactNamespace: { request: 'react/', shareKey: 'react/' }`.

@@ -1,7 +1,7 @@
 import { stripVTControlCharacters } from 'node:util';
 import { createLogger, version as viteVersion, type Logger, type ServerOptions } from 'vite';
 import { describe, expect, it } from 'vitest';
-import { createFederationTest, type AppOptions } from './helpers/federation';
+import { bundledDev, createFederationTest, type AppOptions } from './helpers/federation';
 import type { Files } from './helpers/workspace';
 
 type ForwardConsole = ServerOptions['forwardConsole'];
@@ -102,8 +102,8 @@ async function getOutput({
   return output;
 }
 
-// Vite 5-7 have no `server.forwardConsole`.
-describe.skipIf(parseInt(viteVersion, 10) < 8)(
+// Vite 5-7 have no `server.forwardConsole`. Local remotes are not supported in bundled dev.
+describe.skipIf(parseInt(viteVersion, 10) < 8 || bundledDev)(
   `server.forwardConsole with experiments.localRemotes (Vite ${viteVersion})`,
   () => {
     it('prints each message once, with the original positions in local remotes', async () => {

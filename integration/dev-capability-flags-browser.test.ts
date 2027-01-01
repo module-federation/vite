@@ -12,7 +12,7 @@ it(`keeps disabled capabilities of a remote out of other dev remotes (Vite ${vit
     { 'index.js': `export const value = 'shared';\n` }
   );
   const slim = await devApp({
-    files: { 'src/slim.js': `export const text = 'slim';\n` },
+    files: { 'main.js': '', 'src/slim.js': `export const text = 'slim';\n` },
     federation: {
       name: 'slim',
       exposes: { './text': './src/slim.js' },
@@ -24,6 +24,7 @@ it(`keeps disabled capabilities of a remote out of other dev remotes (Vite ${vit
   const full = await devApp({
     files: {
       ...sharedValue,
+      'main.js': '',
       'src/full.js': `import { value } from 'shared-value';\nexport const text = value;\n`,
     },
     federation: { name: 'full', exposes: { './text': './src/full.js' }, shared },

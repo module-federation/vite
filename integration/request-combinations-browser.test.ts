@@ -6,59 +6,19 @@
  * themselves. If a change is intended, update the counts with
  * `pnpm vitest run integration/request-combinations-browser.test.ts -u`.
  *
- * Bundlers split chunks differently, so this only runs with Vite 8.
+ * Bundlers split chunks differently, so this only runs with Vite 8. Bundled dev splits them
+ * differently too, and is not what users download.
  */
 import { version } from 'vite';
 import { describe, expect, it } from 'vitest';
-import { createFederationTest } from './helpers/federation';
-import {
-  countRequests,
-  recordPageLoad,
-  sharingHost,
-  sharingRemote,
-  showStaticWidget,
-  showWidget,
-  widget,
-  type PageApp,
-} from './helpers/recordPageLoad';
-import type { Files } from './helpers/workspace';
+import { bundledDev } from './helpers/federation';
+import { countCombinations, sharingHost, sharingRemote, widget } from './helpers/recordPageLoad';
 
-const entries = ['remoteEntry.js', 'mf-manifest.json', 'remoteEntry.var.js'];
-const imports = { dynamic: showWidget, static: showStaticWidget };
-const strategies = ['version-first', 'loaded-first'] as const;
+const isSupported = Number.parseInt(version) >= 8 && !bundledDev;
 
-async function countAll(
-  remote: PageApp,
-  createHost: (files: Files) => PageApp,
-  result: string,
-  serve?: 'devApp'
-) {
-  const test = createFederationTest();
-  const lines: string[] = [];
-
-  for (const entry of entries) {
-    for (const [importType, code] of Object.entries(imports)) {
-      for (const shareStrategy of strategies) {
-        const withStrategy = (app: PageApp): PageApp => ({
-          ...app,
-          federation: { ...app.federation, shareStrategy },
-        });
-
-        const remotes = { remote: withStrategy(remote) };
-        const host = withStrategy(createHost({ 'main.js': code }));
-        const requests = await recordPageLoad({ serve, entry, remotes, host, result }, test);
-
-        lines.push(`${entry}, ${importType}, ${shareStrategy}: ${countRequests(requests)}`);
-      }
-    }
-  }
-
-  return lines.join('\n');
-}
-
-describe.runIf(Number.parseInt(version) >= 8)('number of requests for', { timeout: 90_000 }, () => {
+describe.runIf(isSupported)('number of requests for', { timeout: 90_000 }, () => {
   it('a remote without shares', async () => {
-    const counts = await countAll(widget, (files) => ({ files }), 'widget');
+    const counts = await countCombinations(widget, (files) => ({ files }), 'widget');
 
     expect(counts).toMatchInlineSnapshot(`
       "remoteEntry.js, dynamic, version-first: 9 requests in 4 round trips
@@ -77,7 +37,7 @@ describe.runIf(Number.parseInt(version) >= 8)('number of requests for', { timeou
   });
 
   it('a remote that uses newer shares of the host', async () => {
-    const counts = await countAll(
+    const counts = await countCombinations(
       sharingRemote,
       (files) => sharingHost('1.1.0', files),
       'alpha beta gamma'
@@ -100,7 +60,7 @@ describe.runIf(Number.parseInt(version) >= 8)('number of requests for', { timeou
   });
 
   it('a remote that uses newer shares of the host in dev', { timeout: 180_000 }, async () => {
-    const counts = await countAll(
+    const counts = await countCombinations(
       sharingRemote,
       (files) => sharingHost('1.1.0', files),
       'alpha beta gamma',
@@ -124,7 +84,7 @@ describe.runIf(Number.parseInt(version) >= 8)('number of requests for', { timeou
   });
 
   it('a remote that provides newer shares than the host', async () => {
-    const counts = await countAll(
+    const counts = await countCombinations(
       sharingRemote,
       (files) => sharingHost('0.9.0', files),
       'alpha beta gamma'

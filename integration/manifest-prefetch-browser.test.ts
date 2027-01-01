@@ -1,6 +1,9 @@
 import { version } from 'vite';
 import { expect, it } from 'vitest';
-import { createFederationTest } from './helpers/federation';
+import { bundledDev, createFederationTest } from './helpers/federation';
+
+// Vite adds all CSS with JavaScript in bundled dev.
+const cssFiles = bundledDev ? 0 : 1;
 
 it('requests a manifest, its remote entry and a static expose once, before host init', async () => {
   const { app, open } = await createFederationTest();
@@ -38,7 +41,7 @@ it('requests a manifest, its remote entry and a static expose once, before host 
     page.on('request', (request) => requests.push(request.url()));
     const entryRequested = page.waitForRequest(remoteEntry, { timeout: 10_000 });
     const exposeRequested = page.waitForRequest(/exposed-module/, { timeout: 10_000 });
-    const cssRequested = page.waitForRequest(/\.css$/, { timeout: 10_000 });
+    const cssRequested = cssFiles && page.waitForRequest(/\.css$/, { timeout: 10_000 });
     // Only Rolldown builds have a runtime chunk. It is requested before the entry has arrived.
     const runtimeRequested =
       Number.parseInt(version) >= 8 &&
@@ -54,9 +57,9 @@ it('requests a manifest, its remote entry and a static expose once, before host 
     });
   });
   await waitFor(() => document.body.textContent?.includes('remoteAppother'));
-  expect(await page.locator('link[rel="preload"][as="style"]').count()).toBe(1);
+  expect(await page.locator('link[rel="preload"][as="style"]').count()).toBe(cssFiles);
   expect(requests.filter((url) => url === entry)).toHaveLength(1);
   expect(requests.filter((url) => url === remoteEntry)).toHaveLength(1);
   expect(requests.filter((url) => url.includes('exposed-module'))).toHaveLength(1);
-  expect(requests.filter((url) => url.endsWith('.css'))).toHaveLength(1);
+  expect(requests.filter((url) => url.endsWith('.css'))).toHaveLength(cssFiles);
 }, 60_000);

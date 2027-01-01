@@ -1,6 +1,6 @@
 import { version as viteVersion } from 'vite';
 import { describe, expect, it } from 'vitest';
-import { createFederationTest } from './helpers/federation';
+import { bundledDev, createFederationTest } from './helpers/federation';
 import { counter, MOUNT, nodeModules, react } from './helpers/react';
 
 describe(`React remotes in a dev host (Vite ${viteVersion})`, () => {
@@ -61,7 +61,8 @@ describe(`React remotes in a dev host (Vite ${viteVersion})`, () => {
         // The count survives only if Fast Refresh applies the update.
         await remote.writeFiles(counter('after'));
         await waitFor(() => document.querySelector('button')?.textContent === 'after 1');
-        expect(refreshRuntimes).toEqual([hostHasReact ? host.origin : remote.origin]);
+        if (!bundledDev)
+          expect(refreshRuntimes).toEqual([hostHasReact ? host.origin : remote.origin]);
         expect(await page.evaluate(() => '__mfRemote' in Reflect.get(window, '$RefreshReg$'))).toBe(
           !hostHasReact
         );
@@ -76,7 +77,7 @@ describe(`React remotes in a dev host (Vite ${viteVersion})`, () => {
       const shared = { react: { singleton: true }, 'react-dom': { singleton: true } };
       const remote = await devApp({
         nodeModules,
-        files: { ...counter('before'), ...MOUNT },
+        files: { 'main.js': '', ...counter('before'), ...MOUNT },
         viteConfig: { base: '/remote/', plugins: [await react()] },
         federation: {
           name: 'reactRemote',
