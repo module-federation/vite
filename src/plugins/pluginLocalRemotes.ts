@@ -159,10 +159,6 @@ function createChildPlugins(
         handler(config) {
           // As if Vite was started in the remote's directory.
           config.root = path.resolve(directory, config.root ?? '.');
-          if (config.experimental?.bundledDev) {
-            mfWarn(`Local remote "${alias}" runs without experimental.bundledDev.`);
-            config.experimental = { ...config.experimental, bundledDev: false };
-          }
         },
       },
       configResolved: {
@@ -306,6 +302,7 @@ async function startLocalRemote(
     base,
     appType: 'custom',
     clearScreen: false,
+    experimental: { bundledDev: false },
     plugins: createChildPlugins(remote, siblings, host, hostOptions) as Plugin[],
   });
 }

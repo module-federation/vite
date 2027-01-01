@@ -2,8 +2,8 @@
  * Serves the modules that federation generates, such as `virtual:mf:...` wrappers for shares and
  * remotes: resolves their ids and returns their current code.
  *
- * In a build, the wrappers of shares and remotes are loaded by `pluginEsmShims` instead, because
- * the bundler has to see their exports.
+ * Where Vite bundles, the wrappers of shares and remotes are loaded by `pluginEsmShims` instead,
+ * because the bundler has to see their exports.
  */
 import { findSharedKey } from '../utils/sharedKeyMatcher';
 import { watchFileEvents } from '../utils/devServerHost';

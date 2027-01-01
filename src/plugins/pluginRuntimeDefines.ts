@@ -4,6 +4,7 @@
  * get their own values.
  */
 import type { UserConfig } from 'vite';
+import { isClientBundled } from '../virtualModules/targetEnvironment';
 import { mfWarn } from '../utils/logger';
 import type {
   ModuleFederationOptions,
@@ -24,10 +25,12 @@ type RuntimeDefineContext = {
   defaultDisableSnapshot?: boolean;
 };
 
-function getOptimizerDefine(config: UserConfig, isRolldown: boolean): DefineConfig {
+/** The define that dev only applies to the code it bundles for this app. */
+function getDevBundleDefine(config: UserConfig, isRolldown: boolean): DefineConfig {
   const optimizeDeps = (config.optimizeDeps ??= {});
   if (!isRolldown) return ((optimizeDeps.esbuildOptions ??= {}).define ??= {});
-  const rolldownOptions = (optimizeDeps.rolldownOptions ??= {});
+  const bundle = isClientBundled(config, 'serve') ? (config.build ??= {}) : optimizeDeps;
+  const rolldownOptions = (bundle.rolldownOptions ??= {});
   return ((rolldownOptions.transform ??= {}).define ??= {});
 }
 
@@ -76,11 +79,9 @@ export default function pluginRuntimeDefines(
       if (!config.define) config.define = {};
       const userSetEnvTarget = 'ENV_TARGET' in config.define;
       // The dev client assigns every define to the window, which all federated apps share.
-      // Capabilities belong to this app only, so they go into its pre-bundled runtime.
+      // Capabilities belong to this app only, so they go into the code that it bundles.
       const capabilityDefine =
-        command === 'serve' && !config.experimental?.bundledDev
-          ? getOptimizerDefine(config, getIsRolldown(this))
-          : undefined;
+        command === 'serve' ? getDevBundleDefine(config, getIsRolldown(this)) : undefined;
       applyBuildTimeRuntimeDefines(
         config.define,
         options,

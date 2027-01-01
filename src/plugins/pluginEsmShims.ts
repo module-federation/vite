@@ -7,6 +7,7 @@
  * a share without a local copy are known, and drops the static edges to local copies so that those
  * stay lazy. `pluginVirtualModules` is its counterpart in dev.
  */
+import { bundledOnly } from '../virtualModules/targetEnvironment';
 import { getSharedRequireSignal, type ModuleParseController } from './pluginModuleParseEnd';
 import { findSharedKey } from '../utils/sharedKeyMatcher';
 import { isServerContext } from '../utils/remoteConsumerTarget';
@@ -70,7 +71,7 @@ export default function pluginEsmShims(
   return {
     name: 'module-federation-esm-shims',
     enforce: 'pre',
-    apply: 'build',
+    ...bundledOnly,
     load: {
       filter: { id: FEDERATION_ID_RE },
       handler(id, loadOptions) {

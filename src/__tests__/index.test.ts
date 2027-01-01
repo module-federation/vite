@@ -2339,7 +2339,7 @@ describe('vite:module-federation-early-init', () => {
     }
   );
 
-  it('only scans natively in dev', () => {
+  it('only scans natively in unbundled dev', () => {
     const plugins = federation({
       name: 'host',
       shared: ['react'],
@@ -2347,7 +2347,12 @@ describe('vite:module-federation-early-init', () => {
     }) as Plugin[];
     const scan = plugins.find((p) => p.name === 'vite:module-federation-native-entry-scan');
 
-    expect(scan?.apply).toBe('serve');
+    const applies = (config: UserConfig, command: 'serve' | 'build') =>
+      (scan?.apply as Function)(config, { command, mode: 'test' });
+
+    expect(applies({}, 'serve')).toBe(true);
+    expect(applies({}, 'build')).toBe(false);
+    expect(applies({ experimental: { bundledDev: true } }, 'serve')).toBe(false);
   });
 
   it('does not scan natively unless rolldownNativeScan is set', () => {

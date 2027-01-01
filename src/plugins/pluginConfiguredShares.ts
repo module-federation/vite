@@ -39,7 +39,7 @@ export default function pluginConfiguredShares(
       if (!hasShared(options)) return;
 
       const root = selectProject(config, mode);
-      const environment = getClientEnvironment(_command);
+      const environment = getClientEnvironment(config, _command);
       const isVinext = hasPackageDependency('vinext');
       for (const key of Object.keys(shared)) {
         const shareItem: ShareItem = shared[key];

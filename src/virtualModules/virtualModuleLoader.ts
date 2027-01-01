@@ -75,7 +75,7 @@ export function createVirtualModuleLoader(options: NormalizedModuleFederationOpt
     materializeCachedLoadShareModule({
       id,
       shared: options.shared,
-      environment: getClientEnvironment(config.command),
+      environment: getClientEnvironment(config, config.command),
       findSharedKey,
       addUsedShares: (pkg) => addUsedShares(pkg, options),
       writeLocalSharedImportMap: () => writeLocalSharedImportMap(options),

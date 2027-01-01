@@ -8,6 +8,7 @@
 import { readFileSync } from 'fs';
 import * as path from 'node:path';
 import type { AliasOptions, UserConfig } from 'vite';
+import { isClientBundled } from '../virtualModules/targetEnvironment';
 import { getBuildInput } from './pluginAddEntry';
 import { getConfiguredInputImports } from './pluginModuleParseEnd';
 import { findSharedKey } from '../utils/sharedKeyMatcher';
@@ -257,7 +258,7 @@ export default function pluginEntryScan(
       // for only the remotes imported synchronously by that graph.
       // Build waits for buildStart: generated sources (e.g. TanStack Router's
       // routeTree.gen.ts, written in configResolved) may not exist yet.
-      if (_command === 'serve') {
+      if (!isClientBundled(config, _command)) {
         // Vite 5-7 compatibility: the native scan needs Vite 8. Once it is the only dev scan,
         // remove this conditional and its JavaScript branch.
         hasClientJsxSource = nativeEntryScan.result

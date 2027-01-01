@@ -4,6 +4,7 @@
  */
 import * as path from 'node:path';
 import { isCSSRequest, type Rollup } from 'vite';
+import { bundledOnly } from '../virtualModules/targetEnvironment';
 import { CodeRewriter } from '../utils/codeRewriter';
 import { collectStaticChunks } from '../utils/cssModuleHelpers';
 import {
@@ -133,7 +134,7 @@ export default function pluginSharePreloads(
 
   return {
     name: 'module-federation-share-preloads',
-    apply: 'build',
+    ...bundledOnly,
 
     configResolved(config) {
       viteConfig = config;

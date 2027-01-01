@@ -5,6 +5,7 @@
  * through the helpers that the bundler puts between them. This inlines those helpers, and warns if
  * a local copy ended up in the chunk of a wrapper.
  */
+import { bundledOnly } from '../virtualModules/targetEnvironment';
 import { readStableNames } from '../utils/chunkImportMap';
 import { inlineDeferredPrebuildNamespaceHelper } from '../utils/deferredPrebuildHelper';
 import { mfWarn } from '../utils/logger';
@@ -15,7 +16,7 @@ export default function pluginUntangleShareChunks(): VitePlugin {
   return {
     name: 'module-federation-untangle-share-chunks',
     enforce: 'pre',
-    apply: 'build',
+    ...bundledOnly,
     generateBundle(_outputOptions, bundle) {
       inlineDeferredPrebuildNamespaceHelper(bundle, readStableNames(this, bundle));
       for (const [fileName, fallbacks] of findEagerFallbacksInSharedChunk(bundle)) {

@@ -6,6 +6,7 @@
  * reached statically from an entry or an expose keeps loading during `init()`.
  */
 import * as path from 'node:path';
+import { bundledOnly } from '../virtualModules/targetEnvironment';
 import { createCodePositionMap } from '../utils/codePositionMap';
 import { CodeRewriter } from '../utils/codeRewriter';
 import { collectStaticChunks, stripKnownJsExtension } from '../utils/cssModuleHelpers';
@@ -114,7 +115,7 @@ export default function pluginLazyConsumeOnlyShares(
 
   return {
     name: 'module-federation:lazy-consume-only-shares',
-    apply: 'build',
+    ...bundledOnly,
     configResolved(config) {
       viteConfig = config;
     },

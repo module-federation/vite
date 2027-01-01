@@ -260,7 +260,7 @@ export default function pluginDevRemoteHmr(options: NormalizedModuleFederationOp
           const preamble = adapters
             .map((adapter) => adapter.remote?.exposesPreamble?.(isHmrEnabled) ?? '')
             .join('');
-          return preamble ? preamble + code : undefined;
+          return preamble ? { code: preamble + code, map: null } : undefined;
         }
         if (!isHmrEnabled) return;
         if (!adapters.length) return;
@@ -270,7 +270,7 @@ export default function pluginDevRemoteHmr(options: NormalizedModuleFederationOp
           const next = adapter.remote?.transform?.(result, id, adapterCtx);
           if (typeof next === 'string') result = next;
         }
-        return result === code ? undefined : result;
+        return result === code ? undefined : { code: result, map: null };
       },
     },
     transformIndexHtml: {

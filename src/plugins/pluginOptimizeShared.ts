@@ -7,6 +7,7 @@
  */
 import { existsSync } from 'fs';
 import * as path from 'node:path';
+import { unbundledDevOnly } from '../virtualModules/targetEnvironment';
 import {
   excludeSharedSubDependencies,
   getSharedPackageFromFile,
@@ -40,7 +41,6 @@ import {
 } from '../virtualModules/virtualShared_preBuild';
 import type { VitePlugin } from '../utils/viteTypes';
 import { selectProject } from '../virtualModules/selectProject';
-import { getClientEnvironment } from '../virtualModules/targetEnvironment';
 
 function isSharedResolverInternalImporter(importer: string | undefined): boolean {
   return !!importer && (importer.includes(LOAD_SHARE_TAG) || importer.includes('__prebuild__'));
@@ -103,8 +103,8 @@ export default function pluginOptimizeShared(
   return {
     name: 'module-federation-optimize-shared',
     enforce: 'pre',
-    apply: 'serve',
-    config(config, { command: _command, mode }) {
+    ...unbundledDevOnly,
+    config(config, { mode }) {
       const root = selectProject(config, mode);
       const isRolldown = getIsRolldown(this);
 
@@ -118,7 +118,7 @@ export default function pluginOptimizeShared(
         const preparedShares = new Map<string, ShareItem>();
         const writeSharedModules = bindContainerScope((source: string, shareItem: ShareItem) => {
           if (preparedShares.get(source) === shareItem) return;
-          writeLoadShareModule(source, shareItem, options, getClientEnvironment(_command));
+          writeLoadShareModule(source, shareItem, options, { isBundled: false });
           if (shareItem.shareConfig.import !== false) {
             writePreBuildLibPath(source, shareItem, options);
           }

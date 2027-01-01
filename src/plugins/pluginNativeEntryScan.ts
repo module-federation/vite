@@ -2,6 +2,7 @@
  * Scans the entry files with Rolldown instead of the JavaScript scan
  * (`experiments.rolldownNativeScan`). `pluginEntryScan` uses the result.
  */
+import { unbundledDevOnly } from '../virtualModules/targetEnvironment';
 import { mfWarn } from '../utils/logger';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import { getIsRolldown } from '../utils/packageUtils';
@@ -20,7 +21,7 @@ export default function pluginNativeEntryScan(
 ): VitePlugin {
   return {
     name: 'vite:module-federation-native-entry-scan',
-    apply: 'serve',
+    ...unbundledDevOnly,
     enforce: 'pre',
     async config(config) {
       // Vite 5-7 compatibility: only Vite 8 ships Rolldown. Without a result, the JavaScript scan is used.

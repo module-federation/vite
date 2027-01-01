@@ -1,4 +1,4 @@
-import type { ConfigEnv, Plugin } from 'vite';
+import type { ConfigEnv, Plugin, UserConfig } from 'vite';
 import { federation } from '../index';
 import { callHook } from '../utils/__tests__/viteHookHelpers';
 
@@ -51,9 +51,11 @@ function combinePlugins(main: Plugin, plugins: Plugin[]): Plugin {
     const users = plugins.filter((plugin) => plugin[name]);
     if (!users.length) continue;
     combined[name] = function (this: unknown, ...args: unknown[]) {
-      const active = users.filter(
-        ({ apply }) => name !== 'config' || !apply || apply === (args[1] as ConfigEnv).command
-      );
+      const active = users.filter(({ apply }) => {
+        if (name !== 'config' || !apply) return true;
+        const [config, env] = args as [UserConfig, ConfigEnv];
+        return typeof apply === 'function' ? apply(config, env) : apply === env.command;
+      });
       const results = active.map((plugin) => callHook(plugin[name] as any, this, ...args));
       return results.some((result) => result instanceof Promise)
         ? Promise.all(results).then((values) => values.find((value) => value !== undefined))
