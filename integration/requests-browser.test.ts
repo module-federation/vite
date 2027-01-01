@@ -343,6 +343,38 @@ describe.runIf(Number.parseInt(version) >= 8)('requests for', { timeout: 30_000 
     `);
   });
 
+  it('a lazy host page that statically imports a remote in dev (#1846)', async () => {
+    const requests = await recordPageLoad({
+      serve: 'devApp',
+      remotes: { remote: widget },
+      host: { files: { 'main.js': `import('./page.js');`, 'page.js': showStaticWidget } },
+      result: 'widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "19 requests in 12 round trips
+      host/index.html
+        host/client
+          host/env.mjs
+            host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+              host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+                host/@module-federation_runtime.js
+                host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+                  host/virtual:mf-localSharedImportMap:
+            remote/remoteEntry.js
+              remote/@module-federation_runtime.js
+                remote/client
+                  remote/env.mjs
+                    remote/virtual:mf-localSharedImportMap:
+                      host/main.js
+                        host/virtual:mf:__loadRemote__.js
+                          remote/widget.js
+                            host/page.js
+              remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+        host/virtual:mf-html-entry-proxy"
+    `);
+  });
+
   it('a host with hostInitInjectLocation: entry (#1550)', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: widget },
