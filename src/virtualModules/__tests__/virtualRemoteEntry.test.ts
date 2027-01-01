@@ -2734,6 +2734,9 @@ describe('virtualRemoteEntry', () => {
     expect(initializeSharing).toBeGreaterThan(-1);
     expect(finishInit).toBeGreaterThan(initializeSharing);
     expect(code).not.toContain('const runtimeResolveShareHook');
+    expect(code).not.toContain('__mfRuntimeShareLifecycles');
+    expect(code).not.toContain('__mfRuntimeShareSelections');
+    expect(code).toContain('beforeInitContainer(args)');
     expect(code).not.toContain('const initialShared');
     expect(code).not.toContain('__mfBridgeExternalSharedProvider');
   });
