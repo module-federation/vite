@@ -40,6 +40,7 @@ import pluginProxyRemoteEntry from './plugins/pluginProxyRemoteEntry';
 import pluginProxyRemotes from './plugins/pluginProxyRemotes';
 import { proxySharedModule } from './plugins/pluginProxySharedModule_preBuild';
 import pluginRecoverOptimizedShares from './plugins/pluginRecoverOptimizedShares';
+import pluginRemoteEntryCssHash from './plugins/pluginRemoteEntryCssHash';
 import { pluginRemoteNamedExports } from './plugins/pluginRemoteNamedExports';
 import pluginRuntimeDefines from './plugins/pluginRuntimeDefines';
 import pluginSharePreloads from './plugins/pluginSharePreloads';
@@ -175,6 +176,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       virtualExposesId,
       getParsePromise: () => moduleParseController.parsePromise,
     }),
+    ...pluginRemoteEntryCssHash(options),
 
     // Connect imports in the app to remotes and shares.
     pluginSharePreloads(options),
