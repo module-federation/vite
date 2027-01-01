@@ -1976,10 +1976,14 @@ export function generateRemoteEntry(
         })
         .join(', ')}])
       : [];
-    const __mfRuntimeShareLoadIdKey = "__mf_vite_runtime_share_load_id__";
+    ${
+      needsSharedProviderSelectionHelper
+        ? `const __mfRuntimeShareLoadIdKey = "__mf_vite_runtime_share_load_id__";
     let __mfRuntimeShareLoadId = 0;
     const __mfRuntimeShareSelections = new Map();
-    const __mfRuntimeShareLifecycles = new Map();
+    const __mfRuntimeShareLifecycles = new Map();`
+        : ''
+    }
     ${
       options.shareStrategy === 'loaded-first'
         ? `// Resolve configured remotes only when the runtime actually requests one.
@@ -2032,7 +2036,9 @@ export function generateRemoteEntry(
     function __mfSharePinLifecyclePlugin() {
       return {
         name: "vite-share-pin-lifecycle-plugin",
-        resolveShare(args) {
+        ${
+          needsSharedProviderSelectionHelper
+            ? `resolveShare(args) {
           const loadId = args.shareInfo?.[__mfRuntimeShareLoadIdKey];
           const lifecycle = loadId === undefined
             ? undefined
@@ -2045,7 +2051,9 @@ export function generateRemoteEntry(
           };
           lifecycle.pinned.reveal();
           return args;
-        },
+        },`
+            : ''
+        }
         beforeInitContainer(args) {
           // A Webpack host's scope is cloned for the runtime, but Webpack
           // containers reject init() with any scope object other than their own.
