@@ -727,8 +727,8 @@ export function pluginSSRRemoteEntry(options: NormalizedModuleFederationOptions)
       },
 
       buildStart() {
-        // Only emit the SSR entry chunk during vite build — not vite serve.
-        if (isServe) return;
+        // Vite serves the SSR entry on request, unless it bundles the environment in dev.
+        if (isServe && !this.environment?.config.isBundled) return;
         // `this.meta` is available in Rollup/Rolldown hooks — use it to detect
         // whether we're running under Rolldown (Vite 8+) so we can choose the
         // right output format and file extension.

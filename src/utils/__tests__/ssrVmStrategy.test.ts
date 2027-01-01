@@ -24,7 +24,7 @@ it('preserves the import ignore annotations on the bundled shared module URL', a
   const chunk = bundles
     .flatMap(({ chunks }) => chunks)
     .filter((chunk) => chunk.type === 'chunk')
-    .find((chunk) => chunk.moduleIds.some((id) => id.endsWith('/ssrVmStrategy.ts')));
+    .find((chunk) => chunk.moduleIds.some((id) => id.endsWith('/ssrEntryLoader.ts')));
 
   expect(chunk?.code).toMatch(
     /return import\(\s*\/\* @vite-ignore \*\/\s*\/\* webpackIgnore: true \*\/\s*\w+\s*\)/

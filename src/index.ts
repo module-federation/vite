@@ -206,7 +206,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
 
     // Set up the federation runtime.
     pluginFederationRuntime(options),
-    pluginBundledDev(),
+    ...pluginBundledDev(),
     pluginRuntimeDefines(options),
     pluginNitro(),
 

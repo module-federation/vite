@@ -29,7 +29,7 @@ import {
 import { isAbsoluteUrl, isHttpUrl } from './buildPaths';
 import { findSharedKey, type SharedKeyLookup } from './sharedKeyMatcher';
 import type { SsrEntryLoaderConfig } from './normalizeModuleFederationOptions';
-import { resolveSharedPath } from './ssrEntryLoader';
+import { importFile, resolveSharedPath } from './ssrEntryLoader';
 
 export interface VmStrategyOptions extends Pick<
   SsrEntryLoaderConfig,
@@ -170,7 +170,7 @@ async function loadBareModule(specifier: string, options: VmStrategyOptions): Pr
       const { pathToFileURL } = await import(/* @vite-ignore */ 'url');
       url = pathToFileURL(url).href;
     }
-    return import(/* @vite-ignore */ /* webpackIgnore: true */ url);
+    return importFile(url);
   }
 
   const namespace = await import(/* @vite-ignore */ specifier);
