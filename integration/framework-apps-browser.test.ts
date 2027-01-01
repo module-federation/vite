@@ -98,3 +98,52 @@ it('runs the browser entry of Vinext with shared packages', async () => {
 
   await waitFor(() => document.body.innerText === '19.0.0shared');
 });
+
+it.each([
+  ['Nuxt', 'nuxt', 'dist/app/entry.async.js'],
+  ['SvelteKit', '@sveltejs/kit', 'src/runtime/client/entry.js'],
+])('starts %s in dev after its shared packages are ready', async (_framework, name, entry) => {
+  const { devApp, open } = await createFederationTest();
+  const remote = await devApp({
+    files: { ...kit, 'main.js': '', 'title.js': `export { text as title } from 'kit';` },
+    federation: { name: 'remote', exposes: { './title': './title.js' }, shared: ['kit'] },
+  });
+  // Renders the page on the server, without an index.html.
+  const framework: Plugin = {
+    name: 'framework',
+    configureServer: (server) => () => {
+      server.middlewares.use((_request, response) => {
+        response.setHeader('Content-Type', 'text/html');
+        response.end(
+          `<body><script type="module" src="/node_modules/${name}/${entry}?v=1"></script>`
+        );
+      });
+    },
+  };
+  const host = await devApp({
+    remove: ['index.html'],
+    files: {
+      ...kit,
+      ...pkg(
+        name,
+        { type: 'module' },
+        {
+          [entry]: `import('/node_modules/${name}/client.js');`,
+          'client.js': `import { text } from 'kit';
+            const upperCase = text.toUpperCase();
+            import('/app.js').then(({ render }) => render(upperCase));`,
+        }
+      ),
+      'app.js': `export const render = (text) => import('remote/title').then(({ title }) => {
+        document.body.innerText = [text, title];
+      });`,
+    },
+    federation: { name: 'host', shared: ['kit'] },
+    remotes: { remote },
+    viteConfig: { appType: 'custom', plugins: [framework] },
+  });
+
+  const { waitFor } = await open(host);
+
+  await waitFor(() => document.body.innerText === 'SHARED,shared');
+});

@@ -755,48 +755,6 @@ describe('pluginAddEntry', () => {
     expectHostInitBefore(code, '/app/entry-client.ts?mf-entry-bootstrap');
   });
 
-  describe('Nuxt dev entries', () => {
-    function startNuxt() {
-      return startDevServer({
-        files: pkg(
-          'nuxt',
-          { version: '4.3.1' },
-          {
-            'dist/app/entry.async.js':
-              'const entry = () => import("./entry.js").then((m) => m.default);\nif (true) {\n  entry();\n}\nexport default entry;',
-            'dist/app/entry.js':
-              'const vueApp = {}; const vueAppRootContainer = "#__nuxt";\nvueApp.mount(vueAppRootContainer);',
-          }
-        ),
-        federation: { hostInitInjectLocation: 'entry' },
-      });
-    }
-
-    it.each(['?v=123', '?v=123&mf-entry-bootstrap'])(
-      'does not wrap entry.async%s (mount hook handles host init)',
-      async (query) => {
-        const server = await startNuxt();
-
-        const result = await server.transformRequest(
-          `/node_modules/nuxt/dist/app/entry.async.js${query}`
-        );
-
-        expect(result?.code).toContain('entry();');
-        expect(result?.code).not.toContain('initHost');
-      }
-    );
-
-    it('injects host init before mount', async () => {
-      const server = await startNuxt();
-
-      const result = await server.transformRequest('/node_modules/nuxt/dist/app/entry.js?v=123');
-
-      expect(result?.code).toMatch(
-        /await import\("[^"]*hostAutoInit[^"]*"\)\.then\(\(\{ initHost \}\) => initHost\(\)\);\s*vueApp\.mount\(vueAppRootContainer\);/
-      );
-    });
-  });
-
   describe('remote preloads in the host bootstrap', () => {
     function host(
       main: string,
