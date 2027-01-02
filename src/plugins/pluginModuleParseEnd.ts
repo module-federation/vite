@@ -10,6 +10,7 @@ import { resolveExposeImport } from '../utils/buildPaths';
 import { mfWarn } from '../utils/logger';
 import type { NormalizedModuleFederationOptions } from '../utils/normalizeModuleFederationOptions';
 import { resolveInternally } from '../utils/sharedSource';
+import { LOAD_SHARE_TAG } from '../virtualModules';
 import { isTanStackStart } from '../utils/tanstackStart';
 import type { ModuleInfo, ModuleResolution, VitePlugin } from '../utils/viteTypes';
 
@@ -400,9 +401,10 @@ export default function (
           controller.pendingProbes.set(pendingId, () => {
             void resolveInternally(this, pendingId, id)
               .then((resolved) => {
-                const isExternal = resolved
-                  ? resolved.external
-                  : !controller.loadedSet.has(pendingId);
+                const isExternal =
+                  resolved && !resolved.id.includes(LOAD_SHARE_TAG)
+                    ? resolved.external
+                    : !controller.loadedSet.has(pendingId);
                 if (!isExternal) return;
                 controller.externalSet.add(pendingId);
                 controller.parseStartSet.delete(pendingId);

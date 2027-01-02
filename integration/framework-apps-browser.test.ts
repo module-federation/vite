@@ -1,7 +1,8 @@
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { build, version, type Plugin } from 'vite';
-import { expect, it, onTestFinished } from 'vitest';
+import { expect, it, onTestFinished, vi } from 'vitest';
 import { serveDirectory } from './helpers/browser';
 import { bundledDev, createFederationTest, createViteConfig } from './helpers/federation';
 import { createWorkspace, pkg, writeFiles } from './helpers/workspace';
@@ -70,16 +71,23 @@ it('starts a prerendered SvelteKit page after federation', async () => {
 
 // Vite 5 cannot load a package with these exports on the server, even without federation.
 it.skipIf(Number.parseInt(version) < 6)(
-  'renders a Nuxt page with a shared vue on the server and in the browser in dev',
+  'renders a Nuxt page with a shared vue on the server and in the browser',
   async () => {
-    const { devApp, open } = await createFederationTest();
+    const { builtApp, devApp, open } = await createFederationTest();
     const files = pkg(
       'vue',
-      { version: '3.5.0', exports: { node: './index.mjs', default: './browser.mjs' } },
+      {
+        version: '3.5.0',
+        exports: {
+          '.': { node: './index.mjs', default: './browser.mjs' },
+          './server-renderer': './server-renderer.js',
+        },
+      },
       {
         'index.mjs': `export * from './index.js';`,
         'index.js': `exports.h = (text) => text;`,
         'browser.mjs': `export const h = (text) => text;`,
+        'server-renderer.js': `exports.h = require('./index.js').h;`,
       }
     );
     const shared = { vue: { singleton: true } };
@@ -105,7 +113,7 @@ it.skipIf(Number.parseInt(version) < 6)(
         },
       },
     };
-    const host = await devApp({
+    const app = {
       files: {
         ...files,
         'page.js': `import { h } from 'vue'; export const page = h('host');`,
@@ -114,12 +122,34 @@ it.skipIf(Number.parseInt(version) < 6)(
       },
       federation: { name: 'host', shared },
       remotes: { remote },
+    };
+    const host = await devApp({
+      ...app,
       viteConfig: { plugins: [vuePackages], ssr: { noExternal: ['vue'] } },
     });
 
     expect(await host.server.ssrLoadModule('/page.js')).toMatchObject({ page: 'host' });
     const { waitFor } = await open(host);
     await waitFor(() => document.body.innerText === 'host,remote');
+
+    const warn = vi.spyOn(console, 'warn');
+    const { outDir } = await builtApp({
+      ...app,
+      federation: { name: 'built-host', shared },
+      files: {
+        ...app.files,
+        'server.js': `import { h } from 'vue';
+          import { h as rendererH } from 'vue/server-renderer';
+          export const usesOneVue = h === rendererH;`,
+      },
+      viteConfig: { plugins: [vuePackages] },
+      ssr: 'server.js',
+    });
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('moduleParseIdleTimeout'));
+    // The dev server above shares its vue with this process.
+    Reflect.deleteProperty(globalThis, '__mf_module_cache__');
+    const server = await import(pathToFileURL(path.join(outDir, 'server.js')).href);
+    expect(server.usesOneVue).toBe(true);
   }
 );
 
