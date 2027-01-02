@@ -973,6 +973,25 @@ describe('pluginMFManifest', () => {
     expect(stats).toHaveProperty('assetAnalysis');
   });
 
+  it.each(['expose', 'share'])(
+    'runs only the %s asset scan when it is the sole target',
+    async (kind) => {
+      const helpers = await import('../../utils/cssModuleHelpers');
+      const scan = vi.spyOn(helpers, 'processModuleAssets');
+      try {
+        await runGenerateBundleWithManifest(
+          true,
+          kind === 'expose'
+            ? { exposePaths: { './widget': { import: './src/widget.js' } } }
+            : { usedShares: new Set(['react']) }
+        );
+        expect(scan).toHaveBeenCalledTimes(1);
+      } finally {
+        scan.mockRestore();
+      }
+    }
+  );
+
   it('keeps empty build asset tables without reading modules for a consumer-only host', async () => {
     const entry = createChunk('entry.js', ['/src/main.js']);
     const modules = vi.fn();
