@@ -427,6 +427,16 @@ describe('pluginRemoteNamedExports', () => {
       });
       expect(await transformEntry('import("./page.js");', OPTIONS)).toBeUndefined();
     });
+
+    it('waits under version-first when the entry bootstrap cannot know these remotes yet', async () => {
+      writeFiles(dir, {
+        'page.js': 'import { foo } from "remoteApp/utils";\nexport const page = foo;',
+      });
+      const options = { ...OPTIONS, hostInitInjectLocation: 'entry' } as any;
+      expect(await transformEntry('import("./page.js");', options)).toContain(
+        'Promise.allSettled([import("remoteApp/utils")'
+      );
+    });
   });
 
   describe('re-exports', () => {
