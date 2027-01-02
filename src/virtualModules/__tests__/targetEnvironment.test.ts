@@ -22,6 +22,7 @@ describe('getTargetEnvironment', () => {
       isBundled: false,
       exportConditions: ['workerd', 'import', 'default'],
       resolveExtensions: ['.worker.js'],
+      awaitsRemotes: false,
     });
   });
 
@@ -63,5 +64,30 @@ describe('isSsrBuild', () => {
     { command: 'serve', ssr: true, expected: false },
   ] as const)('is $expected for $command with build.ssr=$ssr', ({ command, ssr, expected }) => {
     expect(isSsrBuild(createConfig(command, ssr))).toBe(expected);
+  });
+});
+
+describe('a server that waits for remotes', () => {
+  const awaitsRemotes = (build: object, command = 'build', plugins: object[] = []) =>
+    getTargetEnvironment(
+      { command, build: { ssr: true, ...build }, plugins } as unknown as ViteConfig,
+      vite5Context
+    ).awaitsRemotes;
+
+  it.each(['esnext', 'es2022', 'node22.12', false, ['chrome107', 'safari16']])(
+    'is built for the target %j',
+    (target) => expect(awaitsRemotes({ target })).toBe(true)
+  );
+
+  it.each(['es2020', 'node14', ['es2020', 'chrome107']])(
+    'is not built for the target %j',
+    (target) => expect(awaitsRemotes({ target })).toBe(false)
+  );
+
+  it('is not built for the browser, in dev, as CommonJS, or with Nitro 2', () => {
+    expect(awaitsRemotes({ ssr: false })).toBe(false);
+    expect(awaitsRemotes({}, 'serve')).toBe(false);
+    expect(awaitsRemotes({ rollupOptions: { output: { format: 'cjs' } } })).toBe(false);
+    expect(awaitsRemotes({}, 'build', [{ name: 'nuxt:environments' }])).toBe(false);
   });
 });

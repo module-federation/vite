@@ -397,10 +397,22 @@ export function getRemoteImportCode(id: string, options: NormalizedModuleFederat
     .join()}))`;
 }
 
+const SERVER_REMOTE_WAIT_MS = 5000;
+
+const serverRemoteWaitCode = `
+    if (__mfRemotePending) {
+      let timer;
+      const expired = new Promise((resolve) => {
+        timer = setTimeout(resolve, ${SERVER_REMOTE_WAIT_MS});
+      });
+      await Promise.race([__mfRemotePending, expired]).catch(() => {});
+      clearTimeout(timer);
+    }`;
+
 export function generateRemotes(
   id: string,
   options: NormalizedModuleFederationOptions,
-  { isBundled, exportConditions }: TargetEnvironment,
+  { isBundled, exportConditions, awaitsRemotes }: TargetEnvironment,
   enableSsrInit = false,
   consumer: RemoteConsumer = 'unified'
 ) {
@@ -423,10 +435,17 @@ export function generateRemotes(
   // re-export facade: one extra request on the page (#1292). On the standalone
   // page the bootstrap has already evaluated hostInit before any wrapper runs,
   // so the import resolves from the module map.
+  const dynamicHostInitCode = `const __mfHostInitPromise = () => import(${JSON.stringify(hostAutoInitPath)})
+      .then((mod) => mod.hostInitPromise);`;
+  // Vite 5-7 compatibility: Rollup can put modules of hostInit into the chunk that waits for the
+  // remote. A dynamic import would run hostInit before those modules are initialized.
+  const hostInitCode = awaitsRemotes
+    ? `import * as __mfHostInit from ${JSON.stringify(hostAutoInitPath)};
+    const __mfHostInitPromise = async () => __mfHostInit.hostInitPromise;`
+    : dynamicHostInitCode;
   const importLine = isBundled
     ? `${getRuntimeModuleCacheBootstrapCode(exportConditions)}
-    const __mfHostInitPromise = () => import(${JSON.stringify(hostAutoInitPath)})
-      .then((mod) => mod.hostInitPromise);`
+    ${hostInitCode}`
     : `${getRuntimeInitBootstrapCode(
         enableSsrInit,
         getRuntimeInitStatusImportId(options),
@@ -508,5 +527,6 @@ export function generateRemotes(
       ${initExportModule}
     }
     ${getRemoteExportBlock(isBundled, deferRemoteLoad, consumer)}
+    ${awaitsRemotes ? serverRemoteWaitCode : ''}
   `;
 }

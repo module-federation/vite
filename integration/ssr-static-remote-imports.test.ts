@@ -1,7 +1,10 @@
+import { once } from 'node:events';
+import { createServer } from 'node:http';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { version, type RunnableDevEnvironment } from 'vite';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { getOrigin } from './helpers/browser';
 import { bundledDev, createFederationTest } from './helpers/federation';
 
 const files = {
@@ -40,7 +43,8 @@ describe.each(modes)('a %s server that statically imports a remote', (mode) => {
     { app, devApp }: Awaited<ReturnType<typeof createFederationTest>>,
     catalog: { origin: string }
   ): Promise<() => unknown[]> {
-    const shop = { files, federation: { name: `shop-${mode}` }, remotes: { catalog } };
+    const name = `shop-${mode}-${new URL(catalog.origin).port}`;
+    const shop = { files, federation: { name }, remotes: { catalog } };
     if (mode === 'dev') {
       const { server } = await devApp(shop);
       return (await server.ssrLoadModule('/entry-server.js')).render;
@@ -53,7 +57,8 @@ describe.each(modes)('a %s server that statically imports a remote', (mode) => {
     const test = await createFederationTest();
     const render = await startShop(test, await buildCatalog(test));
 
-    await expect.poll(render).toEqual(Array(8).fill('Lamp'));
+    if (mode === 'dev') await expect.poll(render).toEqual(Array(8).fill('Lamp'));
+    else expect(render()).toEqual(Array(8).fill('Lamp'));
   }, 30_000);
 
   it('keeps running while the remote is offline', async () => {
@@ -64,6 +69,20 @@ describe.each(modes)('a %s server that statically imports a remote', (mode) => {
     expect(render()).toEqual(Array(8).fill(undefined));
     logError.mockRestore();
   }, 30_000);
+
+  it.runIf(mode === 'production')(
+    'starts without a remote that never answers',
+    async () => {
+      const catalog = createServer(() => {}).listen(0, '127.0.0.1');
+      await once(catalog, 'listening');
+      onTestFinished(() => catalog.closeAllConnections());
+
+      const render = await startShop(await createFederationTest(), { origin: getOrigin(catalog) });
+
+      expect(render()).toEqual(Array(8).fill(undefined));
+    },
+    30_000
+  );
 });
 
 it.runIf(seesHostEdits)('a dev server renders a remote after an edit in the host', async () => {
