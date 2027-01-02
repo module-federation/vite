@@ -307,7 +307,17 @@ async function createSsrTest(onCleanup: OnCleanup) {
     await buildApp();
 
     const port = await getFreePort();
-    const serveFiles = () => serve(clientDir, { port, onRequest: servePage(app, getTemplate) });
+    const { base = '/' } = config.viteConfig ?? {};
+
+    const serveFiles = () =>
+      serve(clientDir, {
+        port,
+        onRequest(request, response) {
+          request.url = request.url!.replace(base, '/');
+          return servePage(app, getTemplate)(request, response);
+        },
+      });
+
     const getTemplate = () => readFile(path.join(clientDir, 'index.html'), 'utf8');
 
     const stopServer = async () => {

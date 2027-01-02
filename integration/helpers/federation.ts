@@ -90,7 +90,11 @@ interface ViteConfigOptions {
 export interface AppOptions extends ProjectOptions, Omit<ViteConfigOptions, 'root'> {
   remotes?: Record<
     string,
-    Pick<StaticServer, 'origin'> & { entry?: string; type?: 'module' | 'var' }
+    Pick<StaticServer, 'origin'> & {
+      entry?: string;
+      type?: 'module' | 'var';
+      shareScope?: string | string[];
+    }
   >;
   ssr?: string;
 }
@@ -181,9 +185,9 @@ export async function createFederationTest(onCleanup: OnCleanup = onTestFinished
     directory = `${++projects}-${options.name}`
   ): Promise<ViteConfigOptions> {
     const servedRemotes = Object.entries(remotes).map(
-      ([name, { origin, entry = 'remoteEntry.js', type = 'module' }]) => [
+      ([name, { origin, entry = 'remoteEntry.js', type = 'module', shareScope }]) => [
         name,
-        { name, type, entry: `${origin}/${entry}` },
+        { name, type, entry: `${origin}/${entry}`, shareScope },
       ]
     );
     return {
