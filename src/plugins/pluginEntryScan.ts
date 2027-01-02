@@ -9,11 +9,14 @@ import { readFileSync } from 'fs';
 import * as path from 'node:path';
 import type { AliasOptions, UserConfig } from 'vite';
 import { isClientBundled } from '../virtualModules/targetEnvironment';
-import { getBuildInput } from './pluginAddEntry';
+import { ENTRY_BOOTSTRAP_PARAM, getBuildInput } from './pluginAddEntry';
 import { getConfiguredInputImports } from './pluginModuleParseEnd';
 import { findSharedKey } from '../utils/sharedKeyMatcher';
 import { collectRemoteDependencies, type RemoteDependencyCache } from '../utils/remoteDependencies';
+import { createExposeMatcher } from '../utils/cssModuleHelpers';
 import { isRemoteSpecifier } from '../utils/hostProvidesAllShared';
+import { isClientEnvironment } from '../utils/remoteConsumerTarget';
+import { FEDERATION_ID_RE } from '../virtualModules/shareTags';
 import {
   hasRemotes,
   hasShared,
@@ -243,6 +246,7 @@ export default function pluginEntryScan(
 ): VitePlugin {
   const { remotes } = options;
   let hasClientJsxSource = false;
+  let isExpose: ReturnType<typeof createExposeMatcher>;
   let scanBuildEntryImports: (() => void) | undefined;
   return {
     name: 'module-federation-entry-scan',
@@ -291,13 +295,14 @@ export default function pluginEntryScan(
     },
 
     async buildEnd() {
-      if (!scanBuildEntryImports) return;
+      if (!scanBuildEntryImports || !isClientEnvironment(this)) return;
 
       const remoteNames = Object.keys(remotes);
       const cache: RemoteDependencyCache = new Map();
       const startupModules = Array.from(this.getModuleIds())
-        .filter((id) => id.endsWith('.html'))
-        .flatMap((id) => this.getModuleInfo(id)?.importedIds ?? []);
+        .filter((id) => this.getModuleInfo(id)?.isEntry || id.includes(ENTRY_BOOTSTRAP_PARAM))
+        .filter((id) => !isExpose(id) && !FEDERATION_ID_RE.test(id))
+        .flatMap((id) => [id, ...(this.getModuleInfo(id)?.importedIds ?? [])]);
 
       for (const id of startupModules) {
         const requests = await collectRemoteDependencies(
@@ -314,6 +319,10 @@ export default function pluginEntryScan(
     },
 
     configResolved(config) {
+      isExpose = createExposeMatcher(
+        Object.values(options.exposes).map((expose) => expose.import),
+        config.root
+      );
       if (hasClientJsxSource) {
         const automaticJsxRuntime = getAutomaticJsxRuntime(config);
         if (automaticJsxRuntime && materializeAutomaticJsxRuntime(options, automaticJsxRuntime)) {

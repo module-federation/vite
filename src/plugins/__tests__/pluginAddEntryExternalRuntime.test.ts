@@ -69,7 +69,14 @@ async function generateBootstrap(
     '/src/main.ts'
   );
   expect(result).toHaveProperty('code');
-  return (result as { code: string }).code;
+  const rendered = await callHook(
+    plugin.renderChunk as never,
+    {} as Rollup.PluginContext,
+    (result as { code: string }).code,
+    { fileName: 'main.js' } as Rollup.RenderedChunk,
+    { sourcemap: false } as Rollup.NormalizedOutputOptions
+  );
+  return (rendered as unknown as { code: string }).code;
 }
 
 function deferred() {
