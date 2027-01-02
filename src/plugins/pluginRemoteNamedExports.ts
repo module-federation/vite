@@ -47,6 +47,7 @@ import {
   markDynamicRemote,
   markStaticRemote,
 } from '../virtualModules';
+import { keepsEntryExports } from '../virtualModules/targetEnvironment';
 import { getFederationScopeKey } from '../virtualModules/virtualModuleScope';
 import { reactAdapter } from './hmr/react';
 import { ENTRY_BOOTSTRAP_PARAM } from './pluginAddEntry';
@@ -680,7 +681,7 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
     enforce: 'post',
     configResolved(config) {
       viteConfig = config;
-      waitsAtDynamicImports ||= config.command === 'serve';
+      waitsAtDynamicImports ||= config.command === 'serve' || keepsEntryExports(config);
       if (waitsAtDynamicImports) codeFilters.push(DYNAMIC_IMPORT_RE);
       usesReactRefresh =
         config.command === 'serve' &&

@@ -17,6 +17,7 @@ import type { HookContext, ViteConfig, VitePlugin } from '../utils/viteTypes';
 
 export interface TargetEnvironment {
   isBundled: boolean;
+  runsBeforeInit?: boolean;
   exportConditions?: string[];
   resolveExtensions?: string[];
 }
@@ -72,12 +73,16 @@ export function getTargetEnvironment(
   { ssr = false }: { ssr?: boolean } = {}
 ) {
   const environmentConfig = context.environment?.config;
+  const isBundled = isGraphBundled(context, config.command);
+  const isServer = isServerContext(context, ssr || isSsrBuild(config));
   return {
-    isBundled: isGraphBundled(context, config.command),
+    isBundled,
+    runsBeforeInit:
+      !isServer && (isBundled ? keepsEntryExports(config, context) : config.appType === 'custom'),
     exportConditions: getSharedExportConditions({
       environmentConditions: environmentConfig?.resolve?.conditions,
       isProduction: environmentConfig?.isProduction ?? config.isProduction,
-      isSsr: isServerContext(context, ssr || isSsrBuild(config)),
+      isSsr: isServer,
       rootConditions: config.resolve?.conditions,
       ssrConditions: config.ssr?.resolve?.conditions,
       ssrTarget: config.ssr?.target,

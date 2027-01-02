@@ -20,6 +20,7 @@ describe('getTargetEnvironment', () => {
 
     expect(getTargetEnvironment(createConfig('serve'), context)).toEqual({
       isBundled: false,
+      runsBeforeInit: false,
       exportConditions: ['workerd', 'import', 'default'],
       resolveExtensions: ['.worker.js'],
     });
@@ -42,6 +43,23 @@ describe('getTargetEnvironment', () => {
   ])('picks the conditions for $name in Vite 5', ({ config, ssr, expected }) => {
     expect(getTargetEnvironment(config, vite5Context, { ssr }).exportConditions).toEqual(expected);
   });
+});
+
+const keepsExports = { preserveEntrySignatures: 'strict' };
+
+it.each([
+  { config: { command: 'build', build: {} }, expected: false },
+  { config: { command: 'build', build: { rollupOptions: keepsExports } }, expected: true },
+  {
+    config: { command: 'build', build: { ssr: true, rollupOptions: keepsExports } },
+    expected: false,
+  },
+  { config: { command: 'serve', appType: 'spa' }, expected: false },
+  { config: { command: 'serve', appType: 'custom' }, expected: true },
+])('runs modules before init with $config: $expected', ({ config, expected }) => {
+  const environment = getTargetEnvironment(config as unknown as ViteConfig, vite5Context);
+
+  expect(environment.runsBeforeInit).toBe(expected);
 });
 
 describe('with experimental.bundledDev', () => {

@@ -2542,7 +2542,7 @@ export function writeLoadShareModule(
     hasCompleteExportCoverage &&
     shareItem.shareConfig.eager !== true &&
     (isWorkspacePackage ||
-      negotiatesSingletonWithRemotes ||
+      (!environment.runsBeforeInit && negotiatesSingletonWithRemotes) ||
       servesRemoteSingletonFallback ||
       (isBundled &&
         isRemoteContainer(options) &&

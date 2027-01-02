@@ -154,6 +154,59 @@ it('runs the browser entry of Vinext with shared packages', async () => {
   await waitFor(() => document.body.innerText === '19.0.0shared');
 });
 
+// Like React Router and SvelteKit, whose pages import the built routes directly.
+it.skipIf(bundledDev).each(['html', 'entry'] as const)(
+  'runs modules that the page imports before federation is ready (%s)',
+  async (inject) => {
+    const { app, open } = await createFederationTest();
+    const shared = { kit: { singleton: true } };
+    const remote = await app({
+      files: { 'main.js': '', 'title.js': `export const title = 'remote';` },
+      federation: { name: 'remote', exposes: { './title': './title.js' } },
+    });
+    const framework: Plugin = {
+      name: 'framework',
+      async writeBundle({ dir }, bundle) {
+        const [client, route] = ['client', 'route'].map(
+          (name) => Object.values(bundle).find((chunk) => chunk.name === name)!.fileName
+        );
+        await writeFiles(dir!, {
+          'index.html': `<body><script type="module">import '/${route}'; import('/${client}');</script>`,
+        });
+      },
+    };
+    const host = await app({
+      remove: ['index.html'],
+      files: {
+        ...kit,
+        'route.js': `import { text } from 'kit';
+          const upperCase = text.toUpperCase();
+          export const open = async () => {
+            const { page } = await import('./page.js?chunk=page');
+            document.body.innerText = upperCase + page;
+          };`,
+        'page.js': `import { title } from 'remote/title'; export const page = title.toUpperCase();`,
+        'client.js': `import { open } from './route.js'; open();`,
+      },
+      federation: { name: 'host', shared, hostInitInjectLocation: inject },
+      remotes: { remote },
+      viteConfig: {
+        plugins: [framework],
+        build: {
+          rollupOptions: {
+            input: { client: '/client.js', route: '/route.js' },
+            preserveEntrySignatures: 'exports-only',
+          },
+        },
+      },
+    });
+
+    const { waitFor } = await open(host);
+
+    await waitFor(() => document.body.innerText === 'SHAREDREMOTE');
+  }
+);
+
 // Both frameworks serve an entry that is not in the bundle, so they do not work in bundled dev yet.
 it.skipIf(bundledDev).each([
   ['Nuxt', 'nuxt', 'dist/app/entry.async.js'],
