@@ -22,6 +22,7 @@ import {
   resolveHashPlaceholderFileName,
 } from '../utils/buildPaths';
 import { findRemoteEntryFile } from '../utils/bundleHelpers';
+import { CodeRewriter } from '../utils/codeRewriter';
 import { findChunkImportMap, readStableNamesByFile } from '../utils/chunkImportMap';
 import { findRemoteName } from '../utils/entryScan';
 import { sha256 } from '../utils/hash';
@@ -456,6 +457,8 @@ const addEntry = ({
   // With no shared packages there are no deferred wrappers for this chunk to seed.
   const needsPendingShares = waitsForInit && hasShared(federationOptions);
   const getEntryPath = () => (typeof entryPath === 'function' ? entryPath() : entryPath);
+  const ownerId = getLocalOwnerId(federationOptions);
+  const remotePreloadPlaceholder = new RegExp(`__MF_(PREFETCH|PRELOAD)_REMOTES_${ownerId}__`, 'g');
   let devEntryPath = '';
   let entryFiles: string[] = [];
   let htmlFilePath: string | undefined;
@@ -872,7 +875,13 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
       ? 'import(/* @vite-ignore */ __mfEntryUrl)'
       : importExpression(entrySrc);
 
-    const { prefetch, preload } = getRemotePreloads(isSsr);
+    const { prefetch, preload } =
+      isBundled && viteConfig.command === 'build' && !useSystemImportFallback
+        ? {
+            prefetch: `__MF_PREFETCH_REMOTES_${ownerId}__(__mfModuleCache);`,
+            preload: `await __MF_PRELOAD_REMOTES_${ownerId}__(initHost, __mfModuleCache);`,
+          }
+        : getRemotePreloads(isSsr);
 
     const sharedPreloadSources =
       !isBundled && waitsForInit && isRemoteOnlyContainer(federationOptions)
@@ -1332,6 +1341,23 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         if (htmlFilePath) {
           addHtmlScriptEntries(htmlFilePath);
         }
+      },
+      renderChunk(code, chunk, { sourcemap }) {
+        const placeholders = waitsForInit ? [...code.matchAll(remotePreloadPlaceholder)] : [];
+        if (!placeholders.length) return;
+        const { prefetch, preload } = getRemotePreloads(isSsrBuild(this));
+        const functions: Record<string, string> = {
+          PREFETCH: `((__mfModuleCache) => {${prefetch}})`,
+          PRELOAD: `(async (initHost, __mfModuleCache) => {${preload}})`,
+        };
+        const rewriter = new CodeRewriter(code);
+        for (const { 0: placeholder, 1: name, index } of placeholders) {
+          rewriter.overwrite(index, index + placeholder.length, functions[name]);
+        }
+        return {
+          code: rewriter.toString(),
+          map: sourcemap ? rewriter.generateMap(chunk.fileName) : null,
+        };
       },
       generateBundle(_options, bundle) {
         if (skipSvelteKitSsrBuild(this)) return;
