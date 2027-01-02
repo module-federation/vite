@@ -13,6 +13,14 @@ import {
 } from '../cssModuleHelpers';
 import { normalizeModuleFederationOptions } from '../normalizeModuleFederationOptions';
 
+vi.mock('../normalizeModuleFederationOptions', () => ({
+  normalizeModuleFederationOptions: vi.fn((options) => ({
+    name: 'test-app',
+    virtualModuleDir: '__mf_virtual_test',
+    bundleAllCSS: options.bundleAllCSS || false,
+  })),
+}));
+
 function createRenderedModule() {
   return {
     code: '',
@@ -407,15 +415,6 @@ describe('cssModuleHelpers', () => {
     it('builds file to share key map', async () => {
       const shareKeys = new Set(['react']);
       const resolveFn = vi.fn().mockResolvedValue({ id: 'path/to/react.js' });
-
-      // Mock normalizeModuleFederationOptions
-      vi.mock('../normalizeModuleFederationOptions', () => ({
-        normalizeModuleFederationOptions: vi.fn((options) => ({
-          name: 'test-app',
-          virtualModuleDir: '__mf_virtual_test',
-          bundleAllCSS: options.bundleAllCSS || false,
-        })),
-      }));
 
       const result = await buildFileToShareKeyMap(
         shareKeys,

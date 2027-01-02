@@ -12,7 +12,6 @@ const testsWithApps = readdirSync('integration')
   .filter((file) => /helpers\/(?:federation|recordPageLoad)'/.test(readFileSync(file, 'utf8')));
 
 const createProject = (name: string, bundledDev: boolean, test: ProjectConfig) => ({
-  extends: true as const,
   test: { ...test, name, provide: { bundledDev } },
 });
 

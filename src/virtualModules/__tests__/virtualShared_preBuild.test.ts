@@ -1618,6 +1618,7 @@ describe('writeLoadShareModule', () => {
         String(filePath).endsWith('node_modules/mock-package-mutable-source/index.js')
       ).length;
 
+    invalidateSharedExportInspectionCache('/repo/apps/remote/src/App.ts');
     writeLoadShareModule(pkg, mockShareItem, getNormalizeModuleFederationOptions(), {
       isBundled: false,
     });

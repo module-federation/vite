@@ -52,35 +52,36 @@ function expectFetchNotCalled(fetch: ReturnType<typeof vi.fn>, url: string): voi
   expect(fetch.mock.calls.some(([requestUrl]) => requestUrl === url)).toBe(false);
 }
 
+vi.mock('path', () => ({
+  default: {
+    join: (...p: string[]) => p.join('/'),
+    dirname: (p: string) => p.replace(/\/[^/]+$/, ''),
+  },
+  join: (...p: string[]) => p.join('/'),
+  dirname: (p: string) => p.replace(/\/[^/]+$/, ''),
+}));
+vi.mock('fs', () => {
+  const fs = {
+    mkdirSync: vi.fn(),
+    writeFileSync: vi.fn(),
+    rmSync: vi.fn(),
+    existsSync: vi.fn(),
+    readFileSync: vi.fn(),
+  };
+  return { default: fs, ...fs };
+});
+vi.mock('crypto', () => {
+  const hash = { update: vi.fn().mockReturnThis(), digest: vi.fn(() => 'abc123def456789') };
+  return { default: { createHash: vi.fn(() => hash) }, createHash: vi.fn(() => hash) };
+});
+vi.mock('module', () => ({
+  default: { createRequire: vi.fn() },
+  createRequire: vi.fn(),
+}));
+
 async function freshLoaderModule() {
   vi.resetModules();
   resetSharedLoaderState();
-  vi.mock('path', () => ({
-    default: {
-      join: (...p: string[]) => p.join('/'),
-      dirname: (p: string) => p.replace(/\/[^/]+$/, ''),
-    },
-    join: (...p: string[]) => p.join('/'),
-    dirname: (p: string) => p.replace(/\/[^/]+$/, ''),
-  }));
-  vi.mock('fs', () => {
-    const fs = {
-      mkdirSync: vi.fn(),
-      writeFileSync: vi.fn(),
-      rmSync: vi.fn(),
-      existsSync: vi.fn(),
-      readFileSync: vi.fn(),
-    };
-    return { default: fs, ...fs };
-  });
-  vi.mock('crypto', () => {
-    const hash = { update: vi.fn().mockReturnThis(), digest: vi.fn(() => 'abc123def456789') };
-    return { default: { createHash: vi.fn(() => hash) }, createHash: vi.fn(() => hash) };
-  });
-  vi.mock('module', () => ({
-    default: { createRequire: vi.fn() },
-    createRequire: vi.fn(),
-  }));
   return await import('../ssrEntryLoader');
 }
 
