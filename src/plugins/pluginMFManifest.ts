@@ -441,11 +441,14 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
         // build adds the entry in writeBundle once the file exists.
         ssrRemoteEntryFile = foundSsrRemoteEntryFile;
 
+        // Preserve the empty manifest tables of consumer-only hosts without scanning every module.
+        const hasAssetTargets =
+          !disableAssetsAnalyze &&
+          (Object.keys(mfOptions.exposes).length > 0 || getUsedShares(mfOptions).size > 0);
+
         // Second pass: Collect all CSS assets
         const allCssAssets =
-          mfOptions.bundleAllCSS && !disableAssetsAnalyze
-            ? collectCssAssets(bundle)
-            : new Set<string>();
+          mfOptions.bundleAllCSS && hasAssetTargets ? collectCssAssets(bundle) : new Set<string>();
         if (allCssAssets.size > 0) {
           const secondaryCss = new Set<string>();
           const primaryCss = new Set<string>();
@@ -459,7 +462,7 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
           }
         }
 
-        if (!disableAssetsAnalyze) {
+        if (hasAssetTargets) {
           const exposesModules = Object.keys(mfOptions.exposes).map(
             (item) => mfOptions.exposes[item].import
           );

@@ -973,6 +973,16 @@ describe('pluginMFManifest', () => {
     expect(stats).toHaveProperty('assetAnalysis');
   });
 
+  it('keeps empty build asset tables without reading modules for a consumer-only host', async () => {
+    const entry = createChunk('entry.js', ['/src/main.js']);
+    const modules = vi.fn();
+    Object.defineProperty(entry, 'modules', { get: modules });
+    const emitted = await runGenerateBundleWithManifest(true, { bundle: { 'entry.js': entry } });
+    expect(modules).not.toHaveBeenCalled();
+    expect(JSON.parse(emitted['mf-manifest.json'])).toMatchObject({ exposes: [], shared: [] });
+    expect(JSON.parse(emitted['mf-stats.json']).assetAnalysis).toEqual({});
+  });
+
   it('omits shared/exposes from manifest and stats when disableAssetsAnalyze is true', async () => {
     const emitted = await runGenerateBundleWithManifest(
       {
