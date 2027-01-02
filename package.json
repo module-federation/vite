@@ -46,7 +46,7 @@
     "e2e:bundled-dev": "playwright test --config=playwright.bundled-dev.config.ts",
     "e2e:external": "playwright test --config=playwright.external-runtime.config.ts",
     "build:shared-lib": "pnpm --filter @vite-vite/shared-lib run build",
-    "typecheck": "tsc -p tsconfig.json && tsc -p integration",
+    "typecheck": "tsrs -p tsconfig.json && tsrs -p integration",
     "multi-example:ci": "pnpm --filter 'multi-example-*' --parallel run start",
     "mixed-vv:1": "pnpm clean && pnpm --filter 'examples-vite-vite*' run mixed:1",
     "mixed-vv:2": "pnpm clean && pnpm --filter 'examples-vite-vite*' run mixed:2",
@@ -96,6 +96,7 @@
     "oxfmt": "0.61.0",
     "rollup": "4.62.3",
     "tsdown": "0.22.14",
+    "tsrs": "7.1.2",
     "typescript": "7.0.2",
     "vite": "8.4.6",
     "vitest": "4.1.12"
