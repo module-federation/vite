@@ -1,6 +1,6 @@
-import { chromium } from '@playwright/test';
-import { createServer, type Server } from 'node:http';
+import { createServer, type RequestListener, type Server } from 'node:http';
 import { readFile } from 'node:fs/promises';
+import { connect } from 'node:net';
 import path from 'node:path';
 import { build } from 'vite';
 import { federation } from '../../src';
@@ -17,17 +17,40 @@ export function getOrigin(server: Pick<Server, 'address'> | null) {
   return `http://127.0.0.1:${address.port}`;
 }
 
-/** For servers that need to know their port before they listen. */
-export async function getFreePort() {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const { port } = new URL(getOrigin(server));
-  await new Promise((resolve) => server.close(resolve));
-  return Number(port);
+const PORTS_PER_WORKER = 500;
+const firstPort = 20_000 + (Number(process.env.VITEST_POOL_ID) % 24) * PORTS_PER_WORKER;
+let nextPort = Math.floor(Math.random() * PORTS_PER_WORKER);
+
+/**
+ * For servers that need to know their port before they listen. Each worker has its own ports, below
+ * the ones that the system assigns, so that no other test can take a port in the meantime.
+ *
+ * Does not listen on the port itself: a process that another worker starts at the same time would
+ * inherit the socket, and the port would still be in use after the socket closed.
+ */
+export async function getFreePort(): Promise<number> {
+  const port = firstPort + (nextPort++ % PORTS_PER_WORKER);
+  const socket = connect(port, '127.0.0.1');
+  const isFree = await new Promise<boolean>((resolve) => {
+    socket.once('error', () => resolve(true));
+    socket.once('connect', () => resolve(false));
+  });
+  socket.destroy();
+  return isFree ? port : getFreePort();
 }
 
-export async function serveDirectory(root: string, { corsCss = true } = {}): Promise<StaticServer> {
+/** `onRequest` can end the response to answer a request itself. */
+export async function serveDirectory(
+  root: string,
+  {
+    corsCss = true,
+    onRequest,
+    port = 0,
+  }: { corsCss?: boolean; onRequest?: RequestListener; port?: number } = {}
+): Promise<StaticServer> {
   const server = createServer(async (request, response) => {
+    await onRequest?.(request, response);
+    if (response.writableEnded) return;
     const pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://localhost').pathname);
     // Chrome asks for this on every navigation; a 404 would show up as a console error.
     if (pathname === '/favicon.ico') {
@@ -64,13 +87,14 @@ export async function serveDirectory(root: string, { corsCss = true } = {}): Pro
 
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => resolve());
+    server.listen(port, '127.0.0.1', () => resolve());
   });
 
   return {
     origin: getOrigin(server),
     close: () =>
       new Promise<void>((resolve, reject) => {
+        if (!server.listening) return resolve();
         server.close((error) => (error ? reject(error) : resolve()));
         // An open page can hold a spare connection, which close() would wait for.
         server.closeAllConnections();
@@ -101,5 +125,7 @@ export async function buildFixtureTo(
 }
 
 export async function createBrowser() {
+  // Slow to import, and most tests need no browser.
+  const { chromium } = await import('@playwright/test');
   return chromium.launch({ channel: 'chrome', headless: true });
 }

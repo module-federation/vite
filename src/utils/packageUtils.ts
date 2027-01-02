@@ -472,6 +472,7 @@ type SharedCacheDescriptor = {
 
 // Emitted into generated runtime code with toString(), so it must stay self-contained:
 // no imports, no outer variables, and only syntax every supported runtime accepts.
+/* istanbul ignore next -- @preserve */
 function createSharedCacheDescriptor(
   pkg: string,
   singleton: boolean | undefined,
