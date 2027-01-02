@@ -15,7 +15,8 @@
  * `writeFiles()` writes each file synchronously. `writeFile()` empties a file first, and a dev server
  * that reads it before the content follows can miss the edit.
  *
- * The directory is deleted when the test finishes. Set KEEP_FIXTURES=1 to keep it for debugging.
+ * The directory is deleted when the test finishes, or when `onCleanup` runs its callback. Set
+ * KEEP_FIXTURES=1 to keep it for debugging.
  */
 import { writeFileSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readdir, rm, symlink } from 'node:fs/promises';
@@ -26,6 +27,8 @@ import { FIXTURES } from './build';
 const TMP = path.resolve(import.meta.dirname, '../.tmp');
 
 export type Files = Record<string, string>;
+
+export type OnCleanup = (cleanup: () => Promise<void> | void, timeout?: number) => void;
 
 export interface ProjectOptions {
   fixture?: string;
@@ -73,11 +76,11 @@ async function linkPackages(from: string, to: string) {
   }
 }
 
-export async function createWorkspace() {
+export async function createWorkspace(onCleanup: OnCleanup = onTestFinished) {
   await mkdir(TMP, { recursive: true });
   const workspace = await mkdtemp(path.join(TMP, 'test-'));
 
-  onTestFinished(async () => {
+  onCleanup(async () => {
     if (process.env.KEEP_FIXTURES) console.log(`Kept ${workspace}`);
     // Vite can still write to its cache after a server closed during the dependency optimization.
     else await rm(workspace, { recursive: true, force: true, maxRetries: 5 });

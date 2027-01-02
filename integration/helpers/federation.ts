@@ -15,6 +15,9 @@
  *   for the `experiments.localRemotes` of a host, which finds it at `../<federation name>`. The
  *   config uses the plugin instance of the test, as in a monorepo where the host and its remotes
  *   share one installation.
+ * - `createApp()` creates the project of an app, and returns the options for `createViteConfig()`.
+ * - `writeConfigFile()` writes the `vite.config.js` of a project that `createApp()` created.
+ * - `serve()` serves a directory with the options of `serveDirectory()`.
  * - `serveFiles()` serves files as they are, for hosts that are not built by Vite.
  * - `open()` opens an app in a new page and collects its errors. Its `prepare` callback runs before
  *   the page navigates, to register routes, listeners or init scripts. The returned `waitFor()`
@@ -45,9 +48,23 @@ import {
 import { inject, onTestFinished } from 'vitest';
 import { federation } from '../../src';
 import { getBundledDev } from '../../src/plugins/pluginBundledDev';
-import { createBrowser, getOrigin, serveDirectory, type StaticServer } from './browser';
+import { SSR_ENTRY_LOADER_SPECIFIER } from '../../src/utils/ssrCapabilities';
+import {
+  createBrowser,
+  getFreePort,
+  getOrigin,
+  serveDirectory,
+  type StaticServer,
+} from './browser';
 import { getBuildOutput, type FederationOptions } from './build';
-import { createWorkspace, writeFiles, type Files, type ProjectOptions } from './workspace';
+import { instrumentSource } from './coverage';
+import {
+  createWorkspace,
+  writeFiles,
+  type Files,
+  type OnCleanup,
+  type ProjectOptions,
+} from './workspace';
 
 declare global {
   interface Window {
@@ -95,8 +112,18 @@ interface LocalRemote {
 }
 
 // Read by the generated `vite.config.js` files, by project root.
-const localRemoteConfigs = new Map<string, () => InlineConfig>();
-Reflect.set(globalThis, '__MF_TEST_LOCAL_REMOTE_CONFIGS__', localRemoteConfigs);
+const configFiles = new Map<string, () => InlineConfig>();
+Reflect.set(globalThis, '__MF_TEST_CONFIG_FILES__', configFiles);
+
+/** Bundles the SSR entry loader from src, not from the last build of this package. */
+const useSourceOfLoader: Plugin = {
+  name: 'use-source-of-loader',
+  enforce: 'pre',
+  resolveId: (id) =>
+    id === SSR_ENTRY_LOADER_SPECIFIER
+      ? path.resolve(import.meta.dirname, '../../src/utils/ssrEntryLoader.ts')
+      : undefined,
+};
 
 export function createViteConfig({
   root,
@@ -118,25 +145,29 @@ export function createViteConfig({
       optimizeDeps: { include: [], exclude: [] },
       ...(bundledDev ? { experimental: { bundledDev } } : {}),
       server: { host: '127.0.0.1', port: 0, cors: true },
-      plugins: [federation({ filename: 'remoteEntry.js', dts: false, ...options })],
+      plugins: [
+        useSourceOfLoader,
+        instrumentSource(),
+        federation({ filename: 'remoteEntry.js', dts: false, ...options }),
+      ],
     },
     viteConfig
   );
 }
 
-export async function createFederationTest() {
-  const { createProject } = await createWorkspace();
+export async function createFederationTest(onCleanup: OnCleanup = onTestFinished) {
+  const { createProject } = await createWorkspace(onCleanup);
   let browser: ReturnType<typeof createBrowser> | undefined;
   const servers = new Set<Pick<StaticServer, 'close'>>();
   let projects = 0;
 
-  onTestFinished(async () => {
+  onCleanup(async () => {
     await (await browser)?.close();
     await Promise.all([...servers].map((server) => server.close()));
   }, 60_000);
 
-  async function serve(directory: string) {
-    const server = await serveDirectory(directory);
+  async function serve(directory: string, options?: Parameters<typeof serveDirectory>[1]) {
+    const server = await serveDirectory(directory, options);
     servers.add(server);
     return server;
   }
@@ -207,7 +238,10 @@ export async function createFederationTest() {
   }
 
   async function startDevServer(config: ViteConfigOptions): Promise<DevApp> {
-    const server = await createServer(createViteConfig(config));
+    const viteConfig = createViteConfig(config);
+    // For port 0, Vite closes a free port before it listens on it, and another test can take it.
+    viteConfig.server!.port ||= await getFreePort();
+    const server = await createServer(viteConfig);
     servers.add(server);
     await server.listen();
 
@@ -227,17 +261,23 @@ export async function createFederationTest() {
     return startDevServer(await createApp(options));
   }
 
-  async function localRemote(options: AppOptions): Promise<LocalRemote> {
-    const config = await createApp(options, options.federation.name);
+  /** Vite evaluates the file, and so creates the plugins, as often as it does in a real app. */
+  async function writeConfigFile(config: ViteConfigOptions) {
     const { root } = config;
-    localRemoteConfigs.set(root, () => {
+    configFiles.set(root, () => {
       const { root: _root, ...viteConfig } = createViteConfig(config);
       return viteConfig;
     });
-    onTestFinished(() => void localRemoteConfigs.delete(root));
+    onCleanup(() => void configFiles.delete(root));
     await writeFiles(root, {
-      'vite.config.js': `export default () => globalThis.__MF_TEST_LOCAL_REMOTE_CONFIGS__.get(${JSON.stringify(root)})();\n`,
+      'vite.config.js': `export default () => globalThis.__MF_TEST_CONFIG_FILES__.get(${JSON.stringify(root)})();\n`,
     });
+  }
+
+  async function localRemote(options: AppOptions): Promise<LocalRemote> {
+    const config = await createApp(options, options.federation.name);
+    const { root } = config;
+    await writeConfigFile(config);
     return { root, writeFiles: (files) => writeFiles(root, files) };
   }
 
@@ -289,9 +329,12 @@ export async function createFederationTest() {
   return {
     app: bundledDev ? bundledDevApp : builtApp,
     builtApp,
+    createApp,
     devApp,
     localRemote,
     open,
+    serve,
     serveFiles,
+    writeConfigFile,
   };
 }
