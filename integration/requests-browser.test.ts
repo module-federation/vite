@@ -1090,6 +1090,48 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Reference: only `shares` changes. The host preloads its newer copies, but the page uses the
+  // copies of the remote. The matrix row with these values has no preloads in the host.
+  it('a remote that does not use the newer non-singleton shares of the host', async () => {
+    const createShares = (version: string) => chainedShares({ version, requiredVersion: '*' });
+    const requests = await recordPageLoad({
+      remotes: {
+        remote: {
+          ...sharingRemote,
+          federation: { ...sharingRemote.federation, shared: createShares('1.0.0') },
+        },
+      },
+      host: {
+        ...sharingHost('1.1.0', { 'main.js': showWidget }),
+        federation: { shared: createShares('1.1.0') },
+      },
+      result: 'alpha beta gamma',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "19 requests in 9 round trips
+      host/index.html
+        host/hostInit.js (preloaded)
+        host/index.js (preloaded)
+        host/mf-entry-bootstrap-0.js
+        host/mf-runtime.js (preloaded)
+        host/pendingShares.js (preloaded)
+        host/remoteEntry.js (preloaded)
+        remote/remoteEntry.js (preloaded)
+          remote/mf-runtime.js
+            host/__loadShare__alpha__loadShare__.js.js (preloaded) (never used)
+            host/__loadShare__beta__loadShare__.js.js (preloaded) (never used)
+            host/__prebuild__gamma__prebuild__.js (preloaded) (never used)
+            host/rolldown-runtime.js (preloaded) (never used)
+            remote/__prebuild__alpha__prebuild__.js
+              remote/rolldown-runtime.js
+                remote/__prebuild__beta__prebuild__.js
+                  remote/__loadShare__shared.js (preloaded after loading)
+                    remote/__prebuild__gamma__prebuild__.js
+                      remote/exposed-module.js (preloaded)"
+    `);
+  });
+
   // Setup: the share has only an `import` condition in its `exports`.
   it('a shared package that only has an import condition (#1812)', async () => {
     const shared = ['kit'];
