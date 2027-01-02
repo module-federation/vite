@@ -53,7 +53,7 @@ async function createReact19(version: string) {
     ...pkg('react', { version }, { 'index.js': react.replaceAll('19.2.8', version) }),
     ...pkg(
       'react-dom',
-      { version, exports: { './client': './client.js' } },
+      { version, peerDependencies: { react: '^19.2.4' }, exports: { './client': './client.js' } },
       { 'client.js': `${client.replaceAll('19.2.8', version)}exports.version = '${version}';` }
     ),
   };
