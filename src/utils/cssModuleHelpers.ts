@@ -181,8 +181,7 @@ export const processModuleAssets = (
   filesMap: PreloadMap,
   moduleMatcher: (modulePath: string) => string | undefined
 ) => {
-  // Pre-collect all CSS assets in the bundle for fallback matching
-  const bundleCssAssets = collectCssAssets(bundle);
+  let bundleCssAssets: Set<string> | undefined;
 
   for (const [fileName, fileData] of Object.entries(bundle)) {
     if (fileData.type !== 'chunk') continue;
@@ -215,7 +214,8 @@ export const processModuleAssets = (
       // .vanilla.css virtual modules). In this case, detect CSS modules in the
       // chunk's module list and associate corresponding CSS assets from the bundle.
       if (!foundCssViaMetadata && analysis.containsCssModules) {
-        for (const cssAsset of Array.from(bundleCssAssets)) {
+        bundleCssAssets ??= collectCssAssets(bundle);
+        for (const cssAsset of bundleCssAssets) {
           trackAsset(filesMap, matchKey, cssAsset, false, 'css');
         }
       }
