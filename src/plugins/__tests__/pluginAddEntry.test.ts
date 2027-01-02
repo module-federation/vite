@@ -831,6 +831,16 @@ describe('pluginAddEntry', () => {
       expect(code).not.toMatch(/^await /m);
     });
 
+    it('warms a manifest without emitting an expose scan for a dynamic import', async () => {
+      const code = await transform(
+        'build',
+        host("import('manifest/App')", { remotes: mixedRemotes }),
+        '/src/main.ts'
+      );
+      expect(code).toContain('of ["http://localhost:5003/mf-manifest.json"]');
+      expect(code).not.toContain('of exposes)');
+    });
+
     // A runtime plugin can rewrite the request, and a remote can read a provided runtime at module scope.
     it.each([{ runtimePlugins: ['./auth.js'] }, { experiments: { provideExternalRuntime: true } }])(
       'does not read remote manifests early with %j',
