@@ -248,8 +248,9 @@ export default defineConfig({
       // When false (default), the plugin will not process any CSS assets.
       // When true, all CSS assets are bundled into every exposed module.
       bundleAllCSS: false, // or true
-      // Timeout for parsing modules in seconds.
-      // Defaults to 10 seconds.
+      // Timeout for parsing modules in seconds. Defaults to 10 seconds.
+      // Unless moduleParseIdleTimeout is set, this value is used as an idle
+      // timeout: it resets on every parsed module.
       moduleParseTimeout: 10,
       // Idle timeout for parsing modules in seconds. When set, the timeout
       // resets on every parsed module and only fires when there has been no
@@ -304,8 +305,10 @@ If your app offers a retry when a remote fails to load, use the remote's `mf-man
 
 The optional `varFilename` wrapper registers the container on `globalThis[name]` and throws if that name already belongs to another global (e.g. `window`, `self`, `location`), even when its value is `0`, `false`, `""` or `null` (e.g. `length`). Use a distinct name or an ESM remote (`type: "module"`). Loading the wrapper again keeps the existing container.
 You can specify the place the host initialization file is injected with the **hostInitInjectLocation** option, which is described in the example code above.
-The **moduleParseTimeout** option allows you to configure the maximum time to wait for module parsing during the build process.
-The **moduleParseIdleTimeout** option is an alternative that resets the timer on every parsed module. It only fires when there has been no module activity for the configured duration, making it suitable for large codebases where the total build time exceeds the fixed timeout.
+The **moduleParseTimeout** option sets how long, in seconds, the build waits for module parsing before it resolves. When **moduleParseIdleTimeout** is not set, this value is used as an idle timeout: the timer resets on every parsed module and only fires after that long with no module activity. It is not a fixed limit on total build time.
+The **moduleParseIdleTimeout** option sets the idle timeout directly, and takes precedence over **moduleParseTimeout** when both are set.
+
+`federation()` returns no plugins when `NODE_ENV` is `test` or when `VITEST` or `JEST_WORKER_ID` is set, so test runners don't load federation. A build run in one of these environments, such as `NODE_ENV=test vite build` for end-to-end tests, produces a bundle without federation. Set `MFE_VITE_NO_TEST_ENV_CHECK=true` to load the plugin there.
 
 In build and dev manifests, each detected remote module's `remotes[].entry` contains the configured URL. Vite's remote configuration accepts entries by URL and has no version-based remote option. If the entry is missing or empty, the manifest uses `"*"`.
 
