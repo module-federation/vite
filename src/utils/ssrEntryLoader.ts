@@ -487,7 +487,7 @@ function computeManifestVersionKey(manifest: Manifest): string {
 
 interface SsrEntryCacheRecord {
   promise: Promise<SsrEntryCandidate | null>;
-  resolvedAt: number;
+  resolvedAt?: number;
   /** Manifest version the runtime reported for a direct `.ssr.js` entry. */
   versionHint?: string;
 }
@@ -780,21 +780,17 @@ async function resolveSSREntryImpl(
 }
 
 function setSsrEntryCache(
-  remoteEntryUrl: string,
-  fetchTimeoutMs: number,
-  fetchMaxBytes: number,
+  cacheKey: string,
+  promise: Promise<SsrEntryCandidate | null>,
   versionHint?: string
 ): SsrEntryCacheRecord {
-  const cacheKey = makeUrlCacheKey(remoteEntryUrl, fetchTimeoutMs, fetchMaxBytes);
-  const record = {
-    promise: resolveSSREntryImpl(remoteEntryUrl, fetchTimeoutMs, fetchMaxBytes, versionHint),
-    resolvedAt: Date.now(),
-    versionHint,
-  } satisfies SsrEntryCacheRecord;
+  const startedAt = Date.now();
+  const record: SsrEntryCacheRecord = { promise, versionHint };
   ssrEntryCache.set(cacheKey, record);
   void record.promise.then(
     (entry) => {
-      if (!entry && ssrEntryCache.get(cacheKey) === record) ssrEntryCache.delete(cacheKey);
+      if (entry) record.resolvedAt = startedAt;
+      else if (ssrEntryCache.get(cacheKey) === record) ssrEntryCache.delete(cacheKey);
     },
     () => {
       if (ssrEntryCache.get(cacheKey) === record) ssrEntryCache.delete(cacheKey);
@@ -812,30 +808,33 @@ async function getSSREntry(
 ): Promise<SsrEntryCandidate | null> {
   const cacheKey = makeUrlCacheKey(remoteEntryUrl, fetchTimeoutMs, fetchMaxBytes);
   const cached = ssrEntryCache.get(cacheKey);
-  if (!cached) {
-    return setSsrEntryCache(remoteEntryUrl, fetchTimeoutMs, fetchMaxBytes, versionHint).promise;
-  }
+  const resolve = () =>
+    resolveSSREntryImpl(remoteEntryUrl, fetchTimeoutMs, fetchMaxBytes, versionHint);
+  if (!cached) return setSsrEntryCache(cacheKey, resolve(), versionHint).promise;
 
   const isStale =
     (versionHint !== undefined && cached.versionHint !== versionHint) ||
-    (typeof maxAgeMs === 'number' && maxAgeMs >= 0 && Date.now() - cached.resolvedAt >= maxAgeMs);
+    (cached.resolvedAt !== undefined &&
+      typeof maxAgeMs === 'number' &&
+      maxAgeMs >= 0 &&
+      Date.now() - cached.resolvedAt >= maxAgeMs);
   if (!isStale) return cached.promise;
 
-  // Stale: re-fetch the manifest and re-resolve. If the version key changed
-  // (remote redeployed at the same URL), the new key flows into temp-file
-  // names and the ModuleRunner cache is cleared, so the fresh entry is
-  // imported instead of a cached module.
-  const previous = await cached.promise.catch(() => null);
-  manifestFetchCache.delete(
-    makeUrlCacheKey(getManifestUrl(remoteEntryUrl), fetchTimeoutMs, fetchMaxBytes)
-  );
-  const record = setSsrEntryCache(remoteEntryUrl, fetchTimeoutMs, fetchMaxBytes, versionHint);
-  const next = await record.promise.catch(() => null);
-
-  if (previous && next && previous.versionKey !== next.versionKey) {
-    await invalidateRemoteCaches(remoteEntryUrl);
-  }
-  return record.promise;
+  // Cache the refresh before awaiting the previous version so even maxAgeMs: 0
+  // shares one in-flight check, including any invalidation after a redeploy.
+  const refresh = cached.promise
+    .catch(() => null)
+    .then(async (previous) => {
+      manifestFetchCache.delete(
+        makeUrlCacheKey(getManifestUrl(remoteEntryUrl), fetchTimeoutMs, fetchMaxBytes)
+      );
+      const next = await resolve();
+      if (previous && next && previous.versionKey !== next.versionKey) {
+        await invalidateRemoteCaches(remoteEntryUrl);
+      }
+      return next;
+    });
+  return setSsrEntryCache(cacheKey, refresh, versionHint).promise;
 }
 
 /**

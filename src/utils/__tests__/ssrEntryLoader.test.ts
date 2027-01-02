@@ -2575,6 +2575,22 @@ describe('ssrEntryLoaderPlugin — revalidation', () => {
     };
   }
 
+  it('shares each in-flight manifest check even with maxAgeMs zero', async () => {
+    const mod = { init: vi.fn(), get: vi.fn() };
+    const { factory } = await freshLoaderWithRunner(() => ({ import: async () => mod }));
+    const manifest = makeManifest('1.0.0');
+    manifest.metaData.ssrRemoteEntry.path = '__mf_ssr__/';
+    const fetch = makeFetchMock({ [manifestUrl]: { ok: true, json: manifest } });
+    global.fetch = fetch as unknown as typeof globalThis.fetch;
+    const plugin = factory({ maxAgeMs: 0 });
+    const load = () => plugin.loadEntry!({ remoteInfo: { name: 'r', entry: manifestUrl } });
+
+    for (const count of [1, 2]) {
+      expect(await Promise.all([load(), load()])).toEqual([mod, mod]);
+      expect(fetch.mock.calls.filter(([url]) => url === manifestUrl)).toHaveLength(count);
+    }
+  });
+
   it('re-fetches the manifest when the cached resolution is older than maxAgeMs', async () => {
     const responses = makeResponses('1.0.0', 'export async function init() {}');
     const fetch = makeFetchMock(responses);
