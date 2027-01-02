@@ -53,17 +53,21 @@ function frameworkInput(input: string): Plugin {
   return { name: 'framework-input', options: (options) => ({ ...options, input }) };
 }
 
-/** Returns the code of a module after the plugin transformed it, before it is bundled. */
+/** Returns the code of a module after the plugin transformed it, with the preloads of its chunk. */
 async function transform(command: Command, options: ProjectOptions, file: string) {
   if (command === 'serve') {
     const server = await startDevServer(options);
     return (await server.transformRequest(file))!.code;
   }
   const modules = new Map<string, string>();
+  let plugins: readonly Plugin[] = [];
   await buildApp(
     withPlugins(options, {
       name: 'record-transformed-modules',
       enforce: 'post',
+      configResolved(config) {
+        plugins = config.plugins.filter(({ name }) => name === 'add-entry');
+      },
       transform(code, id) {
         modules.set(id, code);
       },
@@ -71,7 +75,11 @@ async function transform(command: Command, options: ProjectOptions, file: string
   );
   const id = [...modules.keys()].find((id) => id.endsWith(file));
   if (!id) throw new Error(`${file} is not part of the build: ${[...modules.keys()].join(', ')}`);
-  return modules.get(id)!;
+  const code = modules.get(id)!;
+  const [rendered] = plugins
+    .map(({ renderChunk }) => callHook(renderChunk as never, {}, code, { fileName: id }, {}))
+    .filter(Boolean);
+  return (rendered as { code: string } | undefined)?.code ?? code;
 }
 
 /** Starts a dev server that listens on a port, for tests that need its HTTP responses. */
