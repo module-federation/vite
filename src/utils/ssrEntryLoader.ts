@@ -597,13 +597,16 @@ function isManifestEntry(remoteEntryUrl: string): boolean {
   }
 }
 
+// Only the pathname identifies sibling files. Queries and fragments can contain slashes and dots.
+const entryPath = (url: string) => url.split(/[?#]/, 1)[0];
+
 function isSsrEntry(remoteEntryUrl: string): boolean {
-  return /\.ssr\.js(?:[?#].*)?$/.test(remoteEntryUrl);
+  return /\.ssr\.js$/.test(entryPath(remoteEntryUrl));
 }
 
 function getManifestUrl(remoteEntryUrl: string): string {
   if (isManifestEntry(remoteEntryUrl)) return remoteEntryUrl;
-  return remoteEntryUrl.replace(/\/[^/]+$/, '/mf-manifest.json');
+  return entryPath(remoteEntryUrl).replace(/\/[^/]+$/, '/mf-manifest.json');
 }
 
 function getEntryFilename(entryUrl: string): string {
@@ -611,8 +614,7 @@ function getEntryFilename(entryUrl: string): string {
     entryUrl
       .split('/')
       .pop()
-      ?.replace(/[?#].*$/, '')
-      .replace(/\.[^.]+$/, '') ?? 'remoteEntry'
+      ?.replace(/\.[^.]+$/, '') ?? 'remoteEntry'
   );
 }
 
@@ -686,7 +688,7 @@ async function buildEntryContext(
 ): Promise<EntryContext> {
   const manifestUrl = getManifestUrl(entryUrl);
   const manifest = await fetchManifestCached(manifestUrl, fetchTimeoutMs, fetchMaxBytes);
-  const assetBaseUrl = resolveAssetBaseUrl(entryUrl, manifest, manifestUrl);
+  const assetBaseUrl = entryPath(resolveAssetBaseUrl(entryUrl, manifest, manifestUrl));
   const filename = getEntryFilename(assetBaseUrl);
   const remoteOrigin = assetBaseUrl.replace(/\/[^/]+$/, '');
 
@@ -755,8 +757,9 @@ async function resolveSSREntryImpl(
 
   // For JS entries, probe the dedicated server build before fetching the manifest.
   if (!isManifestEntry(remoteEntryUrl)) {
-    const filename = getEntryFilename(remoteEntryUrl);
-    const remoteOrigin = remoteEntryUrl.replace(/\/[^/]+$/, '');
+    const path = entryPath(remoteEntryUrl);
+    const filename = getEntryFilename(path);
+    const remoteOrigin = path.replace(/\/[^/]+$/, '');
     const fromServerBuild = await headCheckSsrEntry(
       {
         url: `${remoteOrigin}/__mf_server__/${filename}.ssr.js`,
