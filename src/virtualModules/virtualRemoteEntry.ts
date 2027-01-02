@@ -1876,8 +1876,12 @@ export function generateRemoteEntry(
     }
     const {usedShared, usedRemotes} = await getLocalSharedImportMap()
 
-    for (const [pkg, files] of Object.entries(__mfSharePreloads)) {
+    ${
+      needsSharedProviderSelectionHelper
+        ? `for (const [pkg, files] of Object.entries(__mfSharePreloads)) {
       if (usedShared[pkg]) usedShared[pkg].__mfPreload = () => __mfPreloadModules(files);
+    }`
+        : ''
     }
 
     function isWebpackProvider(provider) {
@@ -2831,7 +2835,7 @@ export function generateRemoteEntry(
   }
 
   async function getExposes(moduleName) {
-    __mfPreloadModules(__mfExposePreloads[moduleName] ?? []);
+    ${isRemoteContainer(options) ? '__mfPreloadModules(__mfExposePreloads[moduleName] ?? []);' : ''}
 
     // init() failures surface from init() itself; get() only waits for it to settle.
     if (__mfInitsInFlight) await __mfInitsSettled

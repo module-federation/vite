@@ -2733,6 +2733,8 @@ describe('virtualRemoteEntry', () => {
 
     expect(initializeSharing).toBeGreaterThan(-1);
     expect(finishInit).toBeGreaterThan(initializeSharing);
+    expect(code).not.toContain('Object.entries(__mfSharePreloads)');
+    expect(code).not.toContain('__mfExposePreloads[moduleName]');
     expect(code).not.toContain('const runtimeResolveShareHook');
     expect(code).not.toContain('__mfRuntimeShareLifecycles');
     expect(code).not.toContain('__mfRuntimeShareSelections');
@@ -4177,10 +4179,11 @@ describe('virtualRemoteEntry', () => {
 
   it('preloads a requested expose once, before init has settled', async () => {
     const mod = await import('../virtualRemoteEntry');
+    const options = { ...normalizedOptionsMock, exposes: { './Card': { import: './Card.js' } } };
     const code = mod
-      .generateRemoteEntry(normalizedOptionsMock, { isBundled: true }, 'virtual:exposes')
+      .generateRemoteEntry(options, { isBundled: true }, 'virtual:exposes')
       .replace(
-        `"${mod.getExposePreloadsPlaceholder(normalizedOptionsMock)}"`,
+        `"${mod.getExposePreloadsPlaceholder(options)}"`,
         '{"./Card":["./Card.js","./ui.js"],"./Other":["./Other.js"]}'
       );
 
