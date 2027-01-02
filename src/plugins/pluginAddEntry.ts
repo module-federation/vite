@@ -795,7 +795,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
   (__mfModuleCache.manifestRequests ||= {})[url] = request;
   request.then((response) => response.clone().json()).then(({ metaData: { publicPath, remoteEntry }, exposes = [] }) => {
     if (typeof publicPath !== "string" || remoteEntry.type !== "module" || remoteEntry.path) return;
-    const base = publicPath === "auto" ? url.replace(/[^/]*([?#].*)?$/, "") : publicPath;
+    const base = !publicPath || publicPath === "auto" ? url.replace(/[^/]*([?#].*)?$/, "") : publicPath;
     const preloaded = new Set();
     for (const { path, assets: { js, css } } of exposes)
       if (${JSON.stringify(staticExposes)}.includes(url + path.slice(1)))

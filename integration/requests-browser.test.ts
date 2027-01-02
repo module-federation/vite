@@ -132,6 +132,24 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  it('resolves an empty publicPath against the remote manifest for early preloads', async () => {
+    const manifest = {
+      additionalData({ stats }: { stats: Record<string, unknown> }) {
+        (stats.metaData as { publicPath: string }).publicPath = '';
+      },
+    };
+    const requests = await recordPageLoad({
+      entry: 'mf-manifest.json',
+      remotes: { remote: { ...widget, federation: { ...widget.federation, manifest } } },
+      host: { files: { 'main.js': showStaticWidget } },
+      result: 'widget',
+    });
+
+    expect(requests.filter(({ file }) => file === 'widget.js').map(({ app }) => app)).toEqual([
+      'remote',
+    ]);
+  });
+
   it('a dynamically imported remote in dev (#1779)', async () => {
     const requests = await recordPageLoad({
       serve: 'devApp',
