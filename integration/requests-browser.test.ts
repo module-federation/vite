@@ -7,7 +7,19 @@
  * change is intended, update the snapshots with
  * `pnpm vitest run integration/requests-browser.test.ts -u`.
  *
- * To add a case, copy a test, describe its apps and leave `toMatchInlineSnapshot()` empty. Vitest
+ * Do not add a test here by default. To cover an option or a combination of options, extend the
+ * matrix in helpers/requestCombinations.ts. One matrix row covers many combinations, and a test
+ * here covers only one. Add a test here only for one of these reasons, and write the reason above
+ * the test:
+ * - Setup: the page needs code or packages that a matrix row cannot have.
+ * - Reference: the matrix has these options, but each row changes many options. This page changes
+ *   only a few, so it shows their effect without the effect of other options.
+ *
+ * These tests use inline snapshots because each page has its own code. The snapshot is then next to
+ * the code that causes the requests. The matrix rows share their code, so their snapshots are in
+ * __snapshots__.
+ *
+ * To add a test, copy one, describe its apps and leave `toMatchInlineSnapshot()` empty. Vitest
  * fills it in. The pull requests in a title are changes that the test keeps from regressing.
  *
  * Bundlers split chunks differently, so this only runs with Vite 8. Bundled dev splits them
@@ -88,6 +100,8 @@ const multiPageHost: PageApp = {
 const isSupported = Number.parseInt(version) >= 8 && !bundledDev;
 
 describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
+  // Reference: all options have the default value, and there are no shares. Compare the other tests
+  // with this one.
   it('a dynamically imported remote (#1682, #1688, #1701, #1714, #1715, #1768)', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: widget },
@@ -109,6 +123,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Reference: only `entry` and `import` change. The host preloads the files that the manifest
+  // lists.
   it('a statically imported remote with a manifest (#1716, #1725, #1726)', async () => {
     const requests = await recordPageLoad({
       entry: 'mf-manifest.json',
@@ -150,6 +166,7 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     ]);
   });
 
+  // Reference: all options have the default value in dev, and there are no shares.
   it('a dynamically imported remote in dev (#1779)', async () => {
     const requests = await recordPageLoad({
       serve: 'devApp',
@@ -179,6 +196,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: React is a CommonJS package with subpaths, such as `react-dom/client`. The shares of the
+  // matrix are ES modules without subpaths.
   it('a React component from a remote in dev', async () => {
     const requests = await recordPageLoad({
       serve: 'devApp',
@@ -232,6 +251,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: the host calls the runtime API. It has no `import` of the remote that the plugin can
+  // find.
   it('a remote loaded with loadRemote()', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: widget },
@@ -258,6 +279,7 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Reference: only `entry` changes.
   it("a remote with a varFilename and type: 'var' in the host", async () => {
     const requests = await recordPageLoad({
       entry: 'remoteEntry.var.js',
@@ -281,6 +303,7 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Reference: only `remotes` changes.
   it('two remotes imported at the same time (#1701)', async () => {
     const requests = await recordPageLoad({
       remotes: { one: widget, two: widget },
@@ -310,6 +333,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: the host imports the second remote only after a click. A matrix page imports all its
+  // remotes when it opens.
   it('a loaded-first host that has not imported its second remote yet (#1000, #1162)', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: widget, later: widget },
@@ -334,6 +359,7 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Reference: only `import` changes.
   it('a lazy host page that statically imports a remote', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: widget },
@@ -363,6 +389,7 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Reference: only `import` changes, in dev.
   it('a lazy host page that statically imports a remote in dev (#1846)', async () => {
     const requests = await recordPageLoad({
       serve: 'devApp',
@@ -393,6 +420,7 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Reference: only `host init` changes.
   it('a host with hostInitInjectLocation: entry (#1550)', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: widget },
@@ -414,6 +442,7 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Reference: only `remotes` changes.
   it('a remote that statically imports another remote (#1778)', async () => {
     const requests = await recordPageLoad({
       remotes: {
@@ -455,6 +484,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: the host imports two exposes of one remote, one after the other. A matrix page imports
+  // one expose of each remote.
   it('two exposes with common imports, imported one after the other (#1675)', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: importingRemote },
@@ -487,6 +518,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: the host imports two exposes of one remote at the same time. A matrix page imports one
+  // expose of each remote.
   it('two exposes with a common import, imported at the same time (#1675)', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: importingRemote },
@@ -516,6 +549,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: the remote is in a subdirectory of its server. The preload URLs must contain that
+  // directory.
   it('a remote with a manifest that is deployed under a base path', async () => {
     const requests = await recordPageLoad({
       entry: 'app/mf-manifest.json',
@@ -545,6 +580,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: the name of the remote entry has a hash, so only the manifest contains the name. This
+  // must not add a request.
   it('a remote with a manifest and a hashed entry filename (#1726, #1778)', async () => {
     const requests = await recordPageLoad({
       entry: 'mf-manifest.json',
@@ -573,6 +610,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: the expose calls `import()` for a module that has a stylesheet. The exposes of the
+  // matrix have only static imports.
   it('an expose that lazily imports a module with a stylesheet', async () => {
     const requests = await recordPageLoad({
       remotes: {
@@ -611,6 +650,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: the remote puts its packages in a `codeSplitting` group, and the expose imports a
+  // package that is not a share.
   it('a remote with shares and a vendor chunk (#1654)', async () => {
     const requests = await recordPageLoad({
       remotes: {
@@ -656,6 +697,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: the host and the remote both have `modulePreload: false`. A matrix row sets it for one
+  // of them.
   it('a host and a remote with modulePreload: false (#940)', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: { ...importingRemote, viteConfig: { build: { modulePreload: false } } } },
@@ -684,6 +727,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: two exposes import the same script and stylesheet. The host must preload each file only
+  // once.
   it('two exposes with a manifest that import the same script and stylesheet (#1725)', async () => {
     const requests = await recordPageLoad({
       entry: 'mf-manifest.json',
@@ -727,6 +772,7 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Reference: only `entry`, `import` and `css` change.
   it('a remote with a manifest and bundleAllCSS, which adds the CSS of every expose (#1752)', async () => {
     const requests = await recordPageLoad({
       entry: 'mf-manifest.json',
@@ -766,6 +812,7 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: the shares import a stylesheet. The shares of the matrix have no CSS.
   it('shares that import the same stylesheet (#1681)', async () => {
     const requests = await recordPageLoad({
       remotes: {
@@ -801,6 +848,7 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Reference: only `provider` changes.
   it('shares that only the remote provides (#1668)', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: sharingRemote },
@@ -827,6 +875,7 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Reference: only `shares` changes.
   it('shares that only the host provides, with import: false in the remote (#1778)', async () => {
     const requests = await recordPageLoad({
       remotes: {
@@ -862,6 +911,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: the expose uses a share only after it calls `import()`. The share must not load before
+  // that.
   it('a share of the host that an expose only needs in a lazily imported module', async () => {
     const charts = pkg('charts', {}, { 'index.js': `export const draw = () => 'chart';` });
     const requests = await recordPageLoad({
@@ -908,6 +959,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: each share has a different provider: `react` is from the host and `react-dom` is from
+  // the remote. In the matrix, all shares have the same configuration.
   it('a remote that uses the React of the host with its own react-dom', async () => {
     const requests = await recordPageLoad({
       remotes: {
@@ -964,6 +1017,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: Vue calls the `import()` of the remote while it renders. In the matrix, `main.js` or
+  // `page.js` imports the remote.
   it('a Vue component from a remote, loaded with defineAsyncComponent()', async () => {
     const requests = await recordPageLoad({
       remotes: {
@@ -1005,6 +1060,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Reference: all options have the default value, with shares. Compare the other tests that have
+  // shares with this one.
   it('a remote that uses newer shares of the host (#1675, #1723)', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: sharingRemote },
@@ -1033,6 +1090,7 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: the share has only an `import` condition in its `exports`.
   it('a shared package that only has an import condition (#1812)', async () => {
     const shared = ['kit'];
     const files = pkg(
@@ -1073,6 +1131,7 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Reference: only `entry` and `import` change, with shares.
   it('a statically imported remote with a manifest that uses newer shares of the host (#1676, #1723, #1725)', async () => {
     const requests = await recordPageLoad({
       entry: 'mf-manifest.json',
@@ -1103,6 +1162,7 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Reference: only `host uses shares` changes.
   it('a remote that uses newer shares which the host imports too', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: sharingRemote },
@@ -1131,6 +1191,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: the host has no remote, and its configuration has a share that no code imports. That
+  // share must not load.
   it('a host with a shared subpath that is never imported (#1631)', async () => {
     const requests = await recordPageLoad({
       host: {
@@ -1173,6 +1235,7 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: the share is a linked workspace package, and a subpath of it is also a share.
   it('a remote that shares a subpath of a workspace package (#1763)', async () => {
     const workspacePackage = {
       files: {
@@ -1231,6 +1294,7 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: only the shares of the host are eager. In the matrix, `eager` applies to all apps.
   it('a remote that uses newer eager shares of the host (#1180)', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: sharingRemote },
@@ -1262,6 +1326,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: the host and the remote have the same version of each share. In the matrix, the versions
+  // are always different.
   it('non-singleton shares that the host and the remote both import', async () => {
     const requests = await recordPageLoad({
       remotes: {
@@ -1296,6 +1362,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: the lazy page imports a share and no expose. In the matrix, the lazy page imports an
+  // expose.
   it('a lazy host page that uses newer shares of the remote (#1723, #1744)', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: sharingRemote },
@@ -1327,6 +1395,7 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: the browser opens the remote, and its page imports its own expose. There is no host.
   it('a remote opened as its own page', async () => {
     const requests = await recordPageLoad({
       host: {
@@ -1357,6 +1426,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: the browser opens the remote, and its page does not import the expose. The expose must
+  // not load.
   it('a remote opened as its own page, which does not use its exposes', async () => {
     const requests = await recordPageLoad({
       host: {
@@ -1377,6 +1448,7 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: the host has two HTML files. Only the files for the open page must load.
   it('one page of a multi-page host', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: widget },
@@ -1399,6 +1471,7 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: the host has two HTML files, and each entry module starts the host.
   it('one page of a multi-page host with hostInitInjectLocation: entry', async () => {
     const requests = await recordPageLoad({
       remotes: { remote: widget },
@@ -1421,6 +1494,8 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
     `);
   });
 
+  // Setup: React is a CommonJS package with subpaths, such as `react-dom/client`. The shares of the
+  // matrix are ES modules without subpaths.
   it('a React component from a statically imported remote with a manifest (#1727)', async () => {
     const requests = await recordPageLoad({
       entry: 'mf-manifest.json',
@@ -1447,6 +1522,63 @@ describe.runIf(isSupported)('requests for', { timeout: 30_000 }, () => {
           remote/mf-runtime.js (preloaded)
           remote/remoteEntry.js
           remote/widget.js (preloaded)"
+    `);
+  });
+
+  // Setup: the page uses an import map and not the Module Federation runtime. Most options of the
+  // matrix have no effect here.
+  it('a statically imported remote with experiments.hostProvidesAllShared', async () => {
+    const options = {
+      shared: chainedShares({}),
+      experiments: { hostProvidesAllShared: true },
+    };
+    const requests = await recordPageLoad({
+      entry: 'mf-manifest.json',
+      remotes: {
+        remote: { ...sharingRemote, federation: { ...sharingRemote.federation, ...options } },
+      },
+      host: { ...sharingHost('1.1.0', { 'main.js': showStaticWidget }), federation: options },
+      result: 'alpha beta gamma',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "6 requests in 6 round trips
+      host/index.html
+        host/index.js
+          remote/Widget.js
+            host/gamma.js
+              host/beta.js
+                host/alpha.js"
+    `);
+  });
+
+  // Setup: the remote has no server of its own. The dev server of the host serves its files.
+  it('a remote that runs in the dev server of the host with experiments.localRemotes', async () => {
+    const requests = await recordPageLoad({
+      serve: 'devApp',
+      remotes: { remote: { ...widget, local: true } },
+      host: { files: { 'main.js': showWidget } },
+      result: 'widget',
+    });
+
+    expect(formatRequests(requests)).toMatchInlineSnapshot(`
+      "16 requests in 10 round trips
+      host/index.html
+        host/client
+          host/env.mjs
+            host/remoteEntry.js
+              host/@module-federation_runtime.js
+                host/client
+                  host/env.mjs
+                    host/widget.js
+                      host/main.js
+                        host/virtual:mf:__loadRemote__.js
+              host/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+            host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+              host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+                host/@module-federation_runtime.js
+                host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+        host/virtual:mf-html-entry-proxy"
     `);
   });
 });

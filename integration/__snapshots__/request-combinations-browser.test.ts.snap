@@ -1,0 +1,766 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`requests of a build with > mf-manifest.json, dynamic, loaded-first, remotes: two, provider: only remote, shares: eager, modulePreload: not in remote, chunkImportMap: yes 1`] = `
+"22 requests in 6 round trips
+host/index.html
+  host/hostInit.js (preloaded)
+  host/index.js (preloaded)
+  host/mf-entry-bootstrap-0.js
+  host/mf-runtime.js (preloaded)
+  host/remoteEntry.js (preloaded)
+    other/mf-manifest.json
+      other/common.js (preloaded)
+      other/loadShare-eager.js (preloaded)
+      other/mf-runtime.js (preloaded)
+      other/remoteEntry.js
+        other/localSharedImportMap.js
+          other/widget.js
+      other/widget.css
+    remote/mf-manifest.json
+      remote/common.js (preloaded)
+      remote/loadShare-eager.js (preloaded)
+      remote/mf-runtime.js (preloaded)
+      remote/remoteEntry.js
+        remote/localSharedImportMap.js
+          remote/widget.js
+      remote/widget.css"
+`;
+
+exports[`requests of a build with > mf-manifest.json, dynamic, version-first, remotes: two, provider: incompatible, shares: not singleton, host uses shares: yes, css: one file, modulePreload: not in remote, runtime: runtimePlugins, chunkImportMap: yes 1`] = `
+"28 requests in 11 round trips
+host/index.html
+  host/__loadShare__alpha__loadShare__.js.js (preloaded)
+  host/__loadShare__beta__loadShare__.js.js (preloaded)
+  host/__loadShare__gamma__loadShare__.js.js (preloaded)
+  host/hostInit.js (preloaded)
+  host/index.js (preloaded)
+  host/mf-entry-bootstrap-0.js
+  host/mf-runtime.js (preloaded)
+  host/pendingShares.js (preloaded)
+  host/remoteEntry.js (preloaded)
+  other/mf-manifest.json (preloaded)
+    other/remoteEntry.js
+      other/mf-runtime.js (preloaded after loading)
+        other/__prebuild__alpha__prebuild__.js
+          other/rolldown-runtime.js
+            other/__prebuild__beta__prebuild__.js
+              other/__loadShare__shared.js
+                other/__prebuild__gamma__prebuild__.js
+                  other/common.js (preloaded)
+                  other/style.css
+                  other/widget.js
+                  remote/common.js (preloaded)
+                  remote/style.css
+                  remote/widget.js
+                    remote/__loadShare__shared.js
+  remote/mf-manifest.json (preloaded)
+    remote/remoteEntry.js
+      remote/mf-runtime.js (preloaded after loading)"
+`;
+
+exports[`requests of a build with > mf-manifest.json, lazy page, loaded-first, remotes: two, provider: newer remote, shares: treeShaking, host uses shares: yes, css: manual, host init: entry, modulePreload: not in remote 1`] = `
+"32 requests in 11 round trips
+host/index.html
+  host/__loadShare__shared.js (preloaded)
+  host/hostInit.js (preloaded)
+  host/index.js (preloaded)
+  host/localSharedImportMap.js (preloaded)
+  host/main.js (preloaded)
+  host/mf-runtime.js (preloaded)
+  host/pendingShares.js (preloaded)
+  host/remoteEntry.js (preloaded)
+    host/__tree_shaking__alpha.js
+      host/__tree_shaking__beta.js
+        host/__prebuild__gamma__prebuild__.js
+          host/rolldown-runtime.js
+            host/__loadRemote__.js
+              other/mf-manifest.json
+                other/__loadShare__shared.js (preloaded)
+                other/common.js (preloaded)
+                other/localSharedImportMap.js (preloaded)
+                other/mf-runtime.js (preloaded)
+                other/remoteEntry.js
+                  other/__tree_shaking__gamma.js
+                    host/page.css
+                    host/page.js (preloaded)
+                other/widget.js (preloaded)
+            host/__loadRemote__.js
+              remote/mf-manifest.json
+                remote/__loadShare__shared.js (preloaded)
+                remote/common.js (preloaded)
+                remote/localSharedImportMap.js (preloaded)
+                remote/mf-runtime.js (preloaded)
+                remote/remoteEntry.js
+                remote/widget.js (preloaded)"
+`;
+
+exports[`requests of a build with > mf-manifest.json, lazy page, version-first, remotes: nested, provider: newer remote, shares: import: false, css: bundleAllCSS, modulePreload: not in host, runtime: runtimePlugins, chunkImportMap: yes 1`] = `
+"32 requests in 19 round trips
+host/index.html
+  host/mf-entry-bootstrap-0.js
+    host/hostInit.js
+      host/mf-runtime.js
+        host/remoteEntry.js
+          inner/mf-manifest.json
+            inner/remoteEntry.js
+              inner/mf-runtime.js
+                host/__prebuild__alpha__prebuild__.js
+                  host/rolldown-runtime.js
+                    host/__prebuild__beta__prebuild__.js
+                      host/__loadShare__shared.js
+                        host/__prebuild__gamma__prebuild__.js
+                          remote/__loadRemote__.js (preloaded)
+                            inner/__loadShare__gamma__loadShare__.js (preloaded)
+                            inner/button.css
+                            inner/common.js (preloaded)
+                            inner/widget.css
+                            inner/widget.js (preloaded)
+                              host/pendingShares.js
+                                host/index.js
+                                  host/page.css
+                                    host/page.js
+                          remote/__loadShare__gamma__loadShare__.js (preloaded)
+                          remote/button.css
+                          remote/common.js (preloaded)
+                          remote/widget.css
+                          remote/widget.js (preloaded)
+          remote/mf-manifest.json
+            remote/remoteEntry.js
+              remote/mf-runtime.js
+                remote/hostInit.js (preloaded)"
+`;
+
+exports[`requests of a build with > mf-manifest.json, static, loaded-first, remotes: nested, provider: no shares, css: manual, host init: entry, modulePreload: not in host, runtime: runtimePlugins, chunkImportMap: yes 1`] = `
+"20 requests in 12 round trips
+host/index.html
+  host/index.js
+    host/mf-runtime.js
+      host/hostInit.js
+        host/remoteEntry.js
+          remote/mf-manifest.json
+            remote/common.js (preloaded)
+            remote/gamma.js (preloaded)
+            remote/mf-runtime.js (preloaded)
+            remote/remoteEntry.js
+              remote/__loadRemote__.js (preloaded)
+              remote/hostInit.js (preloaded)
+                inner/mf-manifest.json
+                  inner/common.js (preloaded)
+                  inner/gamma.js (preloaded)
+                  inner/mf-runtime.js (preloaded)
+                  inner/remoteEntry.js
+                    inner/widget.js (preloaded)
+                      host/main.js
+              remote/widget.js (preloaded)"
+`;
+
+exports[`requests of a build with > mf-manifest.json, static, loaded-first, remotes: two, css: bundleAllCSS, modulePreload: not in remote, runtime: externalRuntime, chunkImportMap: yes 1`] = `
+"29 requests in 8 round trips
+host/index.html
+  host/hostInit.js (preloaded)
+  host/index.js (preloaded)
+  host/mf-entry-bootstrap-0.js
+  host/mf-runtime.js (preloaded)
+  host/pendingShares.js (preloaded)
+  host/remoteEntry.js (preloaded)
+  host/rolldown-runtime.js (preloaded)
+  other/mf-manifest.json (preloaded)
+    other/button.css
+    other/common.js (preloaded)
+    other/mf-runtime.js (preloaded)
+    other/remoteEntry.js
+      host/__loadShare__alpha__loadShare__.js.js
+        host/__loadShare__beta__loadShare__.js.js
+          other/__prebuild__gamma__prebuild__.js
+            other/__loadShare__shared.js
+            other/rolldown-runtime.js
+              other/widget.js
+        host/__prebuild__gamma__prebuild__.js
+          remote/widget.js
+            remote/__loadShare__shared.js
+    other/widget.css
+  remote/mf-manifest.json (preloaded)
+    remote/button.css
+    remote/common.js (preloaded)
+    remote/mf-runtime.js (preloaded)
+    remote/remoteEntry.js
+    remote/widget.css"
+`;
+
+exports[`requests of a build with > mf-manifest.json, static, version-first, provider: newer remote, shares: not singleton, host uses shares: yes, host init: entry, runtime: externalRuntime, chunkImportMap: yes 1`] = `
+"22 requests in 6 round trips
+host/index.html
+  host/__loadShare__alpha__loadShare__.js.js (preloaded)
+  host/__loadShare__beta__loadShare__.js.js (preloaded)
+  host/__loadShare__gamma__loadShare__.js.js (preloaded)
+  host/hostInit.js (preloaded)
+  host/index.js (preloaded)
+  host/main.js (preloaded)
+  host/mf-runtime.js (preloaded)
+  host/pendingShares.js (preloaded)
+  host/remoteEntry.js (preloaded)
+  host/rolldown-runtime.js (preloaded)
+  remote/mf-manifest.json (preloaded)
+    remote/remoteEntry.js
+      remote/mf-runtime.js
+        remote/__loadShare__shared.js (preloaded)
+        remote/__prebuild__alpha__prebuild__.js (preloaded)
+        remote/__prebuild__beta__prebuild__.js (preloaded)
+        remote/__prebuild__gamma__prebuild__.js (preloaded)
+        remote/rolldown-runtime.js (preloaded)
+          remote/common.js (preloaded)
+          remote/widget.css
+          remote/widget.js (preloaded)"
+`;
+
+exports[`requests of a build with > remoteEntry.js, dynamic, loaded-first, provider: incompatible, shares: treeShaking, host uses shares: yes, css: one file, host init: entry, modulePreload: not in remote, runtime: externalRuntime, chunkImportMap: yes 1`] = `
+"23 requests in 15 round trips
+host/index.html
+  host/__loadShare__shared.js (preloaded)
+  host/hostInit.js (preloaded)
+  host/index.js (preloaded)
+  host/localSharedImportMap.js (preloaded)
+  host/main.js (preloaded)
+  host/mf-runtime.js (preloaded)
+  host/pendingShares.js (preloaded)
+  host/remoteEntry.js (preloaded)
+  host/rolldown-runtime.js (preloaded)
+    host/__tree_shaking__alpha.js
+      host/__tree_shaking__beta.js
+        host/__prebuild__gamma__prebuild__.js
+          remote/remoteEntry.js
+            remote/mf-runtime.js
+              remote/localSharedImportMap.js
+                remote/__tree_shaking__alpha.js
+                  remote/__tree_shaking__beta.js
+                    remote/__loadShare__shared.js
+                      remote/__tree_shaking__gamma.js
+                        remote/style.css
+                          remote/widget.js
+                            remote/common.js"
+`;
+
+exports[`requests of a build with > remoteEntry.js, dynamic, loaded-first, remotes: two, provider: newer remote, host uses shares: yes, css: one file, host init: entry, modulePreload: not in remote, runtime: externalRuntime 1`] = `
+"23 requests in 7 round trips
+host/index.html
+  host/__loadShare__alpha__loadShare__.js.js (preloaded)
+  host/__loadShare__beta__loadShare__.js.js (preloaded)
+  host/__loadShare__gamma__loadShare__.js.js (preloaded)
+  host/hostInit.js (preloaded)
+  host/index.js (preloaded)
+  host/main.js (preloaded)
+  host/mf-runtime.js (preloaded)
+  host/pendingShares.js (preloaded)
+  host/remoteEntry.js (preloaded)
+  host/rolldown-runtime.js (preloaded)
+    other/remoteEntry.js
+      other/mf-runtime.js
+        other/style.css
+          other/widget.js
+            other/__loadShare__shared.js
+            other/common.js
+    remote/remoteEntry.js
+      remote/mf-runtime.js
+        remote/style.css
+          remote/widget.js
+            remote/__loadShare__shared.js
+            remote/common.js"
+`;
+
+exports[`requests of a build with > remoteEntry.js, dynamic, version-first, remotes: nested, shares: import: false, host uses shares: yes, css: one file, host init: entry 1`] = `
+"26 requests in 9 round trips
+host/index.html
+  host/__loadShare__shared.js (preloaded)
+  host/hostInit.js (preloaded)
+  host/index.js (preloaded)
+  host/main.js (preloaded)
+  host/mf-runtime.js (preloaded)
+  host/pendingShares.js (preloaded)
+  host/remoteEntry.js (preloaded)
+  inner/remoteEntry.js (preloaded)
+    inner/mf-runtime.js
+      host/__prebuild__alpha__prebuild__.js
+        host/rolldown-runtime.js
+          host/__prebuild__beta__prebuild__.js
+            host/__prebuild__gamma__prebuild__.js
+              remote/__loadRemote__.js (preloaded)
+              remote/__loadShare__gamma__loadShare__.js (preloaded)
+              remote/common.js (preloaded)
+              remote/style.css
+                inner/__loadShare__gamma__loadShare__.js (preloaded)
+                inner/common.js (preloaded)
+                inner/style.css
+                inner/widget.js (preloaded)
+              remote/widget.js (preloaded)
+  remote/remoteEntry.js (preloaded)
+    remote/mf-runtime.js
+      remote/hostInit.js (preloaded)"
+`;
+
+exports[`requests of a build with > remoteEntry.js, lazy page, loaded-first, remotes: nested, provider: incompatible, shares: eager, host uses shares: yes, css: bundleAllCSS, host init: entry, runtime: externalRuntime 1`] = `
+"32 requests in 12 round trips
+host/index.html
+  host/hostInit.js (preloaded)
+  host/index.js (preloaded)
+  host/loadShare-eager.js (preloaded)
+  host/localSharedImportMap.js (preloaded)
+  host/main.js (preloaded)
+  host/mf-runtime.js (preloaded)
+  host/pendingShares.js (preloaded)
+  host/remoteEntry.js (preloaded)
+  host/rolldown-runtime.js (preloaded)
+    host/__loadRemote__.js
+      remote/remoteEntry.js
+        remote/mf-runtime.js
+          remote/hostInit.js (preloaded)
+          remote/loadShare-eager.js (preloaded)
+          remote/localSharedImportMap.js (preloaded)
+          remote/rolldown-runtime.js (preloaded)
+            remote/__loadRemote__.js (preloaded)
+            remote/button.css
+            remote/common.js (preloaded)
+            remote/widget.css
+              inner/remoteEntry.js
+                inner/mf-runtime.js
+                  inner/loadShare-eager.js (preloaded)
+                  inner/localSharedImportMap.js (preloaded)
+                    inner/button.css
+                    inner/common.js (preloaded)
+                    inner/widget.css
+                    inner/widget.js (preloaded)
+                      host/page.css
+                      host/page.js (preloaded)
+            remote/widget.js (preloaded)"
+`;
+
+exports[`requests of a build with > remoteEntry.js, lazy page, loaded-first, remotes: nested, provider: only remote, shares: not singleton, css: bundleAllCSS, runtime: externalRuntime, chunkImportMap: yes 1`] = `
+"30 requests in 11 round trips
+host/index.html
+  host/hostInit.js (preloaded)
+  host/index.js (preloaded)
+  host/mf-entry-bootstrap-0.js
+  host/mf-runtime.js (preloaded)
+  host/remoteEntry.js (preloaded)
+  host/rolldown-runtime.js (preloaded)
+    host/__loadRemote__.js
+      remote/remoteEntry.js
+        remote/mf-runtime.js
+          remote/__loadShare__shared.js (preloaded)
+          remote/__prebuild__alpha__prebuild__.js (preloaded)
+          remote/__prebuild__beta__prebuild__.js (preloaded)
+          remote/__prebuild__gamma__prebuild__.js (preloaded)
+          remote/hostInit.js (preloaded)
+          remote/rolldown-runtime.js (preloaded)
+            remote/__loadRemote__.js (preloaded)
+            remote/button.css
+            remote/common.js (preloaded)
+            remote/widget.css
+              inner/remoteEntry.js
+                inner/mf-runtime.js
+                  inner/__loadShare__shared.js (preloaded)
+                  inner/button.css
+                  inner/common.js (preloaded)
+                  inner/widget.css
+                  inner/widget.js (preloaded)
+                    host/page.css
+                    host/page.js (preloaded)
+            remote/widget.js (preloaded)"
+`;
+
+exports[`requests of a build with > remoteEntry.js, lazy page, version-first, provider: no shares, css: one file, modulePreload: not in remote, runtime: externalRuntime 1`] = `
+"15 requests in 7 round trips
+host/index.html
+  host/hostInit.js (preloaded)
+  host/index.js (preloaded)
+  host/mf-entry-bootstrap-0.js
+  host/mf-runtime.js (preloaded)
+  host/remoteEntry.js (preloaded)
+  host/rolldown-runtime.js (preloaded)
+  remote/remoteEntry.js (preloaded)
+    remote/mf-runtime.js
+      remote/style.css
+        remote/widget.js
+          remote/common.js
+          remote/gamma.js
+            host/page.css
+            host/page.js (preloaded)"
+`;
+
+exports[`requests of a build with > remoteEntry.js, static, loaded-first, remotes: two, provider: incompatible, shares: import: false, css: manual, modulePreload: not in host 1`] = `
+"21 requests in 11 round trips
+host/index.html
+  host/mf-entry-bootstrap-0.js
+    host/hostInit.js
+      host/mf-runtime.js
+        host/remoteEntry.js
+          host/__loadShare__alpha__loadShare__.js.js
+            host/__loadShare__beta__loadShare__.js.js
+            host/__prebuild__gamma__prebuild__.js
+              host/rolldown-runtime.js
+                other/__loadShare__gamma__loadShare__.js (preloaded)
+                other/common.js (preloaded)
+                other/widget.js (preloaded)
+                remote/__loadShare__gamma__loadShare__.js (preloaded)
+                remote/common.js (preloaded)
+                remote/widget.js (preloaded)
+                  host/pendingShares.js
+                    host/index.js
+    other/remoteEntry.js
+      other/mf-runtime.js
+    remote/remoteEntry.js
+      remote/mf-runtime.js"
+`;
+
+exports[`requests of a build with > remoteEntry.js, static, loaded-first, remotes: two, shares: eager, css: one file, host init: entry, modulePreload: not in remote, runtime: runtimePlugins 1`] = `
+"24 requests in 8 round trips
+host/index.html
+  host/hostInit.js (preloaded)
+  host/index.js (preloaded)
+  host/loadShare-eager.js (preloaded)
+  host/localSharedImportMap.js (preloaded)
+  host/main.js (preloaded)
+  host/mf-runtime.js (preloaded)
+  host/pendingShares.js (preloaded)
+  host/remoteEntry.js (preloaded)
+  host/rolldown-runtime.js (preloaded)
+  other/remoteEntry.js (preloaded)
+    other/mf-runtime.js
+      other/localSharedImportMap.js
+        other/loadShare-eager.js
+          other/style.css
+            other/widget.js
+              other/common.js
+  remote/remoteEntry.js (preloaded)
+    remote/mf-runtime.js
+      remote/localSharedImportMap.js
+        remote/loadShare-eager.js
+          remote/style.css
+            remote/widget.js
+              remote/common.js"
+`;
+
+exports[`requests of a build with > remoteEntry.js, static, version-first, remotes: nested, provider: only remote, shares: treeShaking, runtime: runtimePlugins, chunkImportMap: yes 1`] = `
+"27 requests in 11 round trips
+host/index.html
+  host/hostInit.js (preloaded)
+  host/index.js (preloaded)
+  host/mf-entry-bootstrap-0.js
+  host/mf-runtime.js (preloaded)
+  host/remoteEntry.js (preloaded)
+  inner/remoteEntry.js (preloaded)
+    inner/mf-runtime.js
+      inner/localSharedImportMap.js (preloaded)
+        inner/__tree_shaking__alpha.js
+          remote/__tree_shaking__beta.js
+            remote/__loadShare__shared.js (preloaded after loading)
+              remote/__tree_shaking__gamma.js
+                remote/__loadRemote__.js (preloaded)
+                remote/common.js (preloaded)
+                remote/rolldown-runtime.js (preloaded)
+                  inner/__loadShare__shared.js (preloaded)
+                  inner/common.js (preloaded)
+                  inner/widget.css
+                  inner/widget.js (preloaded)
+                    remote/widget.css
+                remote/widget.js (preloaded)
+  remote/remoteEntry.js (preloaded)
+    remote/mf-runtime.js
+      remote/hostInit.js (preloaded)
+      remote/localSharedImportMap.js (preloaded)
+        remote/__tree_shaking__alpha.js"
+`;
+
+exports[`requests of a build with > remoteEntry.var.js, dynamic, loaded-first, remotes: two, provider: no shares, css: bundleAllCSS, host init: entry, chunkImportMap: yes 1`] = `
+"22 requests in 6 round trips
+host/index.html
+  host/hostInit.js (preloaded)
+  host/index.js (preloaded)
+  host/main.js (preloaded)
+  host/mf-runtime.js (preloaded)
+  host/remoteEntry.js (preloaded)
+    other/remoteEntry.var.js
+      other/remoteEntry.js
+        other/mf-runtime.js
+          other/button.css
+          other/common.js (preloaded)
+          other/gamma.js (preloaded)
+          other/widget.css
+          other/widget.js (preloaded)
+    remote/remoteEntry.var.js
+      remote/remoteEntry.js
+        remote/mf-runtime.js
+          remote/button.css
+          remote/common.js (preloaded)
+          remote/gamma.js (preloaded)
+          remote/widget.css
+          remote/widget.js (preloaded)"
+`;
+
+exports[`requests of a build with > remoteEntry.var.js, dynamic, version-first, provider: newer remote, shares: eager, host uses shares: yes, css: manual, modulePreload: not in host, runtime: externalRuntime, chunkImportMap: yes 1`] = `
+"17 requests in 15 round trips
+host/index.html
+  host/mf-entry-bootstrap-0.js
+    host/hostInit.js
+      host/mf-runtime.js
+        host/rolldown-runtime.js
+          host/remoteEntry.js
+            host/localSharedImportMap.js
+              host/loadShare-eager.js
+                remote/remoteEntry.var.js
+                  remote/remoteEntry.js
+                    remote/mf-runtime.js
+                      remote/loadShare-eager.js (preloaded)
+                      remote/localSharedImportMap.js (preloaded)
+                        host/pendingShares.js
+                          host/index.js
+                            remote/common.js (preloaded)
+                            remote/widget.js (preloaded)"
+`;
+
+exports[`requests of a build with > remoteEntry.var.js, lazy page, loaded-first, provider: incompatible, modulePreload: not in host, runtime: runtimePlugins, chunkImportMap: yes 1`] = `
+"21 requests in 18 round trips
+host/index.html
+  host/mf-entry-bootstrap-0.js
+    host/hostInit.js
+      host/mf-runtime.js
+        host/remoteEntry.js
+          host/pendingShares.js
+            host/index.js
+              host/__loadRemote__.js
+                remote/remoteEntry.var.js
+                  remote/remoteEntry.js
+                    remote/mf-runtime.js
+                      host/__loadShare__alpha__loadShare__.js.js
+                        host/__loadShare__beta__loadShare__.js.js
+                          host/__prebuild__gamma__prebuild__.js
+                            host/rolldown-runtime.js
+                              remote/__loadShare__shared.js (preloaded)
+                              remote/common.js (preloaded)
+                              remote/widget.css
+                              remote/widget.js (preloaded)
+                                host/page.css
+                                  host/page.js"
+`;
+
+exports[`requests of a build with > remoteEntry.var.js, lazy page, loaded-first, provider: incompatible, shares: not singleton, host init: entry, modulePreload: not in host, runtime: runtimePlugins 1`] = `
+"21 requests in 15 round trips
+host/index.html
+  host/index.js
+    host/mf-runtime.js
+      host/hostInit.js
+        host/remoteEntry.js
+          host/pendingShares.js
+            host/main.js
+              host/__loadRemote__.js
+                remote/remoteEntry.var.js
+                  remote/remoteEntry.js
+                    remote/mf-runtime.js
+                      remote/__loadShare__shared.js (preloaded)
+                      remote/__prebuild__alpha__prebuild__.js (preloaded)
+                      remote/__prebuild__beta__prebuild__.js (preloaded)
+                      remote/__prebuild__gamma__prebuild__.js (preloaded)
+                      remote/rolldown-runtime.js (preloaded)
+                        remote/common.js (preloaded)
+                        remote/widget.css
+                        remote/widget.js (preloaded)
+                          host/page.css
+                            host/page.js"
+`;
+
+exports[`requests of a build with > remoteEntry.var.js, lazy page, loaded-first, remotes: nested, provider: only remote, shares: not singleton, css: manual, host init: entry, modulePreload: not in remote 1`] = `
+"27 requests in 21 round trips
+host/index.html
+  host/hostInit.js (preloaded)
+  host/index.js (preloaded)
+  host/main.js (preloaded)
+  host/mf-runtime.js (preloaded)
+  host/remoteEntry.js (preloaded)
+    host/__loadRemote__.js
+      remote/remoteEntry.var.js
+        remote/remoteEntry.js
+          remote/mf-runtime.js
+            remote/__prebuild__alpha__prebuild__.js
+              remote/rolldown-runtime.js
+                remote/__prebuild__beta__prebuild__.js
+                  remote/__loadShare__shared.js
+                    remote/__prebuild__gamma__prebuild__.js
+                      remote/__loadRemote__.js
+                        remote/hostInit.js
+                          inner/remoteEntry.var.js
+                            inner/remoteEntry.js
+                              inner/mf-runtime.js
+                                inner/widget.js
+                                  inner/__loadShare__shared.js
+                                  inner/common.js
+                                    remote/widget.js
+                                      remote/common.js
+                                        host/page.css
+                                        host/page.js (preloaded)"
+`;
+
+exports[`requests of a build with > remoteEntry.var.js, lazy page, loaded-first, remotes: two, provider: no shares, runtime: externalRuntime, chunkImportMap: yes 1`] = `
+"25 requests in 8 round trips
+host/index.html
+  host/hostInit.js (preloaded)
+  host/index.js (preloaded)
+  host/mf-entry-bootstrap-0.js
+  host/mf-runtime.js (preloaded)
+  host/remoteEntry.js (preloaded)
+  host/rolldown-runtime.js (preloaded)
+    host/__loadRemote__.js
+      other/remoteEntry.var.js
+        other/remoteEntry.js
+          other/mf-runtime.js
+            other/common.js (preloaded)
+            other/gamma.js (preloaded)
+            other/widget.css
+            other/widget.js (preloaded)
+    host/__loadRemote__.js
+      remote/remoteEntry.var.js
+        remote/remoteEntry.js
+          remote/mf-runtime.js
+            remote/common.js (preloaded)
+            remote/gamma.js (preloaded)
+            remote/widget.css
+            remote/widget.js (preloaded)
+              host/page.css
+              host/page.js (preloaded)"
+`;
+
+exports[`requests of a build with > remoteEntry.var.js, lazy page, version-first, remotes: nested, shares: not singleton, host uses shares: yes, modulePreload: not in host, runtime: externalRuntime 1`] = `
+"30 requests in 19 round trips
+host/index.html
+  host/mf-entry-bootstrap-0.js
+    host/hostInit.js
+      host/mf-runtime.js
+        host/rolldown-runtime.js
+          host/remoteEntry.js
+            host/__loadShare__alpha__loadShare__.js.js
+              host/__loadShare__beta__loadShare__.js.js
+                host/__loadShare__gamma__loadShare__.js.js
+                  inner/remoteEntry.var.js
+                    inner/remoteEntry.js
+                      inner/mf-runtime.js
+                  remote/remoteEntry.var.js
+                    remote/remoteEntry.js
+                      remote/mf-runtime.js
+                        remote/__loadRemote__.js (preloaded)
+                        remote/__loadShare__shared.js (preloaded)
+                        remote/common.js (preloaded)
+                        remote/hostInit.js (preloaded)
+                        remote/rolldown-runtime.js (preloaded)
+                          inner/__loadShare__shared.js (preloaded)
+                          inner/common.js (preloaded)
+                          inner/widget.css
+                          inner/widget.js (preloaded)
+                            remote/widget.css
+                              host/pendingShares.js
+                                host/index.js
+                                  host/page.css
+                                    host/page.js
+                        remote/widget.js (preloaded)"
+`;
+
+exports[`requests of a build with > remoteEntry.var.js, lazy page, version-first, shares: treeShaking, host uses shares: yes, css: bundleAllCSS, modulePreload: not in host, runtime: externalRuntime, chunkImportMap: yes 1`] = `
+"25 requests in 22 round trips
+host/index.html
+  host/mf-entry-bootstrap-0.js
+    host/hostInit.js
+      host/mf-runtime.js
+        host/rolldown-runtime.js
+          host/remoteEntry.js
+            host/localSharedImportMap.js
+              remote/remoteEntry.var.js
+                remote/remoteEntry.js
+                  remote/mf-runtime.js
+                    remote/localSharedImportMap.js (preloaded)
+                      host/__tree_shaking__alpha.js
+                        host/__tree_shaking__beta.js
+                          host/__loadShare__shared.js
+                            remote/__tree_shaking__gamma.js
+                              remote/__loadShare__shared.js (preloaded after loading)
+                                host/__prebuild__gamma__prebuild__.js
+                                  remote/button.css
+                                  remote/common.js (preloaded)
+                                  remote/widget.css
+                                  remote/widget.js (preloaded)
+                                    host/pendingShares.js
+                                      host/index.js
+                                        host/page.css
+                                          host/page.js"
+`;
+
+exports[`requests of a build with > remoteEntry.var.js, static, loaded-first, provider: only remote, css: one file, host init: entry, modulePreload: not in host 1`] = `
+"17 requests in 11 round trips
+host/index.html
+  host/index.js
+    host/mf-runtime.js
+      host/hostInit.js
+        host/remoteEntry.js
+          remote/remoteEntry.var.js
+            remote/remoteEntry.js
+              remote/mf-runtime.js
+                remote/__loadShare__shared.js (preloaded)
+                remote/__prebuild__alpha__prebuild__.js (preloaded)
+                remote/__prebuild__beta__prebuild__.js (preloaded)
+                remote/__prebuild__gamma__prebuild__.js (preloaded)
+                remote/rolldown-runtime.js (preloaded)
+                  remote/common.js (preloaded)
+                  remote/style.css
+                  remote/widget.js (preloaded)
+                    host/main.js"
+`;
+
+exports[`requests of a build with > remoteEntry.var.js, static, version-first, remotes: nested, host uses shares: yes, css: manual, host init: entry, runtime: runtimePlugins, chunkImportMap: yes 1`] = `
+"27 requests in 11 round trips
+host/index.html
+  host/__loadShare__shared.js (preloaded)
+  host/hostInit.js (preloaded)
+  host/index.js (preloaded)
+  host/main.js (preloaded)
+  host/mf-runtime.js (preloaded)
+  host/pendingShares.js (preloaded)
+  host/remoteEntry.js (preloaded)
+    inner/remoteEntry.var.js
+      inner/remoteEntry.js
+        inner/mf-runtime.js
+          host/__prebuild__alpha__prebuild__.js
+            host/rolldown-runtime.js
+              host/__prebuild__beta__prebuild__.js
+                host/__prebuild__gamma__prebuild__.js
+                  remote/__loadRemote__.js (preloaded)
+                  remote/__loadShare__shared.js (preloaded)
+                  remote/common.js (preloaded)
+                  remote/rolldown-runtime.js (preloaded)
+                    inner/__loadShare__shared.js (preloaded)
+                    inner/common.js (preloaded)
+                    inner/widget.js (preloaded)
+                  remote/widget.js (preloaded)
+    remote/remoteEntry.var.js
+      remote/remoteEntry.js
+        remote/mf-runtime.js
+          remote/hostInit.js (preloaded)"
+`;
+
+exports[`requests of a build with > remoteEntry.var.js, static, version-first, shares: import: false, modulePreload: not in remote, runtime: externalRuntime 1`] = `
+"19 requests in 9 round trips
+host/index.html
+  host/hostInit.js (preloaded)
+  host/index.js (preloaded)
+  host/mf-entry-bootstrap-0.js
+  host/mf-runtime.js (preloaded)
+  host/pendingShares.js (preloaded)
+  host/remoteEntry.js (preloaded)
+  host/rolldown-runtime.js (preloaded)
+    remote/remoteEntry.var.js
+      remote/remoteEntry.js
+        remote/mf-runtime.js
+          host/__loadShare__shared.js (preloaded)
+          host/__prebuild__alpha__prebuild__.js (preloaded)
+          host/__prebuild__beta__prebuild__.js (preloaded)
+          host/__prebuild__gamma__prebuild__.js (preloaded)
+            remote/widget.css
+              remote/widget.js
+                remote/__loadShare__gamma__loadShare__.js
+                remote/common.js"
+`;
