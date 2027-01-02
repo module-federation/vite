@@ -49,6 +49,7 @@ import {
 } from '../virtualModules';
 import { getFederationScopeKey } from '../virtualModules/virtualModuleScope';
 import { reactAdapter } from './hmr/react';
+import { ENTRY_BOOTSTRAP_PARAM } from './pluginAddEntry';
 
 const JS_EXTENSIONS_RE = /\.(?:[mc]?[jt]sx?|vue|svelte)(?:[?&]|$)/;
 const DYNAMIC_IMPORT_RE = /\bimport\s*\(/;
@@ -749,7 +750,8 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
           } catch {
             continue;
           }
-          if (!resolved?.id) continue;
+          // The bootstrap of an entry has already preloaded the remotes of that entry.
+          if (!resolved?.id || resolved.id.includes(ENTRY_BOOTSTRAP_PARAM)) continue;
           localImport.remotes = await collectRemoteDependencies(
             this,
             resolved.id,

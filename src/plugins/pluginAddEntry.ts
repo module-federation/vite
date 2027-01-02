@@ -92,6 +92,8 @@ import type {
 import type { ShareStrategy } from '@module-federation/runtime/types';
 import { BUNDLED_DEV_CLIENT } from './pluginBundledDev';
 
+export const ENTRY_BOOTSTRAP_PARAM = 'mf-entry-bootstrap';
+
 type HostInitEntryOptions = {
   entryName: 'hostInit';
   fileName?: undefined;
@@ -445,7 +447,6 @@ const addEntry = ({
   federationOptions,
 }: AddEntryOptions): VitePlugin[] => {
   const DEV_HTML_PROXY_PREFIX = 'virtual:mf-html-entry-proxy?';
-  const ENTRY_BOOTSTRAP_PARAM = 'mf-entry-bootstrap';
   const ENTRY_BOOTSTRAP_QUERY = `?${ENTRY_BOOTSTRAP_PARAM}`;
   const waitsForInit = entryName === 'hostInit';
   // With no shared packages there are no deferred wrappers for this chunk to seed.

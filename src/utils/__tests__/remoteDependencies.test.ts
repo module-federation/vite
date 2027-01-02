@@ -83,4 +83,28 @@ describe('collectRemoteDependencies', () => {
 
     expect(resolve).not.toHaveBeenCalled();
   });
+
+  it('reads modules whose path has a query, without the imports TypeScript drops', async () => {
+    writeModule('entry.ts', `import { a } from './a.ts?split=component'; export const b = a;`);
+    writeModule(
+      'a.ts',
+      `import { Props } from 'remote/types'; import { b } from 'remote/b'; export const a: Props = b;`
+    );
+
+    const entry = path.join(root, 'entry.ts?split=component');
+
+    expect(await collectRemoteDependencies(context, entry, isRemoteImport)).toEqual(['remote/b']);
+  });
+
+  it.each(['raw', 'url', 'worker', 'sharedworker', 'worker&inline'])(
+    'ignores the remotes of a module imported with ?%s, which does not run it',
+    async (query) => {
+      writeModule('entry.js', `import 'remote/a'; import value from './b.js?${query}';`);
+      writeModule('b.js', `import 'remote/b';`);
+
+      const entry = path.join(root, 'entry.js');
+
+      expect(await collectRemoteDependencies(context, entry, isRemoteImport)).toEqual(['remote/a']);
+    }
+  );
 });
