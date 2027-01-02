@@ -225,6 +225,23 @@ describe('ssrEntryLoaderPlugin — browser guard', () => {
 // ---------------------------------------------------------------------------
 
 describe('ssrEntryLoaderPlugin — manifest URL derivation', () => {
+  it.each(['?rev=1.2', '?next=/release/1.2#page/detail', '#route/card', '?next=/foo.ssr.js'])(
+    'derives sibling URLs from the pathname when the entry ends with %s',
+    async (suffix) => {
+      const fetch = makeFetchMock({});
+      global.fetch = fetch as unknown as typeof globalThis.fetch;
+      const plugin = (await freshLoader())();
+      const base = 'http://localhost:5001/shop/';
+      await plugin.loadEntry!({ remoteInfo: { name: 'r', entry: base + 'catalog.js' + suffix } });
+      expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+        base + '__mf_server__/catalog.ssr.js',
+        base + 'mf-manifest.json',
+        base + 'catalog.ssr.js',
+        base + '__mf_ssr__/catalog.ssr.js',
+      ]);
+    }
+  );
+
   it('replaces the entry filename with mf-manifest.json', async () => {
     const fetch = makeFetchMock({
       'http://localhost:5001/mf-manifest.json': { ok: false },
