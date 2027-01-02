@@ -24,8 +24,9 @@
  *
  * In the `bundled-dev` project of vitest.config.ts, `app()` and `devApp()` start a bundled dev server.
  *
- * The browser starts when a test opens its first app. When the test finishes, it closes before the
- * servers, because servers wait for open connections.
+ * The browser starts when a test file opens its first app, and the tests of the file share it. Each page
+ * has its own context. When a test finishes, its pages close before the servers, because servers wait
+ * for open connections.
  *
  * `createViteConfig()` is the config that `app()` and `devApp()` use, for tests that call Vite
  * themselves. Paths in `alias` are relative to `root`.
@@ -42,7 +43,7 @@ import {
   type UserConfig,
   type ViteDevServer,
 } from 'vite';
-import { inject, onTestFinished } from 'vitest';
+import { afterAll, inject, onTestFinished } from 'vitest';
 import { federation } from '../../src';
 import { getBundledDev } from '../../src/plugins/pluginBundledDev';
 import { createBrowser, getOrigin, serveDirectory, type StaticServer } from './browser';
@@ -62,6 +63,12 @@ declare module 'vitest' {
 }
 
 export const bundledDev = inject('bundledDev');
+
+let browser: ReturnType<typeof createBrowser> | undefined;
+
+afterAll(async () => {
+  await (await browser)?.close();
+}, 60_000);
 
 interface ViteConfigOptions {
   root: string;
@@ -126,12 +133,12 @@ export function createViteConfig({
 
 export async function createFederationTest() {
   const { createProject } = await createWorkspace();
-  let browser: ReturnType<typeof createBrowser> | undefined;
+  const pages = new Set<Page>();
   const servers = new Set<Pick<StaticServer, 'close'>>();
   let projects = 0;
 
   onTestFinished(async () => {
-    await (await browser)?.close();
+    await Promise.all([...pages].map((page) => page.close()));
     await Promise.all([...servers].map((server) => server.close()));
   }, 60_000);
 
@@ -244,6 +251,7 @@ export async function createFederationTest() {
   async function open({ origin }: Pick<StaticServer, 'origin'>, prepare?: (page: Page) => unknown) {
     browser ??= createBrowser();
     const page = await (await browser).newPage();
+    pages.add(page);
     const pageErrors: string[] = [];
     const consoleErrors: string[] = [];
     const failedRequests: string[] = [];
