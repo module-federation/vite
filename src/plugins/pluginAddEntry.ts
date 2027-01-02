@@ -663,40 +663,7 @@ const __mfCurrentScript = document.currentScript;
     await visit(entryUrl).catch(() => {});
   }
 
-  function getBootstrapSource(
-    initSrc: string,
-    entrySrc: string,
-    useSystemImportFallback = false,
-    options?: {
-      pendingSharesSrc?: string;
-      isSsr?: boolean;
-    }
-  ) {
-    const isSsr = options?.isSsr ?? false;
-    const importHelper = useSystemImportFallback
-      ? `const __mfImport = (src) =>
-  globalThis.System && typeof globalThis.System.import === 'function'
-    ? globalThis.System.import(src)
-    : import(src);
-`
-      : '';
-    const importExpression = (src: string) =>
-      useSystemImportFallback
-        ? `__mfImport(${JSON.stringify(src)})`
-        : `import(${JSON.stringify(src)})`;
-    // Vite resolves literal dynamic imports during transform. An encoded virtual
-    // module URL is already browser-resolvable through Vite's dev server, but
-    // it is not resolvable relative to this in-memory proxy module. Preserve it
-    // for the browser instead of asking Vite to resolve it a second time.
-    const isEncodedVirtualEntry = !isBundled && entrySrc.startsWith(VITE_ENCODED_NULL_BYTE_PREFIX);
-    const entryImportDeclaration = isEncodedVirtualEntry
-      ? `const __mfEntryUrl = ${JSON.stringify(entrySrc)};
-`
-      : '';
-    const entryImportExpression = isEncodedVirtualEntry
-      ? 'import(/* @vite-ignore */ __mfEntryUrl)'
-      : importExpression(entrySrc);
-
+  function getRemotePreloads(isSsr: boolean) {
     const normalizedOptions = federationOptions;
     const isLoadedFirstClientBuild = isLoadedFirstClientBuildFor(
       normalizedOptions.shareStrategy,
@@ -824,30 +791,6 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
       ? remoteEntryPrefetchBlock
       : '';
 
-    const sharedPreloadSources =
-      !isBundled && waitsForInit && isRemoteOnlyContainer(normalizedOptions)
-        ? Array.from(getUsedShares(federationOptions))
-            .filter((pkg) => !pkg.endsWith('/'))
-            .filter((pkg) => {
-              const shareItem = getNormalizeShareItem(pkg, federationOptions);
-              const isExplicitShare = Object.hasOwn(federationOptions.shared, pkg);
-              return (
-                shareItem?.shareConfig.singleton === true &&
-                shareItem?.shareConfig.import !== false &&
-                !shareItem?.shareConfig.treeShaking &&
-                (isExplicitShare ||
-                  typeof shareItem?.shareConfig.import === 'string' ||
-                  Boolean(getProjectResolvedImportPath(pkg)))
-              );
-            })
-            .map((pkg) => getLoadShareModulePath(pkg, federationOptions))
-        : [];
-    const sharedPreloadBlock =
-      sharedPreloadSources.length === 0
-        ? ''
-        : `
-  const __mfSharedPreloadUrls = ${JSON.stringify(sharedPreloadSources.map((src) => viteConfig.base + toViteEncodedId(src).slice(1)))};
-  await Promise.all(__mfSharedPreloadUrls.map((src) => import(/* @vite-ignore */ src).catch((err) => console.warn("[module-federation] shared preload failed:", src, err))));`;
     const remoteCachePrefix = getRuntimeRemoteCachePrefix(federationOptions);
     const preloadRegistrationParameter = isLoadedFirstClientBuild ? ', registration' : '';
     const preloadRegistrationBlock = isLoadedFirstClientBuild
@@ -882,6 +825,75 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
   await ${isLoadedFirstClientBuild ? 'Promise.all' : 'Promise.allSettled'}(__mfRemotePreloads);`
       : `await initHost();\n${deferredRemoteEntryPrefetchBlock}`;
 
+    return {
+      prefetch: [
+        deferredRemoteEntryPrefetchBlock ? '' : remoteEntryPrefetchBlock,
+        manifestPrefetchBlock,
+      ].join('\n'),
+      preload: preloadBlock,
+    };
+  }
+
+  function getBootstrapSource(
+    initSrc: string,
+    entrySrc: string,
+    useSystemImportFallback = false,
+    options?: {
+      pendingSharesSrc?: string;
+      isSsr?: boolean;
+    }
+  ) {
+    const isSsr = options?.isSsr ?? false;
+    const importHelper = useSystemImportFallback
+      ? `const __mfImport = (src) =>
+  globalThis.System && typeof globalThis.System.import === 'function'
+    ? globalThis.System.import(src)
+    : import(src);
+`
+      : '';
+    const importExpression = (src: string) =>
+      useSystemImportFallback
+        ? `__mfImport(${JSON.stringify(src)})`
+        : `import(${JSON.stringify(src)})`;
+    // Vite resolves literal dynamic imports during transform. An encoded virtual
+    // module URL is already browser-resolvable through Vite's dev server, but
+    // it is not resolvable relative to this in-memory proxy module. Preserve it
+    // for the browser instead of asking Vite to resolve it a second time.
+    const isEncodedVirtualEntry = !isBundled && entrySrc.startsWith(VITE_ENCODED_NULL_BYTE_PREFIX);
+    const entryImportDeclaration = isEncodedVirtualEntry
+      ? `const __mfEntryUrl = ${JSON.stringify(entrySrc)};
+`
+      : '';
+    const entryImportExpression = isEncodedVirtualEntry
+      ? 'import(/* @vite-ignore */ __mfEntryUrl)'
+      : importExpression(entrySrc);
+
+    const { prefetch, preload } = getRemotePreloads(isSsr);
+
+    const sharedPreloadSources =
+      !isBundled && waitsForInit && isRemoteOnlyContainer(federationOptions)
+        ? Array.from(getUsedShares(federationOptions))
+            .filter((pkg) => !pkg.endsWith('/'))
+            .filter((pkg) => {
+              const shareItem = getNormalizeShareItem(pkg, federationOptions);
+              const isExplicitShare = Object.hasOwn(federationOptions.shared, pkg);
+              return (
+                shareItem?.shareConfig.singleton === true &&
+                shareItem?.shareConfig.import !== false &&
+                !shareItem?.shareConfig.treeShaking &&
+                (isExplicitShare ||
+                  typeof shareItem?.shareConfig.import === 'string' ||
+                  Boolean(getProjectResolvedImportPath(pkg)))
+              );
+            })
+            .map((pkg) => getLoadShareModulePath(pkg, federationOptions))
+        : [];
+    const sharedPreloadBlock =
+      sharedPreloadSources.length === 0
+        ? ''
+        : `
+  const __mfSharedPreloadUrls = ${JSON.stringify(sharedPreloadSources.map((src) => viteConfig.base + toViteEncodedId(src).slice(1)))};
+  await Promise.all(__mfSharedPreloadUrls.map((src) => import(/* @vite-ignore */ src).catch((err) => console.warn("[module-federation] shared preload failed:", src, err))));`;
     // The hostInit chunk's top-level await may be lowered to an emulated
     // `__tla` promise (e.g. by vite-plugin-top-level-await, or any build target
     // below es2022). Under that lowering the dynamic import resolves after the
@@ -921,7 +933,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
   const __mfHostInit = await ${importExpression(initSrc)};
   await __mfHostInit.__tla;
   const { initHost } = __mfHostInit;
-  ${preloadBlock}${pendingSharesBlock}${sharedPreloadBlock}${pendingShareLoadsAwait}
+  ${preload}${pendingSharesBlock}${sharedPreloadBlock}${pendingShareLoadsAwait}
 })().then(() => ${entryImportExpression});
 `;
 
@@ -929,8 +941,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
       getRuntimeModuleCacheBootstrapCode(),
       importHelper,
       entryImportDeclaration,
-      deferredRemoteEntryPrefetchBlock ? '' : remoteEntryPrefetchBlock,
-      manifestPrefetchBlock,
+      prefetch,
       importCode,
     ].join('\n');
   }
