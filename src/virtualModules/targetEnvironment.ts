@@ -19,6 +19,7 @@ export interface TargetEnvironment {
   isBundled: boolean;
   exportConditions?: string[];
   resolveExtensions?: string[];
+  awaitsRemotes?: boolean;
 }
 
 type BundlingConfig = Pick<UserConfig, 'environments' | 'experimental'> | ViteConfig;
@@ -78,5 +79,27 @@ export function getTargetEnvironment(
       ssrTarget: config.ssr?.target,
     }),
     resolveExtensions: environmentConfig?.resolve?.extensions,
+    awaitsRemotes: canAwaitRemotes(config, context, ssr),
   } satisfies TargetEnvironment;
+}
+
+// Vite 5-7 compatibility: esbuild fails on top-level await when a target lacks it.
+const TOP_LEVEL_AWAIT_TARGET_RE =
+  /^(?:esnext|es20(?:2[2-9]|[3-9]\d)|(?:chrome|edge|firefox)(?:89|9\d|\d{3})|(?:ios|node|safari)(?:1[5-9]|[2-9]\d))/i;
+
+// Nitro 2 transpiles the finished server build to ES2019, where top-level await fails the build. It
+// keeps that target to itself, so recognize the frameworks that use it by their plugins.
+const NITRO_2_PLUGIN_RE = /^(?:nuxt|vinxi):/;
+
+function canAwaitRemotes(config: ViteConfig, context: HookContext, ssr: boolean): boolean {
+  const { target, rollupOptions } = context.environment?.config?.build ?? config.build ?? {};
+  return (
+    isGraphBundled(context, config.command) &&
+    isServerContext(context, ssr || isSsrBuild(config)) &&
+    [target || []].flat().every((name) => TOP_LEVEL_AWAIT_TARGET_RE.test(name)) &&
+    [rollupOptions?.output]
+      .flat()
+      .every((output) => /^(?:es|esm|module)$/.test(output?.format ?? 'es')) &&
+    !config.plugins?.some(({ name }) => NITRO_2_PLUGIN_RE.test(name))
+  );
 }
