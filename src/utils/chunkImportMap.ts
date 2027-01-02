@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import * as vite from 'vite';
-import { collectStaticChunks } from './cssModuleHelpers';
+import { collectStaticChunks, type PreloadMap } from './cssModuleHelpers';
 import { isServerEnvironment } from './ssrCapabilities';
 import type { CodeBundle, HookContext, OutputBundle } from './viteTypes';
 
@@ -143,13 +143,19 @@ export function findFileReferences(
 export function findFilesWithMappedImports(
   context: HookContext | undefined,
   bundle: OutputBundle,
-  entryFiles: string[]
+  entryFiles: string[],
+  filesMap: PreloadMap
 ) {
   const stableNames = readStableNames(context, bundle);
-  const loaders = new Set(collectStaticChunks(bundle, entryFiles).map(({ fileName }) => fileName));
   const files = new Set<string>();
-  for (const chunk of stableNames.size ? Object.values(bundle as CodeBundle) : []) {
-    if (chunk.type !== 'chunk' || loaders.has(chunk.fileName)) continue;
+  if (!stableNames.size) return files;
+
+  // Only sync preloads can resolve a name before the remote installs its import map.
+  const candidates = new Set(Object.values(filesMap).flatMap(({ js }) => js.sync));
+  const loaders = new Set(collectStaticChunks(bundle, entryFiles).map(({ fileName }) => fileName));
+  for (const file of candidates) {
+    const chunk = (bundle as CodeBundle)[file];
+    if (chunk?.type !== 'chunk' || loaders.has(chunk.fileName)) continue;
     const references = findFileReferences(chunk.code, chunk.fileName, stableNames, () => false);
     if (references.some(({ isStatic }) => isStatic)) files.add(chunk.fileName);
   }
