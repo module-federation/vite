@@ -1,0 +1,1003 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`requests in dev with > mf-manifest.json, dynamic, loaded-first, remotes: two, provider: newer remote, host uses shares: yes, host init: entry 1`] = `
+"50 requests in 29 round trips
+host/index.html
+  host/client
+    host/env.mjs
+      host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+        host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+          host/@module-federation_runtime_helpers.js
+            host/utils.js
+              host/virtual:mf-localSharedImportMap:
+                host/virtual:mf:__prebuild__alpha__prebuild__.js
+                  host/alpha.js
+                    host/virtual:mf:__prebuild__beta__prebuild__.js
+                      host/beta.js
+                        host/virtual:mf:__loadShare__alpha__loadShare__.js
+                          host/virtual:mf:__prebuild__gamma__prebuild__.js
+                            host/gamma.js
+                              host/virtual:mf:__loadShare__beta__loadShare__.js
+                                host/main.js
+                                  host/main.js
+                                    host/virtual:mf:__loadShare__gamma__loadShare__.js
+                                      host/virtual:mf:__loadRemote__.js
+                                        other/mf-manifest.json
+                                          other/remoteEntry.js (preloaded)
+                                            other/@module-federation_runtime_helpers.js
+                                              other/utils.js
+                                                other/client
+                                                  other/env.mjs
+                                                    other/virtual:mf-localSharedImportMap:
+                                                      other/widget.js
+                                                        other/common.js
+                                                        other/virtual:mf:__loadShare__gamma__loadShare__.js
+                                                        other/widget.css
+                                            other/@module-federation_runtime.js
+                                            other/virtual:mf-exposes:__mfe_internal__other__remoteEntry_js
+                                      host/virtual:mf:__loadRemote__.js
+                                        remote/mf-manifest.json
+                                          remote/remoteEntry.js (preloaded)
+                                            remote/@module-federation_runtime_helpers.js
+                                              remote/utils.js
+                                                remote/client
+                                                  remote/env.mjs
+                                                    remote/virtual:mf-localSharedImportMap:
+                                                      remote/widget.js
+                                                        remote/common.js
+                                                        remote/virtual:mf:__loadShare__gamma__loadShare__.js
+                                                        remote/widget.css
+                                            remote/@module-federation_runtime.js
+                                            remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+          host/@module-federation_runtime.js
+          host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+  host/virtual:mf-html-entry-proxy"
+`;
+
+exports[`requests in dev with > mf-manifest.json, dynamic, version-first, provider: no shares, host init: entry, runtime: dts 1`] = `
+"23 requests in 15 round trips
+host/index.html
+  host/client
+    host/env.mjs
+      host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+        host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+          host/@module-federation_runtime.js
+          host/@module-federation_vite_n_@module-federation_dts-plugin_dynamic-remote-type-hints-plugin.js
+          host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+            remote/remoteEntry.js (preloaded after loading)
+              remote/@module-federation_runtime.js
+                remote/client
+                  remote/env.mjs
+                    remote/widget.js
+                      remote/common.js
+                      remote/gamma.js
+                      remote/widget.css
+                        host/main.js
+                          host/main.js
+                            host/virtual:mf:__loadRemote__.js
+              remote/@module-federation_vite_n_@module-federation_dts-plugin_dynamic-remote-type-hints-plugin.js
+              remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+  host/virtual:mf-html-entry-proxy
+  remote/mf-manifest.json (preloaded)"
+`;
+
+exports[`requests in dev with > mf-manifest.json, lazy page, loaded-first, remotes: nested, provider: incompatible, shares: eager, host uses shares: yes, host init: entry, runtime: runtimePlugins 1`] = `
+"72 requests in 42 round trips
+host/index.html
+  host/client
+    host/env.mjs
+      host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+        host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+          host/@module-federation_runtime_helpers.js
+            host/utils.js
+              host/virtual:mf-localSharedImportMap:
+                host/virtual:mf:__prebuild__alpha__prebuild__.js
+                  host/alpha.js
+                host/virtual:mf:__prebuild__beta__prebuild__.js
+                  host/beta.js
+                    host/virtual:mf:__loadShare__alpha__loadShare__.js
+                host/virtual:mf:__prebuild__gamma__prebuild__.js
+                  host/gamma.js
+                    host/virtual:mf:__loadShare__beta__loadShare__.js
+                      host/main.js
+                        host/main.js
+                          host/virtual:mf:__loadShare__gamma__loadShare__.js
+                            host/virtual:mf:__loadRemote__.js
+                              remote/mf-manifest.json
+                                remote/remoteEntry.js (preloaded)
+                                  remote/@module-federation_runtime_helpers.js
+                                    remote/utils.js
+                                      remote/client
+                                        remote/env.mjs
+                                          remote/virtual:mf-localSharedImportMap:
+                                            remote/virtual:mf:__prebuild__alpha__prebuild__.js
+                                              remote/alpha.js
+                                            remote/virtual:mf:__prebuild__beta__prebuild__.js
+                                              remote/beta.js
+                                                remote/virtual:mf:__loadShare__alpha__loadShare__.js
+                                            remote/virtual:mf:__prebuild__gamma__prebuild__.js
+                                              remote/gamma.js
+                                                remote/virtual:mf:__loadShare__beta__loadShare__.js
+                                                  remote/virtual:mf:__loadRemote__.js
+                                                    inner/mf-manifest.json
+                                                      inner/remoteEntry.js
+                                                        inner/@module-federation_runtime_helpers.js
+                                                          inner/utils.js
+                                                            inner/client
+                                                              inner/env.mjs
+                                                                inner/virtual:mf-localSharedImportMap:
+                                                                  inner/virtual:mf:__prebuild__alpha__prebuild__.js
+                                                                    inner/alpha.js
+                                                                  inner/virtual:mf:__prebuild__beta__prebuild__.js
+                                                                    inner/beta.js
+                                                                      inner/virtual:mf:__loadShare__alpha__loadShare__.js
+                                                                  inner/virtual:mf:__prebuild__gamma__prebuild__.js
+                                                                    inner/gamma.js
+                                                                      inner/virtual:mf:__loadShare__beta__loadShare__.js
+                                                                        inner/widget.js
+                                                                          inner/common.js
+                                                                          inner/virtual:mf:__loadShare__gamma__loadShare__.js
+                                                                          inner/widget.css
+                                                                            remote/widget.js
+                                                                              remote/common.js
+                                                                              remote/virtual:mf:__loadRemote__.js
+                                                                              remote/virtual:mf:__loadShare__gamma__loadShare__.js
+                                                                              remote/widget.css
+                                                                                host/page.js
+                                                                                  host/page.css
+                                                        inner/@module-federation_runtime.js
+                                                        inner/virtual:mf-exposes:__mfe_internal__inner__remoteEntry_js
+                                                    remote/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+                                                      remote/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__remote__remoteEntry_js
+                                  remote/@module-federation_runtime.js
+                                  remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+          host/@module-federation_runtime.js
+          host/plugin.js
+          host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+  host/virtual:mf-html-entry-proxy"
+`;
+
+exports[`requests in dev with > mf-manifest.json, lazy page, loaded-first, shares: eager, host uses shares: yes, runtime: runtimePlugins 1`] = `
+"46 requests in 28 round trips
+host/index.html
+  host/client
+    host/env.mjs
+      host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+        host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+          host/@module-federation_runtime_helpers.js
+            host/utils.js
+              host/virtual:mf-localSharedImportMap:
+                host/virtual:mf:__prebuild__alpha__prebuild__.js
+                  host/alpha.js
+                host/virtual:mf:__prebuild__beta__prebuild__.js
+                  host/beta.js
+                    host/virtual:mf:__loadShare__alpha__loadShare__.js
+                host/virtual:mf:__prebuild__gamma__prebuild__.js
+                  host/gamma.js
+                    host/virtual:mf:__loadShare__beta__loadShare__.js
+                      host/main.js
+                        host/virtual:mf:__loadShare__gamma__loadShare__.js
+                          host/virtual:mf:__loadRemote__.js
+                            remote/mf-manifest.json
+                              remote/remoteEntry.js (preloaded)
+                                remote/@module-federation_runtime_helpers.js
+                                  remote/utils.js
+                                    remote/client
+                                      remote/env.mjs
+                                        remote/virtual:mf-localSharedImportMap:
+                                          remote/virtual:mf:__prebuild__alpha__prebuild__.js
+                                            remote/alpha.js
+                                          remote/virtual:mf:__prebuild__beta__prebuild__.js
+                                            remote/beta.js
+                                              remote/virtual:mf:__loadShare__alpha__loadShare__.js
+                                          remote/virtual:mf:__prebuild__gamma__prebuild__.js
+                                            remote/gamma.js
+                                              remote/virtual:mf:__loadShare__beta__loadShare__.js
+                                                remote/widget.js
+                                                  remote/common.js
+                                                  remote/virtual:mf:__loadShare__gamma__loadShare__.js
+                                                  remote/widget.css
+                                                    host/page.js
+                                                      host/page.css
+                                remote/@module-federation_runtime.js
+                                remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+          host/@module-federation_runtime.js
+          host/plugin.js
+          host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+  host/virtual:mf-html-entry-proxy"
+`;
+
+exports[`requests in dev with > mf-manifest.json, lazy page, version-first, provider: only remote, shares: not singleton, host init: entry, runtime: dts 1`] = `
+"30 requests in 21 round trips
+host/index.html
+  host/client
+    host/env.mjs
+      host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+        host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+          host/@module-federation_runtime.js
+          host/@module-federation_vite_n_@module-federation_dts-plugin_dynamic-remote-type-hints-plugin.js
+          host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+            remote/remoteEntry.js (preloaded after loading)
+              remote/@module-federation_runtime_helpers.js
+                remote/utils.js
+                  remote/client
+                    remote/env.mjs
+                      remote/virtual:mf-localSharedImportMap:
+                        remote/virtual:mf:__prebuild__gamma__prebuild__.js
+                          remote/gamma.js
+                            host/main.js
+                              host/main.js
+                                host/virtual:mf:__loadRemote__.js
+                                  remote/widget.js
+                                    remote/common.js
+                                    remote/virtual:mf:__loadShare__gamma__loadShare__.js
+                                    remote/widget.css
+                                      host/page.js
+                                        host/page.css
+              remote/@module-federation_runtime.js
+              remote/@module-federation_vite_n_@module-federation_dts-plugin_dynamic-remote-type-hints-plugin.js
+              remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+  host/virtual:mf-html-entry-proxy
+  remote/mf-manifest.json (preloaded)"
+`;
+
+exports[`requests in dev with > mf-manifest.json, static, loaded-first, provider: only remote, shares: not singleton, host init: entry, runtime: runtimePlugins 1`] = `
+"27 requests in 19 round trips
+host/index.html
+  host/client
+    host/env.mjs
+      host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+        host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+          host/@module-federation_runtime.js
+          host/plugin.js
+          host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+            remote/remoteEntry.js (preloaded)
+              remote/@module-federation_runtime_helpers.js
+                remote/utils.js
+                  remote/client
+                    remote/env.mjs
+                      remote/virtual:mf-localSharedImportMap:
+                        remote/virtual:mf:__prebuild__gamma__prebuild__.js
+                          remote/gamma.js
+                            remote/widget.js
+                              remote/common.js
+                              remote/virtual:mf:__loadShare__gamma__loadShare__.js
+                              remote/widget.css
+                                host/main.js
+                                  host/main.js
+                                    host/virtual:mf:__loadRemote__.js
+              remote/@module-federation_runtime.js
+              remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+  host/virtual:mf-html-entry-proxy
+  remote/mf-manifest.json (preloaded)"
+`;
+
+exports[`requests in dev with > mf-manifest.json, static, version-first, remotes: two, host init: entry, runtime: runtimePlugins 1`] = `
+"50 requests in 28 round trips
+host/index.html
+  host/client
+    host/env.mjs
+      host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+        host/@module-federation_runtime_helpers.js
+          host/utils.js
+            host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+              host/@module-federation_runtime.js
+              host/plugin.js
+              host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+                host/virtual:mf-localSharedImportMap:
+                  other/remoteEntry.js (preloaded after loading)
+                    other/@module-federation_runtime_helpers.js
+                      other/utils.js
+                        other/client
+                          other/env.mjs
+                            other/virtual:mf-localSharedImportMap:
+                              host/virtual:mf:__prebuild__alpha__prebuild__.js
+                                host/alpha.js
+                                  host/virtual:mf:__prebuild__beta__prebuild__.js
+                                    host/beta.js
+                                      host/virtual:mf:__loadShare__alpha__loadShare__.js
+                                        host/virtual:mf:__prebuild__gamma__prebuild__.js
+                                          host/gamma.js
+                                            host/virtual:mf:__loadShare__beta__loadShare__.js
+                                              other/widget.js
+                                                other/common.js
+                                                other/virtual:mf:__loadShare__gamma__loadShare__.js
+                                                other/widget.css
+                                              remote/widget.js
+                                                remote/common.js
+                                                remote/virtual:mf:__loadShare__gamma__loadShare__.js
+                                                remote/widget.css
+                                                  host/main.js
+                                                    host/main.js
+                                                      host/virtual:mf:__loadRemote__.js
+                                                      host/virtual:mf:__loadRemote__.js
+                    other/@module-federation_runtime.js
+                    other/virtual:mf-exposes:__mfe_internal__other__remoteEntry_js
+                  remote/remoteEntry.js (preloaded after loading)
+                    remote/@module-federation_runtime_helpers.js
+                      remote/utils.js
+                        remote/client
+                          remote/env.mjs
+                            remote/virtual:mf-localSharedImportMap:
+                    remote/@module-federation_runtime.js
+                    remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+  host/virtual:mf-html-entry-proxy
+  other/mf-manifest.json (preloaded)
+  remote/mf-manifest.json (preloaded)"
+`;
+
+exports[`requests in dev with > remoteEntry.js, dynamic, loaded-first, remotes: nested, provider: newer remote, shares: not singleton, host uses shares: yes 1`] = `
+"48 requests in 34 round trips
+host/index.html
+  host/client
+    host/env.mjs
+      host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+        host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+          host/@module-federation_runtime_helpers.js
+            host/utils.js
+              host/virtual:mf-localSharedImportMap:
+                host/virtual:mf:__prebuild__gamma__prebuild__.js
+                  host/gamma.js
+                    host/main.js
+                      host/virtual:mf:__loadShare__gamma__loadShare__.js
+                        host/virtual:mf:__loadRemote__.js
+                          remote/remoteEntry.js
+                            remote/@module-federation_runtime_helpers.js
+                              remote/utils.js
+                                remote/client
+                                  remote/env.mjs
+                                    remote/virtual:mf-localSharedImportMap:
+                                      remote/virtual:mf:__loadRemote__.js
+                                        inner/remoteEntry.js
+                                          inner/@module-federation_runtime_helpers.js
+                                            inner/utils.js
+                                              inner/client
+                                                inner/env.mjs
+                                                  inner/virtual:mf-localSharedImportMap:
+                                                    inner/widget.js
+                                                      inner/common.js
+                                                      inner/virtual:mf:__loadShare__gamma__loadShare__.js
+                                                        inner/virtual:mf:__prebuild__gamma__prebuild__.js
+                                                          inner/gamma.js
+                                                            remote/widget.js
+                                                              remote/common.js
+                                                              remote/virtual:mf:__loadRemote__.js
+                                                              remote/virtual:mf:__loadShare__gamma__loadShare__.js
+                                                                remote/virtual:mf:__prebuild__gamma__prebuild__.js
+                                                                  remote/gamma.js
+                                                              remote/widget.css
+                                                      inner/widget.css
+                                          inner/@module-federation_runtime.js
+                                          inner/virtual:mf-exposes:__mfe_internal__inner__remoteEntry_js
+                                        remote/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+                                          remote/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__remote__remoteEntry_js
+                            remote/@module-federation_runtime.js
+                            remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+          host/@module-federation_runtime.js
+          host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+  host/virtual:mf-html-entry-proxy"
+`;
+
+exports[`requests in dev with > remoteEntry.js, dynamic, version-first, remotes: two, provider: only remote, shares: eager, runtime: runtimePlugins 1`] = `
+"52 requests in 16 round trips
+host/index.html
+  host/client
+    host/env.mjs
+      host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+        host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+          host/@module-federation_runtime.js
+          host/plugin.js
+          host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+      other/remoteEntry.js
+        other/@module-federation_runtime_helpers.js
+          other/utils.js
+            other/client
+              other/env.mjs
+                other/virtual:mf-localSharedImportMap:
+                  other/virtual:mf:__prebuild__alpha__prebuild__.js
+                    other/alpha.js
+                  other/virtual:mf:__prebuild__beta__prebuild__.js
+                    other/beta.js
+                      other/virtual:mf:__loadShare__alpha__loadShare__.js
+                  other/virtual:mf:__prebuild__gamma__prebuild__.js
+                    other/gamma.js
+                      other/virtual:mf:__loadShare__beta__loadShare__.js
+        other/@module-federation_runtime.js
+        other/virtual:mf-exposes:__mfe_internal__other__remoteEntry_js
+      remote/remoteEntry.js
+        remote/@module-federation_runtime_helpers.js
+          remote/utils.js
+            remote/client
+              remote/env.mjs
+                remote/virtual:mf-localSharedImportMap:
+                  remote/virtual:mf:__prebuild__alpha__prebuild__.js
+                    remote/alpha.js
+                  remote/virtual:mf:__prebuild__beta__prebuild__.js
+                    remote/beta.js
+                      remote/virtual:mf:__loadShare__alpha__loadShare__.js
+                  remote/virtual:mf:__prebuild__gamma__prebuild__.js
+                    remote/gamma.js
+                      remote/virtual:mf:__loadShare__beta__loadShare__.js
+                        other/widget.js
+                          other/common.js
+                          other/virtual:mf:__loadShare__gamma__loadShare__.js
+                          other/widget.css
+                        remote/widget.js
+                          remote/common.js
+                          remote/virtual:mf:__loadShare__gamma__loadShare__.js
+                          remote/widget.css
+                            host/main.js
+                              host/virtual:mf:__loadRemote__.js
+                              host/virtual:mf:__loadRemote__.js
+        remote/@module-federation_runtime.js
+        remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+  host/virtual:mf-html-entry-proxy"
+`;
+
+exports[`requests in dev with > remoteEntry.js, lazy page, loaded-first, remotes: two, shares: eager, host init: entry 1`] = `
+"65 requests in 27 round trips
+host/index.html
+  host/client
+    host/env.mjs
+      host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+        host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+          host/@module-federation_runtime_helpers.js
+            host/utils.js
+              host/virtual:mf-localSharedImportMap:
+                host/virtual:mf:__prebuild__alpha__prebuild__.js
+                  host/alpha.js
+                host/virtual:mf:__prebuild__beta__prebuild__.js
+                  host/beta.js
+                    host/virtual:mf:__loadShare__alpha__loadShare__.js
+                host/virtual:mf:__prebuild__gamma__prebuild__.js
+                  host/gamma.js
+                    host/virtual:mf:__loadShare__beta__loadShare__.js
+                      host/main.js
+                        host/main.js
+                          host/virtual:mf:__loadRemote__.js
+                            other/remoteEntry.js
+                              other/@module-federation_runtime_helpers.js
+                                other/utils.js
+                                  other/client
+                                    other/env.mjs
+                                      other/virtual:mf-localSharedImportMap:
+                                        other/virtual:mf:__prebuild__alpha__prebuild__.js
+                                          other/alpha.js
+                                        other/virtual:mf:__prebuild__beta__prebuild__.js
+                                          other/beta.js
+                                            other/virtual:mf:__loadShare__alpha__loadShare__.js
+                                        other/virtual:mf:__prebuild__gamma__prebuild__.js
+                                          other/gamma.js
+                                            other/virtual:mf:__loadShare__beta__loadShare__.js
+                                              other/widget.js
+                                                other/common.js
+                                                other/virtual:mf:__loadShare__gamma__loadShare__.js
+                                                other/widget.css
+                              other/@module-federation_runtime.js
+                              other/virtual:mf-exposes:__mfe_internal__other__remoteEntry_js
+                          host/virtual:mf:__loadRemote__.js
+                            remote/remoteEntry.js
+                              remote/@module-federation_runtime_helpers.js
+                                remote/utils.js
+                                  remote/client
+                                    remote/env.mjs
+                                      remote/virtual:mf-localSharedImportMap:
+                                        remote/virtual:mf:__prebuild__alpha__prebuild__.js
+                                          remote/alpha.js
+                                        remote/virtual:mf:__prebuild__beta__prebuild__.js
+                                          remote/beta.js
+                                            remote/virtual:mf:__loadShare__alpha__loadShare__.js
+                                        remote/virtual:mf:__prebuild__gamma__prebuild__.js
+                                          remote/gamma.js
+                                            remote/virtual:mf:__loadShare__beta__loadShare__.js
+                                              remote/widget.js
+                                                remote/common.js
+                                                remote/virtual:mf:__loadShare__gamma__loadShare__.js
+                                                remote/widget.css
+                                                  host/page.js
+                                                    host/page.css
+                              remote/@module-federation_runtime.js
+                              remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+          host/@module-federation_runtime.js
+          host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+  host/virtual:mf-html-entry-proxy"
+`;
+
+exports[`requests in dev with > remoteEntry.js, lazy page, version-first, remotes: nested, provider: no shares, host init: entry 1`] = `
+"35 requests in 17 round trips
+host/index.html
+  host/client
+    host/env.mjs
+      host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+        host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+          host/@module-federation_runtime.js
+          host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+      inner/remoteEntry.js
+        inner/@module-federation_runtime.js
+          inner/client
+            inner/env.mjs
+        inner/virtual:mf-exposes:__mfe_internal__inner__remoteEntry_js
+      remote/remoteEntry.js
+        remote/@module-federation_runtime.js
+          remote/client
+            remote/env.mjs
+              host/main.js
+                host/main.js
+                  host/virtual:mf:__loadRemote__.js
+                    remote/virtual:mf:__loadRemote__.js
+                      inner/widget.js
+                        inner/common.js
+                        inner/gamma.js
+                        inner/widget.css
+                          remote/widget.js
+                            remote/common.js
+                            remote/gamma.js
+                            remote/virtual:mf:__loadRemote__.js
+                            remote/widget.css
+                              host/page.js
+                                host/page.css
+                      remote/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+                        remote/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__remote__remoteEntry_js
+        remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+  host/virtual:mf-html-entry-proxy"
+`;
+
+exports[`requests in dev with > remoteEntry.js, static, loaded-first, remotes: two, provider: incompatible, shares: not singleton, host init: entry, runtime: dts 1`] = `
+"46 requests in 18 round trips
+host/index.html
+  host/client
+    host/env.mjs
+      host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+        host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+          host/@module-federation_runtime_helpers.js
+            host/utils.js
+              host/virtual:mf-localSharedImportMap:
+          host/@module-federation_runtime.js
+          host/@module-federation_vite_n_@module-federation_dts-plugin_dynamic-remote-type-hints-plugin.js
+          host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+      other/remoteEntry.js
+        other/@module-federation_runtime_helpers.js
+          other/utils.js
+            other/client
+              other/env.mjs
+                other/virtual:mf-localSharedImportMap:
+                  other/virtual:mf:__prebuild__gamma__prebuild__.js
+                    other/gamma.js
+                      other/widget.js
+                        other/common.js
+                        other/virtual:mf:__loadShare__gamma__loadShare__.js
+                        other/widget.css
+                      remote/widget.js
+                        remote/common.js
+                        remote/virtual:mf:__loadShare__gamma__loadShare__.js
+                          remote/virtual:mf:__prebuild__gamma__prebuild__.js
+                            remote/gamma.js
+                              host/main.js
+                                host/main.js
+                                  host/virtual:mf:__loadRemote__.js
+                                  host/virtual:mf:__loadRemote__.js
+                        remote/widget.css
+        other/@module-federation_runtime.js
+        other/@module-federation_vite_n_@module-federation_dts-plugin_dynamic-remote-type-hints-plugin.js
+        other/virtual:mf-exposes:__mfe_internal__other__remoteEntry_js
+      remote/remoteEntry.js
+        remote/@module-federation_runtime_helpers.js
+          remote/utils.js
+            remote/client
+              remote/env.mjs
+                remote/virtual:mf-localSharedImportMap:
+        remote/@module-federation_runtime.js
+        remote/@module-federation_vite_n_@module-federation_dts-plugin_dynamic-remote-type-hints-plugin.js
+        remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+  host/virtual:mf-html-entry-proxy"
+`;
+
+exports[`requests in dev with > remoteEntry.js, static, version-first, provider: incompatible, host uses shares: yes 1`] = `
+"34 requests in 22 round trips
+host/index.html
+  host/client
+    host/env.mjs
+      host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+        host/@module-federation_runtime_helpers.js
+          host/utils.js
+            host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+              host/@module-federation_runtime.js
+              host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+                host/virtual:mf-localSharedImportMap:
+                  remote/virtual:mf-localSharedImportMap:
+                    host/virtual:mf:__prebuild__alpha__prebuild__.js
+                      host/alpha.js
+                        host/virtual:mf:__prebuild__beta__prebuild__.js
+                          host/beta.js
+                            host/virtual:mf:__loadShare__alpha__loadShare__.js
+                              host/virtual:mf:__prebuild__gamma__prebuild__.js
+                                host/gamma.js
+                                  host/virtual:mf:__loadShare__beta__loadShare__.js
+                                    remote/widget.js
+                                      remote/common.js
+                                      remote/virtual:mf:__loadShare__gamma__loadShare__.js
+                                      remote/widget.css
+                                        host/main.js
+                                          host/virtual:mf:__loadRemote__.js
+                                          host/virtual:mf:__loadShare__gamma__loadShare__.js
+      remote/remoteEntry.js
+        remote/@module-federation_runtime_helpers.js
+          remote/utils.js
+            remote/client
+              remote/env.mjs
+        remote/@module-federation_runtime.js
+        remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+  host/virtual:mf-html-entry-proxy"
+`;
+
+exports[`requests in dev with > remoteEntry.var.js, dynamic, loaded-first, remotes: nested, provider: incompatible, shares: eager, host init: entry, runtime: dts 1`] = `
+"71 requests in 39 round trips
+host/index.html
+  host/client
+    host/env.mjs
+      host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+        host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+          host/@module-federation_runtime_helpers.js
+            host/utils.js
+              host/virtual:mf-localSharedImportMap:
+                host/virtual:mf:__prebuild__alpha__prebuild__.js
+                  host/alpha.js
+                host/virtual:mf:__prebuild__beta__prebuild__.js
+                  host/beta.js
+                    host/virtual:mf:__loadShare__alpha__loadShare__.js
+                host/virtual:mf:__prebuild__gamma__prebuild__.js
+                  host/gamma.js
+                    host/virtual:mf:__loadShare__beta__loadShare__.js
+                      host/main.js
+                        host/main.js
+                          host/virtual:mf:__loadRemote__.js
+                            remote/remoteEntry.var.js
+                              remote/remoteEntry.js
+                                remote/@module-federation_runtime_helpers.js
+                                  remote/utils.js
+                                    remote/client
+                                      remote/env.mjs
+                                        remote/virtual:mf-localSharedImportMap:
+                                          remote/virtual:mf:__prebuild__alpha__prebuild__.js
+                                            remote/alpha.js
+                                          remote/virtual:mf:__prebuild__beta__prebuild__.js
+                                            remote/beta.js
+                                              remote/virtual:mf:__loadShare__alpha__loadShare__.js
+                                          remote/virtual:mf:__prebuild__gamma__prebuild__.js
+                                            remote/gamma.js
+                                              remote/virtual:mf:__loadShare__beta__loadShare__.js
+                                                remote/virtual:mf:__loadRemote__.js
+                                                  inner/remoteEntry.var.js
+                                                    inner/remoteEntry.js
+                                                      inner/@module-federation_runtime_helpers.js
+                                                        inner/utils.js
+                                                          inner/client
+                                                            inner/env.mjs
+                                                              inner/virtual:mf-localSharedImportMap:
+                                                                inner/virtual:mf:__prebuild__alpha__prebuild__.js
+                                                                  inner/alpha.js
+                                                                inner/virtual:mf:__prebuild__beta__prebuild__.js
+                                                                  inner/beta.js
+                                                                    inner/virtual:mf:__loadShare__alpha__loadShare__.js
+                                                                inner/virtual:mf:__prebuild__gamma__prebuild__.js
+                                                                  inner/gamma.js
+                                                                    inner/virtual:mf:__loadShare__beta__loadShare__.js
+                                                                      inner/widget.js
+                                                                        inner/common.js
+                                                                        inner/virtual:mf:__loadShare__gamma__loadShare__.js
+                                                                        inner/widget.css
+                                                                          remote/widget.js
+                                                                            remote/common.js
+                                                                            remote/virtual:mf:__loadRemote__.js
+                                                                            remote/virtual:mf:__loadShare__gamma__loadShare__.js
+                                                                            remote/widget.css
+                                                      inner/@module-federation_runtime.js
+                                                      inner/@module-federation_vite_n_@module-federation_dts-plugin_dynamic-remote-type-hints-plugin.js
+                                                      inner/virtual:mf-exposes:__mfe_internal__inner__remoteEntry_js
+                                                  remote/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+                                                    remote/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__remote__remoteEntry_js
+                                remote/@module-federation_runtime.js
+                                remote/@module-federation_vite_n_@module-federation_dts-plugin_dynamic-remote-type-hints-plugin.js
+                                remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+          host/@module-federation_runtime.js
+          host/@module-federation_vite_n_@module-federation_dts-plugin_dynamic-remote-type-hints-plugin.js
+          host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+  host/virtual:mf-html-entry-proxy"
+`;
+
+exports[`requests in dev with > remoteEntry.var.js, dynamic, loaded-first, remotes: nested, shares: not singleton, host uses shares: yes, runtime: dts 1`] = `
+"53 requests in 36 round trips
+host/index.html
+  host/client
+    host/env.mjs
+      host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+        host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+          host/@module-federation_runtime_helpers.js
+            host/utils.js
+              host/virtual:mf-localSharedImportMap:
+                host/virtual:mf:__prebuild__gamma__prebuild__.js
+                  host/gamma.js
+                    host/main.js
+                      host/virtual:mf:__loadShare__gamma__loadShare__.js
+                        host/virtual:mf:__loadRemote__.js
+                          remote/remoteEntry.var.js
+                            remote/remoteEntry.js
+                              remote/@module-federation_runtime_helpers.js
+                                remote/utils.js
+                                  remote/client
+                                    remote/env.mjs
+                                      remote/virtual:mf-localSharedImportMap:
+                                        remote/virtual:mf:__loadRemote__.js
+                                          inner/remoteEntry.var.js
+                                            inner/remoteEntry.js
+                                              inner/@module-federation_runtime_helpers.js
+                                                inner/utils.js
+                                                  inner/client
+                                                    inner/env.mjs
+                                                      inner/virtual:mf-localSharedImportMap:
+                                                        inner/widget.js
+                                                          inner/common.js
+                                                          inner/virtual:mf:__loadShare__gamma__loadShare__.js
+                                                            inner/virtual:mf:__prebuild__gamma__prebuild__.js
+                                                              inner/gamma.js
+                                                                remote/widget.js
+                                                                  remote/common.js
+                                                                  remote/virtual:mf:__loadRemote__.js
+                                                                  remote/virtual:mf:__loadShare__gamma__loadShare__.js
+                                                                    remote/virtual:mf:__prebuild__gamma__prebuild__.js
+                                                                      remote/gamma.js
+                                                                  remote/widget.css
+                                                          inner/widget.css
+                                              inner/@module-federation_runtime.js
+                                              inner/@module-federation_vite_n_@module-federation_dts-plugin_dynamic-remote-type-hints-plugin.js
+                                              inner/virtual:mf-exposes:__mfe_internal__inner__remoteEntry_js
+                                          remote/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+                                            remote/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__remote__remoteEntry_js
+                              remote/@module-federation_runtime.js
+                              remote/@module-federation_vite_n_@module-federation_dts-plugin_dynamic-remote-type-hints-plugin.js
+                              remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+          host/@module-federation_runtime.js
+          host/@module-federation_vite_n_@module-federation_dts-plugin_dynamic-remote-type-hints-plugin.js
+          host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+  host/virtual:mf-html-entry-proxy"
+`;
+
+exports[`requests in dev with > remoteEntry.var.js, dynamic, version-first, remotes: nested, provider: only remote 1`] = `
+"56 requests in 28 round trips
+host/index.html
+  host/client
+    host/env.mjs
+      host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+        host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+          host/@module-federation_runtime.js
+          host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+            inner/remoteEntry.var.js
+              inner/remoteEntry.js
+                inner/@module-federation_runtime_helpers.js
+                  inner/utils.js
+                    inner/client
+                      inner/env.mjs
+                        inner/virtual:mf-localSharedImportMap:
+                          inner/virtual:mf:__prebuild__alpha__prebuild__.js
+                            inner/alpha.js
+                              inner/virtual:mf:__prebuild__beta__prebuild__.js
+                                inner/beta.js
+                                  inner/virtual:mf:__loadShare__alpha__loadShare__.js
+                                    inner/virtual:mf:__prebuild__gamma__prebuild__.js
+                                      inner/gamma.js
+                                        inner/virtual:mf:__loadShare__beta__loadShare__.js
+                inner/@module-federation_runtime.js
+                inner/virtual:mf-exposes:__mfe_internal__inner__remoteEntry_js
+            remote/remoteEntry.var.js
+              remote/remoteEntry.js
+                remote/@module-federation_runtime_helpers.js
+                  remote/utils.js
+                    remote/client
+                      remote/env.mjs
+                        remote/virtual:mf-localSharedImportMap:
+                          remote/virtual:mf:__prebuild__alpha__prebuild__.js
+                            remote/alpha.js
+                              remote/virtual:mf:__prebuild__beta__prebuild__.js
+                                remote/beta.js
+                                  remote/virtual:mf:__loadShare__alpha__loadShare__.js
+                                    remote/virtual:mf:__prebuild__gamma__prebuild__.js
+                                      remote/gamma.js
+                                        remote/virtual:mf:__loadShare__beta__loadShare__.js
+                                          remote/virtual:mf:__loadRemote__.js
+                                            inner/widget.js
+                                              inner/common.js
+                                              inner/virtual:mf:__loadShare__gamma__loadShare__.js
+                                              inner/widget.css
+                                                remote/widget.js
+                                                  remote/common.js
+                                                  remote/virtual:mf:__loadRemote__.js
+                                                  remote/virtual:mf:__loadShare__gamma__loadShare__.js
+                                                  remote/widget.css
+                                                    host/main.js
+                                                      host/virtual:mf:__loadRemote__.js
+                                            remote/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+                                              remote/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__remote__remoteEntry_js
+                remote/@module-federation_runtime.js
+                remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+  host/virtual:mf-html-entry-proxy"
+`;
+
+exports[`requests in dev with > remoteEntry.var.js, lazy page, loaded-first, provider: newer remote, runtime: dts 1`] = `
+"38 requests in 29 round trips
+host/index.html
+  host/client
+    host/env.mjs
+      host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+        host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+          host/@module-federation_runtime_helpers.js
+            host/utils.js
+              host/virtual:mf-localSharedImportMap:
+                host/virtual:mf:__prebuild__alpha__prebuild__.js
+                  host/alpha.js
+                    host/virtual:mf:__prebuild__beta__prebuild__.js
+                      host/beta.js
+                        host/virtual:mf:__loadShare__alpha__loadShare__.js
+                          host/main.js
+                            host/virtual:mf:__loadRemote__.js
+                              remote/remoteEntry.var.js
+                                remote/remoteEntry.js
+                                  remote/@module-federation_runtime_helpers.js
+                                    remote/utils.js
+                                      remote/client
+                                        remote/env.mjs
+                                          remote/virtual:mf-localSharedImportMap:
+                                            remote/virtual:mf:__prebuild__gamma__prebuild__.js
+                                              remote/gamma.js
+                                                remote/virtual:mf:__loadShare__beta__loadShare__.js
+                                                  remote/widget.js
+                                                    remote/common.js
+                                                    remote/virtual:mf:__loadShare__gamma__loadShare__.js
+                                                    remote/widget.css
+                                                      host/page.js
+                                                        host/page.css
+                                  remote/@module-federation_runtime.js
+                                  remote/@module-federation_vite_n_@module-federation_dts-plugin_dynamic-remote-type-hints-plugin.js
+                                  remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+          host/@module-federation_runtime.js
+          host/@module-federation_vite_n_@module-federation_dts-plugin_dynamic-remote-type-hints-plugin.js
+          host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+  host/virtual:mf-html-entry-proxy"
+`;
+
+exports[`requests in dev with > remoteEntry.var.js, lazy page, version-first, provider: no shares, runtime: dts 1`] = `
+"24 requests in 17 round trips
+host/index.html
+  host/client
+    host/env.mjs
+      host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+        host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+          host/@module-federation_runtime.js
+          host/@module-federation_vite_n_@module-federation_dts-plugin_dynamic-remote-type-hints-plugin.js
+          host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+            remote/remoteEntry.var.js
+              remote/remoteEntry.js
+                remote/@module-federation_runtime.js
+                  remote/client
+                    remote/env.mjs
+                      host/main.js
+                        host/virtual:mf:__loadRemote__.js
+                          remote/widget.js
+                            remote/common.js
+                            remote/gamma.js
+                            remote/widget.css
+                              host/page.js
+                                host/page.css
+                remote/@module-federation_vite_n_@module-federation_dts-plugin_dynamic-remote-type-hints-plugin.js
+                remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+  host/virtual:mf-html-entry-proxy"
+`;
+
+exports[`requests in dev with > remoteEntry.var.js, static, loaded-first, remotes: two, provider: no shares, runtime: runtimePlugins 1`] = `
+"32 requests in 15 round trips
+host/index.html
+  host/client
+    host/env.mjs
+      host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+        host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+          host/@module-federation_runtime.js
+          host/plugin.js
+          host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+            other/remoteEntry.var.js
+              other/remoteEntry.js
+                other/@module-federation_runtime.js
+                  other/client
+                    other/env.mjs
+                      other/widget.js
+                        other/common.js
+                        other/gamma.js
+                        other/widget.css
+                other/virtual:mf-exposes:__mfe_internal__other__remoteEntry_js
+            remote/remoteEntry.var.js
+              remote/remoteEntry.js
+                remote/@module-federation_runtime.js
+                  remote/client
+                    remote/env.mjs
+                      remote/widget.js
+                        remote/common.js
+                        remote/gamma.js
+                        remote/widget.css
+                          host/main.js
+                            host/virtual:mf:__loadRemote__.js
+                            host/virtual:mf:__loadRemote__.js
+                remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+  host/virtual:mf-html-entry-proxy"
+`;
+
+exports[`requests in dev with > remoteEntry.var.js, static, version-first, remotes: nested, provider: newer remote, shares: eager, host uses shares: yes, host init: entry, runtime: runtimePlugins 1`] = `
+"70 requests in 30 round trips
+host/index.html
+  host/client
+    host/env.mjs
+      host/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+        host/@module-federation_runtime_helpers.js
+          host/utils.js
+            host/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__host__remoteEntry_js
+              host/@module-federation_runtime.js
+              host/plugin.js
+              host/virtual:mf-exposes:__mfe_internal__host__remoteEntry_js
+                host/virtual:mf-localSharedImportMap:
+                  host/virtual:mf:__prebuild__alpha__prebuild__.js
+                    host/alpha.js
+                  host/virtual:mf:__prebuild__beta__prebuild__.js
+                    host/beta.js
+                      host/virtual:mf:__loadShare__alpha__loadShare__.js
+                  host/virtual:mf:__prebuild__gamma__prebuild__.js
+                    host/gamma.js
+                      host/virtual:mf:__loadShare__beta__loadShare__.js
+                        inner/remoteEntry.var.js
+                          inner/remoteEntry.js
+                            inner/@module-federation_runtime_helpers.js
+                              inner/utils.js
+                                inner/client
+                                  inner/env.mjs
+                                    inner/virtual:mf-localSharedImportMap:
+                                      inner/virtual:mf:__prebuild__alpha__prebuild__.js
+                                        inner/alpha.js
+                                      inner/virtual:mf:__prebuild__beta__prebuild__.js
+                                        inner/beta.js
+                                          inner/virtual:mf:__loadShare__alpha__loadShare__.js
+                                      inner/virtual:mf:__prebuild__gamma__prebuild__.js
+                                        inner/gamma.js
+                                          inner/virtual:mf:__loadShare__beta__loadShare__.js
+                            inner/@module-federation_runtime.js
+                            inner/virtual:mf-exposes:__mfe_internal__inner__remoteEntry_js
+                        remote/remoteEntry.var.js
+                          remote/remoteEntry.js
+                            remote/@module-federation_runtime_helpers.js
+                              remote/utils.js
+                                remote/client
+                                  remote/env.mjs
+                                    remote/virtual:mf-localSharedImportMap:
+                                      remote/virtual:mf:__prebuild__alpha__prebuild__.js
+                                        remote/alpha.js
+                                      remote/virtual:mf:__prebuild__beta__prebuild__.js
+                                        remote/beta.js
+                                          remote/virtual:mf:__loadShare__alpha__loadShare__.js
+                                      remote/virtual:mf:__prebuild__gamma__prebuild__.js
+                                        remote/gamma.js
+                                          remote/virtual:mf:__loadShare__beta__loadShare__.js
+                                            remote/virtual:mf:__loadRemote__.js
+                                              inner/widget.js
+                                                inner/common.js
+                                                inner/virtual:mf:__loadShare__gamma__loadShare__.js
+                                                inner/widget.css
+                                                  remote/widget.js
+                                                    remote/common.js
+                                                    remote/virtual:mf:__loadRemote__.js
+                                                    remote/virtual:mf:__loadShare__gamma__loadShare__.js
+                                                    remote/widget.css
+                                                      host/main.js
+                                                        host/main.js
+                                                          host/virtual:mf:__loadRemote__.js
+                                                          host/virtual:mf:__loadShare__gamma__loadShare__.js
+                                              remote/virtual:mf:__H_A_I__hostAutoInit__H_A_I__.js
+                                                remote/virtual:mf-REMOTE_ENTRY_ID:__mfe_internal__remote__remoteEntry_js
+                            remote/@module-federation_runtime.js
+                            remote/virtual:mf-exposes:__mfe_internal__remote__remoteEntry_js
+  host/virtual:mf-html-entry-proxy"
+`;

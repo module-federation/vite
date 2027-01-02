@@ -6,7 +6,8 @@
  * the `remotes`, then the `host`, and opens the host. When the page shows the text `result`, it
  * returns the requests of the page. `serve: 'devApp'` starts dev servers instead of building the apps.
  * `entry` is the file through which remotes are loaded, as a script if it ends with `.var.js`. A remote
- * can load earlier remotes too: list their names in `uses`. Pass a `test` to record several page loads
+ * can load earlier remotes too: list their names in `uses`. A `local` remote runs inside the dev server
+ * of the host, through `experiments.localRemotes`. Pass a `test` to record several page loads
  * in one browser. A response with an error status fails the test.
  *
  * All requests are held until the page is idle, and then their responses are delivered one by one.
@@ -47,7 +48,7 @@ declare global {
 interface PageLoad {
   serve?: 'app' | 'devApp';
   entry?: string;
-  remotes?: Record<string, PageApp & { uses?: string[] }>;
+  remotes?: Record<string, PageApp & { uses?: string[]; local?: boolean }>;
   host: PageApp;
   result: string;
 }
@@ -73,7 +74,9 @@ const getFile = (pathname: string) =>
 
 const getName = ({ app, file }: RecordedRequest) => `${app}/${file}`;
 
-const byName = (a: RecordedRequest, b: RecordedRequest) => getName(a).localeCompare(getName(b));
+// Files of different remotes can have the same name without the generated prefix.
+const byName = (a: RecordedRequest, b: RecordedRequest) =>
+  getName(a).localeCompare(getName(b)) || a.path.localeCompare(b.path);
 
 // Links are recorded when they are added, because the runtime removes its own once they have loaded.
 function recordPreloads() {
@@ -197,13 +200,14 @@ export async function recordPageLoad(
   { serve = 'app', entry = 'remoteEntry.js', remotes = {}, host, result }: PageLoad,
   test = createFederationTest()
 ) {
-  const { open, [serve]: start } = await test;
+  const { open, localRemote, [serve]: start } = await test;
   const type = entry.endsWith('.var.js') ? 'var' : 'module';
   const served: NonNullable<AppOptions['remotes']> = {};
   const appNames = new Map<string, string>();
+  const localRemotes: Record<string, string> = {};
 
-  for (const [name, { uses = [], ...remote }] of Object.entries(remotes)) {
-    const { origin } = await start({
+  for (const [name, { uses = [], local = false, ...remote }] of Object.entries(remotes)) {
+    const options: AppOptions = {
       ...remote,
       federation: {
         name,
@@ -212,15 +216,27 @@ export async function recordPageLoad(
         ...remote.federation,
       },
       remotes: Object.fromEntries(uses.map((used) => [used, served[used]])),
-    });
+    };
 
+    if (local) {
+      const { root } = await localRemote(options);
+      localRemotes[name] = root;
+      served[name] = { origin: 'http://localhost', entry, type };
+      continue;
+    }
+
+    const { origin } = await start(options);
     served[name] = { origin, entry, type };
     appNames.set(origin, name);
   }
 
   const servedHost = await start({
     ...host,
-    federation: { name: 'host', ...host.federation },
+    federation: {
+      name: 'host',
+      ...host.federation,
+      experiments: { localRemotes, ...host.federation?.experiments },
+    },
     remotes: served,
   });
   appNames.set(servedHost.origin, 'host');

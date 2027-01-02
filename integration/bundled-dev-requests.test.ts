@@ -1,3 +1,11 @@
+/**
+ * Counts the requests and round trips of a page in bundled dev.
+ *
+ * The matrix (helpers/requestCombinations.ts) does not run in bundled dev. Bundled dev makes other
+ * chunks than a build, and users do not download them. Thus, these tests record only the counts for
+ * each combination of the entry, the import and the share strategy. One inline snapshot has one
+ * line for each combination, so that you can compare the combinations.
+ */
 import { describe, expect, it } from 'vitest';
 import { countCombinations, sharingHost, sharingRemote, widget } from './helpers/recordPageLoad';
 
