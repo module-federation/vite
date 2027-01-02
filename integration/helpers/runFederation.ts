@@ -14,11 +14,10 @@
  * The host is configured with `remotes`. `lateRemotes` are only served: `run` gets their entries by
  * name, to register them while the host runs.
  */
-import { execFile } from 'node:child_process';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
-import { promisify } from 'node:util';
+import { onTestFinished } from 'vitest';
 import { createFederationTest, type AppOptions } from './federation';
+import { startServer } from './ssr';
 
 export type FederatedApp = Omit<AppOptions, 'federation' | 'remotes' | 'ssr'> & {
   federation?: Partial<AppOptions['federation']>;
@@ -34,25 +33,6 @@ interface Scenario {
 interface Run {
   result: unknown;
   warnings: string[];
-}
-
-async function runInNode(outDir: string, entries: string): Promise<Run> {
-  const file = pathToFileURL(path.join(outDir, 'run.js'));
-  const script = `
-    const warnings = [];
-    console.warn = (...args) => warnings.push(args.join(' '));
-    const { default: run } = await import('${file}');
-    const result = await run(${entries});
-    process.stdout.write(JSON.stringify({ result, warnings }), () => process.exit());
-  `;
-
-  const { stdout } = await promisify(execFile)(
-    process.execPath,
-    ['--input-type=module', '--eval', script],
-    { cwd: path.dirname(outDir), timeout: 15_000 }
-  );
-
-  return JSON.parse(stdout);
 }
 
 export async function runFederation({
@@ -79,14 +59,14 @@ export async function runFederation({
   }
 
   const late = Object.entries(await serve(lateRemotes));
-  const entries = JSON.stringify(
-    Object.fromEntries(late.map(([name, { origin }]) => [name, `${origin}/remoteEntry.js`]))
+  const entries = Object.fromEntries(
+    late.map(([name, { origin }]) => [name, `${origin}/remoteEntry.js`])
   );
 
   const servedHost = await app({
     ...host,
     files: {
-      'main.js': `import run from './run.js'; run(${entries}).then((result) => (window.result = result));`,
+      'main.js': `import run from './run.js'; run(${JSON.stringify(entries)}).then((result) => (window.result = result));`,
       'run.js': run,
       ...host.files,
     },
@@ -95,9 +75,15 @@ export async function runFederation({
     ssr: ssr ? 'run.js' : undefined,
   });
 
-  if (ssr) return runInNode(servedHost.outDir, entries);
-
   const warnings: string[] = [];
+
+  if (ssr) {
+    const { outDir } = servedHost;
+    const server = startServer(path.join(outDir, 'run.js'), path.dirname(outDir), warnings);
+    onTestFinished(() => server.stop());
+    return { result: await server.call('default', entries), warnings };
+  }
+
   const { page, waitFor } = await open(servedHost, (page) => {
     page.on('console', (message) => {
       if (message.type() === 'warning') warnings.push(message.text());
