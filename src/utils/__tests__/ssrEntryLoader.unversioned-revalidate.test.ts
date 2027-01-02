@@ -183,7 +183,7 @@ describe('ssrEntryLoaderPlugin — convention entry revalidation', () => {
       });
       const firstGeneration = listProcessCacheFiles().filter((file) => !baseline.includes(file));
 
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ['setTimeout'] });
       remote.setMarker('v2');
       revalidate(remote.entryUrl);
       await plugin.loadEntry!({
@@ -212,7 +212,7 @@ describe('ssrEntryLoaderPlugin — convention entry revalidation', () => {
       });
       const generationFiles = listProcessCacheFiles().filter((file) => !baseline.includes(file));
 
-      vi.useFakeTimers();
+      vi.useFakeTimers({ toFake: ['setTimeout'] });
       remote.setMarker('v2');
       revalidate(remote.entryUrl);
       await plugin.loadEntry!({
