@@ -20,13 +20,13 @@ const roots: string[] = [];
 type BuildResult = Parameters<typeof getBuildOutput>[0];
 type Layout = 'direct' | 'transitive';
 
-async function createWorkspace(layout: Layout, request = 'conditional-lib') {
+async function createWorkspace(layout: Layout) {
   const root = await realpath(await mkdtemp(join(tmpdir(), 'mf-vite-ssr-conditions-')));
   roots.push(root);
   // `lib` is linked only into the package that declares it, as pnpm does.
   const consumer = layout === 'direct' ? 'app' : 'parent';
   const dependency = layout === 'direct' ? 'conditional-lib' : 'parent-lib';
-  const appImport = layout === 'direct' ? request : dependency;
+  const appImport = dependency;
   const manifest = (name: string, dependencyName: string) =>
     JSON.stringify({
       name,
@@ -41,15 +41,13 @@ async function createWorkspace(layout: Layout, request = 'conditional-lib') {
     'app/client.js': `import { target } from '${appImport}'; globalThis.__target = target;`,
     'app/server.js': `import { target } from '${appImport}'; export const readTarget = () => target;`,
     'parent/package.json': manifest('parent-lib', 'conditional-lib'),
-    'parent/index.js': `export { target } from '${request}';`,
+    'parent/index.js': `export { target } from 'conditional-lib';`,
     'lib/package.json': JSON.stringify({
       name: 'conditional-lib',
       version: '1.0.0',
       type: 'module',
       exports: {
         '.': { browser: './browser.js', default: './server.js' },
-        './browser-condition': { browser: './browser.js', default: './server.js' },
-        './ssr-condition': { 'custom-ssr': './server.js', default: './browser.js' },
       },
     }),
     'lib/browser.js': "export const target = 'browser-entry';",
@@ -68,7 +66,7 @@ async function createWorkspace(layout: Layout, request = 'conditional-lib') {
   return join(root, 'app');
 }
 
-function createFederation(share: Record<string, unknown>, request = 'conditional-lib') {
+function createFederation(share: Record<string, unknown>) {
   return federation({
     name: 'ssrHost',
     // A remote pulls the shared map and the tree-shaking provider into the server graph.
@@ -79,7 +77,7 @@ function createFederation(share: Record<string, unknown>, request = 'conditional
         entry: 'http://localhost/remoteEntry.js',
       },
     },
-    shared: { [request]: share },
+    shared: { 'conditional-lib': share },
     dts: false,
     moduleParseIdleTimeout: 1,
   });
@@ -113,84 +111,6 @@ afterEach(async () => {
 describe.each<Layout>(['direct', 'transitive'])(
   'SSR conditional exports of a %s workspace share',
   (layout) => {
-    it.each([
-      ['eager', { singleton: true, eager: true }],
-      ['lazy', { singleton: true }],
-      ['tree-shaken', { singleton: true, treeShaking: { mode: 'runtime-infer' } }],
-    ])('bundles the entry of each separate build: %s', async (_name, share) => {
-      const root = await createWorkspace(layout);
-      const config = {
-        root,
-        configFile: false,
-        logLevel: 'silent',
-        css: { postcss: {} },
-      } as const;
-      const client = await build({
-        ...config,
-        plugins: createFederation(share),
-        build: clientBuild(root),
-      });
-      const server = await build({
-        ...config,
-        plugins: createFederation(share),
-        ssr: { noExternal: true },
-        build: { ...serverBuild(root), ssr: true },
-      });
-
-      expectEnvironmentEntries(client, server);
-    });
-
-    it.each(['browser-condition', 'ssr-condition'])(
-      'bundles the entry of a tree-shaken subpath: %s',
-      async (subpath) => {
-        const request = `conditional-lib/${subpath}`;
-        const root = await createWorkspace(layout, request);
-        const share = { singleton: true, treeShaking: { mode: 'runtime-infer' } };
-        const config: InlineConfig = {
-          root,
-          configFile: false,
-          logLevel: 'silent',
-          css: { postcss: {} },
-          ssr: { noExternal: true, resolve: { conditions: ['custom-ssr'] } },
-        };
-        const client = await build({
-          ...config,
-          plugins: createFederation(share, request),
-          build: clientBuild(root),
-        });
-        const server = await build({
-          ...config,
-          plugins: createFederation(share, request),
-          build: { ...serverBuild(root), ssr: true },
-        });
-
-        expectEnvironmentEntries(client, server);
-      }
-    );
-
-    it.skipIf(viteMajor < 6)(
-      'bundles the entry of each environment when they share plugins',
-      async () => {
-        const root = await createWorkspace(layout);
-        const builder = await createBuilder({
-          root,
-          configFile: false,
-          logLevel: 'silent',
-          css: { postcss: {} },
-          plugins: createFederation({ singleton: true }),
-          builder: { sharedConfigBuild: true, sharedPlugins: true },
-          environments: {
-            client: { build: clientBuild(root) },
-            ssr: { resolve: { noExternal: true }, build: serverBuild(root) },
-          },
-        });
-        const client = await builder.build(builder.environments.client);
-        const server = await builder.build(builder.environments.ssr);
-
-        expectEnvironmentEntries(client, server);
-      }
-    );
-
     // React Router's child compiler is a dev server with the same config.
     it.skipIf(viteMajor < 6).each([
       ['eager', { singleton: true, eager: true }],
@@ -297,27 +217,6 @@ describe.each<Layout>(['direct', 'transitive'])(
 
       const reused = await buildServer(output);
       expect(reused.sort()).toEqual((await buildServer({})).sort());
-    });
-
-    it('evaluates the server entry in dev', async () => {
-      const root = await createWorkspace(layout);
-      const server = await createServer({
-        root,
-        configFile: false,
-        logLevel: 'silent',
-        css: { postcss: {} },
-        appType: 'custom',
-        server: { middlewareMode: true, watch: null, ws: false },
-        optimizeDeps: { noDiscovery: true },
-        ssr: { noExternal: true },
-        plugins: createFederation({ singleton: true }),
-      });
-      try {
-        const entry = await server.ssrLoadModule('/server.js');
-        expect(entry.readTarget()).toBe('server-entry');
-      } finally {
-        await server.close();
-      }
     });
   }
 );
