@@ -124,5 +124,6 @@ describe('resolvePublicPath', () => {
 
   it('infers publicPath at runtime to be "auto" for a relative base "./"', () => {
     expect(resolvePublicPath(mfPublicPathOption(), './', './')).toBe('auto');
+    expect(resolvePublicPath(mfPublicPathOption(), '/', './')).toBe('auto');
   });
 });
