@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import * as path from 'node:path';
 import type { Alias, AliasOptions } from 'vite';
+import { rewriteEntryScripts } from './htmlEntryUtils';
 
 export type EntryAlias = Pick<Alias, 'find' | 'replacement'>;
 
@@ -38,12 +39,12 @@ export function resolveEntryAlias(
 export function getHtmlModuleScripts(htmlFile: string): string[] {
   if (!existsSync(htmlFile)) return [];
 
-  return Array.from(
-    readFileSync(htmlFile, 'utf8').matchAll(
-      /<script\b(?=[^>]*\btype=["']module["'])(?=[^>]*\bsrc=(['"])([^'"]+)\1)[^>]*>/gi
-    ),
-    ([, , src]) => src
-  );
+  const sources: string[] = [];
+  rewriteEntryScripts(readFileSync(htmlFile, 'utf8'), (src) => {
+    sources.push(src);
+    return src;
+  });
+  return sources;
 }
 
 export function findRemoteName(source: string, remotes: string[]): string | undefined {

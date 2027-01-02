@@ -20,7 +20,7 @@ describe('scanEntryImports', () => {
     });
   const scanComponent = async (file: string, component: string) => {
     write({
-      'index.html': '<script type="module" src="/main.ts"></script>',
+      'index.html': '<script data-text="a > b" type=module src=/main.ts></script>',
       'main.ts': `import './${file}';`,
       [file]: component,
     });
