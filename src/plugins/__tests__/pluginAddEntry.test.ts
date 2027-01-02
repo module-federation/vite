@@ -300,6 +300,20 @@ describe('pluginAddEntry', () => {
     expect(remoteEntry?.fileName).toMatch(/^remoteEntry-[\w-]{8}\.js$/);
   });
 
+  it.each([
+    { exposes: [], expected: /^static\/remoteEntry-[\w-]{8}\.js$/ },
+    { exposes: ['./src/main.ts'], expected: /^remoteEntry-[\w-]{8}\.js$/ },
+  ])('names the default remote entry with exposes $exposes', async ({ exposes, expected }) => {
+    const output = await buildApp({
+      files: { 'index.html': PAGE, 'src/main.ts': 'export {};' },
+      federation: { exposes: Object.fromEntries(exposes.map((file) => ['./App', file])) },
+      vite: { build: { assetsDir: 'static' } },
+    });
+
+    const remoteEntry = output.find((file) => file.type === 'chunk' && file.name === 'remoteEntry');
+    expect(remoteEntry?.fileName).toMatch(expected);
+  });
+
   it('serves html proxy imports with the configured base', async () => {
     const { server, request } = await listen({
       files: { 'src/main.ts': '' },
@@ -516,7 +530,14 @@ describe('pluginAddEntry', () => {
         'src/routes/child.ts': 'export const route = true;',
       },
       federation: { hostInitInjectLocation: 'entry' },
-      vite: { build: { rollupOptions: { input: ['src/entry.client.ts', ...routes] } } },
+      vite: {
+        build: {
+          rollupOptions: {
+            input: ['src/entry.client.ts', ...routes],
+            preserveEntrySignatures: 'exports-only',
+          },
+        },
+      },
     });
 
     for (const route of routes) {
@@ -525,6 +546,20 @@ describe('pluginAddEntry', () => {
 
     const entry = await server.transformRequest('/src/entry.client.ts?v=abc123');
     expectHostInitBefore(entry!.code, '/src/entry.client.ts?v=abc123&mf-entry-bootstrap');
+  });
+
+  it('wraps the script of a page, even if it has exports that the build keeps', async () => {
+    const code = await transform(
+      'build',
+      {
+        files: { 'index.html': PAGE, 'src/main.ts': 'export const app = true;' },
+        federation: { hostInitInjectLocation: 'entry' },
+        vite: { build: { rollupOptions: { preserveEntrySignatures: 'strict' } } },
+      },
+      '/src/main.ts'
+    );
+
+    expect(code).toContain('await initHost();');
   });
 
   it('awaits pendingShareLoads after initHost before importing entry', async () => {
@@ -1277,7 +1312,7 @@ describe('pluginAddEntry', () => {
             ...(html ? { 'index.html': PAGE } : {}),
             'src/main.ts': `import 'remote/ui'; import './helper.ts';`,
             'src/helper.ts': 'console.log("helper");',
-            'src/root.ts': `import './helper.ts'; console.log("root");`,
+            'src/root.ts': `import './helper.ts'; export default "root";`,
           },
           federation: {
             name: 'host',
@@ -1289,7 +1324,9 @@ describe('pluginAddEntry', () => {
             base: '/app/',
             build: {
               manifest: true,
-              rollupOptions: html ? {} : { input: ['src/main.ts', ...routes] },
+              rollupOptions: html
+                ? {}
+                : { input: ['src/main.ts', ...routes], preserveEntrySignatures: 'exports-only' },
               ...build,
             },
             environments: { client: { build: environmentBuild } },

@@ -160,6 +160,7 @@ function federation(mfUserOptions: ModuleFederationOptions): any[] {
       entryName: 'remoteEntry',
       entryPath: remoteEntryId,
       fileName: filename,
+      usesOutputFileNames: !mfUserOptions.filename && !isRemoteContainer(options),
       federationOptions: options,
     }),
     ...addEntry({

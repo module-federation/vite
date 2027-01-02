@@ -128,6 +128,11 @@ describe('pluginRemoteNamedExports', () => {
       expect(result).toBeUndefined();
     });
 
+    it('skips relative imports of chunks that are named after a remote module', async () => {
+      const code = 'import { a } from "./remoteApp__loadRemote__utils.mjs"; a();';
+      expect(await transform(code)).toBeUndefined();
+    });
+
     it('skips federation internal modules (__loadShare__)', async () => {
       const result = await transform(
         'import { foo } from "remoteApp/utils"',
