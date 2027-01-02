@@ -1,6 +1,7 @@
+import type { Plugin } from 'vite';
 import { expect, it } from 'vitest';
 import { federation } from '../src';
-import { createFederationTest } from './helpers/federation';
+import { bundledDev, createFederationTest } from './helpers/federation';
 
 const singleton = { singleton: true };
 const packages = {
@@ -84,6 +85,14 @@ it('starts a host with two federation instances that load remotes', async () => 
   expect(pageErrors).toEqual([]);
 }, 60_000);
 
+// Like a file-based router, which imports the routes of the app through its own ids.
+const router: Plugin = {
+  name: 'router',
+  resolveId(id) {
+    return id.startsWith('#') ? this.resolve(id.replace('#', '/')) : undefined;
+  },
+};
+
 // Every instance has to register its own remotes before the app imports them.
 it.each([
   { command: 'build', inject: 'entry', imports: 'separate files', base: '/' },
@@ -92,6 +101,10 @@ it.each([
   { command: 'serve', inject: 'html', imports: 'separate files', base: '/app/' },
   { command: 'serve', inject: 'entry', imports: 'separate files', base: '/' },
   { command: 'serve', inject: 'html', imports: 'one file', base: '/' },
+  // Bundled dev generates the bootstrap before it has found these remotes.
+  ...(bundledDev
+    ? []
+    : [{ command: 'build', inject: 'entry', imports: 'files of a plugin', base: '/' } as const]),
 ] as const)(
   'starts three instances ($command, $inject injection, remotes imported in $imports, base $base)',
   async ({ command, inject, imports, base }) => {
@@ -115,7 +128,8 @@ it.each([
         [name]: { name, type: 'module', entry: `${remotes[index].origin}/remoteEntry.js` },
       },
     }));
-    const separate = imports === 'separate files';
+    const separate = imports !== 'one file';
+    const directory = imports === 'files of a plugin' ? '#' : './';
     const host = await createApp({
       files: {
         'index.html': '<script type="module" src="/app.js"></script>',
@@ -129,7 +143,7 @@ it.each([
           ${names
             .map((name) =>
               separate
-                ? `import { read as ${name} } from './${name}.js';`
+                ? `import { read as ${name} } from '${directory}${name}.js';`
                 : `import { name as ${name}Name } from '${name}/name'; const ${name} = () => ${name}Name;`
             )
             .join('\n')}
@@ -137,7 +151,7 @@ it.each([
         `,
       },
       federation: first,
-      viteConfig: { base, plugins: others.map((options) => federation(options)) },
+      viteConfig: { base, plugins: [router, ...others.map((options) => federation(options))] },
     });
 
     const { page, pageErrors, waitFor } = await open({ origin: host.origin + base });

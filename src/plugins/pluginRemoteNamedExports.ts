@@ -47,6 +47,7 @@ import {
   markDynamicRemote,
   markStaticRemote,
 } from '../virtualModules';
+import { keepsEntryExports } from '../virtualModules/targetEnvironment';
 import { getFederationScopeKey } from '../virtualModules/virtualModuleScope';
 import { reactAdapter } from './hmr/react';
 import { ENTRY_BOOTSTRAP_PARAM } from './pluginAddEntry';
@@ -668,7 +669,8 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
         // Mirror pluginProxyRemotes: a bare remote name inside node_modules only
         // resolves to a real package when one with that name is installed.
         return !isNodeModulePath(importerId) || !getInstalledPackageEntry(source);
-      }) || source.includes(LOAD_REMOTE_TAG)
+      }) ||
+      (source.includes(LOAD_REMOTE_TAG) && !source.startsWith('.'))
     );
   }
 
@@ -679,7 +681,7 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
     enforce: 'post',
     configResolved(config) {
       viteConfig = config;
-      waitsAtDynamicImports ||= config.command === 'serve';
+      waitsAtDynamicImports ||= config.command === 'serve' || keepsEntryExports(config);
       if (waitsAtDynamicImports) codeFilters.push(DYNAMIC_IMPORT_RE);
       usesReactRefresh =
         config.command === 'serve' &&

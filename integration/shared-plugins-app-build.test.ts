@@ -145,6 +145,7 @@ describe.runIf(Number(viteVersion.split('.')[0]) >= 8)(
             build: {
               manifest: true,
               rolldownOptions: {
+                preserveEntrySignatures: 'exports-only',
                 input: {
                   entry: resolve(root, 'entry.js'),
                   'routes/home': `${home}?__react-router-build-client-route`,

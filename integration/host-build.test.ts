@@ -464,7 +464,7 @@ describe('host build', () => {
     expect(getAllChunkCode(output)).toContain('initializeSharing');
     const entryBootstrap = output.output
       .filter(isRollupChunk)
-      .find((item) => item.code.includes('await initHost()'));
+      .find((item) => /await initHost\d*\(\)/.test(item.code));
     expect(entryBootstrap?.code).toBeDefined();
     expect(entryBootstrap?.code).not.toMatch(
       /__mfPreloadRemote\("__mfe_internal__hostApp__mf_owner__\d+__remote1", "remote1"\)/

@@ -17,6 +17,7 @@ import type { HookContext, ViteConfig, VitePlugin } from '../utils/viteTypes';
 
 export interface TargetEnvironment {
   isBundled: boolean;
+  runsBeforeInit?: boolean;
   exportConditions?: string[];
   resolveExtensions?: string[];
 }
@@ -61,18 +62,27 @@ export function isSsrBuild(config: ViteConfig): boolean {
   return config.command === 'build' && Boolean(config.build?.ssr);
 }
 
+export function keepsEntryExports(config: ViteConfig, context?: HookContext): boolean {
+  const { build } = context?.environment?.config ?? config.environments?.client ?? config;
+  return Boolean((build ?? config.build)?.rollupOptions?.preserveEntrySignatures);
+}
+
 export function getTargetEnvironment(
   config: ViteConfig,
   context: HookContext,
   { ssr = false }: { ssr?: boolean } = {}
 ) {
   const environmentConfig = context.environment?.config;
+  const isBundled = isGraphBundled(context, config.command);
+  const isServer = isServerContext(context, ssr || isSsrBuild(config));
   return {
-    isBundled: isGraphBundled(context, config.command),
+    isBundled,
+    runsBeforeInit:
+      !isServer && (isBundled ? keepsEntryExports(config, context) : config.appType === 'custom'),
     exportConditions: getSharedExportConditions({
       environmentConditions: environmentConfig?.resolve?.conditions,
       isProduction: environmentConfig?.isProduction ?? config.isProduction,
-      isSsr: isServerContext(context, ssr || isSsrBuild(config)),
+      isSsr: isServer,
       rootConditions: config.resolve?.conditions,
       ssrConditions: config.ssr?.resolve?.conditions,
       ssrTarget: config.ssr?.target,

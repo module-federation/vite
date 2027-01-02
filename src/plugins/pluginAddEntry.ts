@@ -10,6 +10,7 @@ import { addCacheKeyInput, markNotCacheable } from '../utils/persistentCache';
 import {
   isClientBundled,
   isGraphBundled,
+  keepsEntryExports,
   unbundledDevOnly,
 } from '../virtualModules/targetEnvironment';
 import * as fs from 'fs';
@@ -21,6 +22,7 @@ import {
   resolveHashPlaceholderFileName,
 } from '../utils/buildPaths';
 import { findRemoteEntryFile } from '../utils/bundleHelpers';
+import { CodeRewriter } from '../utils/codeRewriter';
 import { findChunkImportMap, readStableNamesByFile } from '../utils/chunkImportMap';
 import { findRemoteName } from '../utils/entryScan';
 import { sha256 } from '../utils/hash';
@@ -97,6 +99,7 @@ export const ENTRY_BOOTSTRAP_PARAM = 'mf-entry-bootstrap';
 type HostInitEntryOptions = {
   entryName: 'hostInit';
   fileName?: undefined;
+  usesOutputFileNames?: undefined;
   inject?: NormalizedModuleFederationOptions['hostInitInjectLocation'];
   /** When true, skip the dev HTML-entry fallback (used for MF remotes whose index.html is never browser-requested). */
   forceClientInjected?: boolean;
@@ -105,6 +108,7 @@ type HostInitEntryOptions = {
 type RemoteEntryOptions = {
   entryName: 'remoteEntry';
   fileName: string;
+  usesOutputFileNames?: boolean;
   inject?: undefined;
   forceClientInjected?: undefined;
   skipTransformFor?: undefined;
@@ -382,10 +386,6 @@ function getFirstHtmlEntryFile(entryFiles: string[]): string | undefined {
   return entryFiles.find((file) => file.endsWith('.html'));
 }
 
-function isReactRouterClientRouteInput(file: string) {
-  return /[?&](?:__react-router-build-client-route(?:[=&]|$)|route-chunk=)/.test(file);
-}
-
 export function getBuildInput(config: {
   build?: UserConfig['build'];
 }): Environment['config']['input'] {
@@ -437,10 +437,15 @@ function patchHashEntryFileNames(config: UserConfig, entryName: string, fileName
   );
 }
 
+function hasExports({ body }: ReturnType<Rollup.PluginContext['parse']>) {
+  return body.some(({ type }) => type.startsWith('Export'));
+}
+
 const addEntry = ({
   entryName,
   entryPath,
   fileName,
+  usesOutputFileNames,
   inject = 'entry',
   forceClientInjected,
   skipTransformFor = [],
@@ -452,6 +457,8 @@ const addEntry = ({
   // With no shared packages there are no deferred wrappers for this chunk to seed.
   const needsPendingShares = waitsForInit && hasShared(federationOptions);
   const getEntryPath = () => (typeof entryPath === 'function' ? entryPath() : entryPath);
+  const ownerId = getLocalOwnerId(federationOptions);
+  const remotePreloadPlaceholder = new RegExp(`__MF_(PREFETCH|PRELOAD)_REMOTES_${ownerId}__`, 'g');
   let devEntryPath = '';
   let entryFiles: string[] = [];
   let htmlFilePath: string | undefined;
@@ -663,40 +670,7 @@ const __mfCurrentScript = document.currentScript;
     await visit(entryUrl).catch(() => {});
   }
 
-  function getBootstrapSource(
-    initSrc: string,
-    entrySrc: string,
-    useSystemImportFallback = false,
-    options?: {
-      pendingSharesSrc?: string;
-      isSsr?: boolean;
-    }
-  ) {
-    const isSsr = options?.isSsr ?? false;
-    const importHelper = useSystemImportFallback
-      ? `const __mfImport = (src) =>
-  globalThis.System && typeof globalThis.System.import === 'function'
-    ? globalThis.System.import(src)
-    : import(src);
-`
-      : '';
-    const importExpression = (src: string) =>
-      useSystemImportFallback
-        ? `__mfImport(${JSON.stringify(src)})`
-        : `import(${JSON.stringify(src)})`;
-    // Vite resolves literal dynamic imports during transform. An encoded virtual
-    // module URL is already browser-resolvable through Vite's dev server, but
-    // it is not resolvable relative to this in-memory proxy module. Preserve it
-    // for the browser instead of asking Vite to resolve it a second time.
-    const isEncodedVirtualEntry = !isBundled && entrySrc.startsWith(VITE_ENCODED_NULL_BYTE_PREFIX);
-    const entryImportDeclaration = isEncodedVirtualEntry
-      ? `const __mfEntryUrl = ${JSON.stringify(entrySrc)};
-`
-      : '';
-    const entryImportExpression = isEncodedVirtualEntry
-      ? 'import(/* @vite-ignore */ __mfEntryUrl)'
-      : importExpression(entrySrc);
-
+  function getRemotePreloads(isSsr: boolean) {
     const normalizedOptions = federationOptions;
     const isLoadedFirstClientBuild = isLoadedFirstClientBuildFor(
       normalizedOptions.shareStrategy,
@@ -824,30 +798,6 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
       ? remoteEntryPrefetchBlock
       : '';
 
-    const sharedPreloadSources =
-      !isBundled && waitsForInit && isRemoteOnlyContainer(normalizedOptions)
-        ? Array.from(getUsedShares(federationOptions))
-            .filter((pkg) => !pkg.endsWith('/'))
-            .filter((pkg) => {
-              const shareItem = getNormalizeShareItem(pkg, federationOptions);
-              const isExplicitShare = Object.hasOwn(federationOptions.shared, pkg);
-              return (
-                shareItem?.shareConfig.singleton === true &&
-                shareItem?.shareConfig.import !== false &&
-                !shareItem?.shareConfig.treeShaking &&
-                (isExplicitShare ||
-                  typeof shareItem?.shareConfig.import === 'string' ||
-                  Boolean(getProjectResolvedImportPath(pkg)))
-              );
-            })
-            .map((pkg) => getLoadShareModulePath(pkg, federationOptions))
-        : [];
-    const sharedPreloadBlock =
-      sharedPreloadSources.length === 0
-        ? ''
-        : `
-  const __mfSharedPreloadUrls = ${JSON.stringify(sharedPreloadSources.map((src) => viteConfig.base + toViteEncodedId(src).slice(1)))};
-  await Promise.all(__mfSharedPreloadUrls.map((src) => import(/* @vite-ignore */ src).catch((err) => console.warn("[module-federation] shared preload failed:", src, err))));`;
     const remoteCachePrefix = getRuntimeRemoteCachePrefix(federationOptions);
     const preloadRegistrationParameter = isLoadedFirstClientBuild ? ', registration' : '';
     const preloadRegistrationBlock = isLoadedFirstClientBuild
@@ -882,6 +832,81 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
   await ${isLoadedFirstClientBuild ? 'Promise.all' : 'Promise.allSettled'}(__mfRemotePreloads);`
       : `await initHost();\n${deferredRemoteEntryPrefetchBlock}`;
 
+    return {
+      prefetch: [
+        deferredRemoteEntryPrefetchBlock ? '' : remoteEntryPrefetchBlock,
+        manifestPrefetchBlock,
+      ].join('\n'),
+      preload: preloadBlock,
+    };
+  }
+
+  function getBootstrapSource(
+    initSrc: string,
+    entrySrc: string,
+    useSystemImportFallback = false,
+    options?: {
+      pendingSharesSrc?: string;
+      isSsr?: boolean;
+    }
+  ) {
+    const isSsr = options?.isSsr ?? false;
+    const importHelper = useSystemImportFallback
+      ? `const __mfImport = (src) =>
+  globalThis.System && typeof globalThis.System.import === 'function'
+    ? globalThis.System.import(src)
+    : import(src);
+`
+      : '';
+    const importExpression = (src: string) =>
+      useSystemImportFallback
+        ? `__mfImport(${JSON.stringify(src)})`
+        : `import(${JSON.stringify(src)})`;
+    // Vite resolves literal dynamic imports during transform. An encoded virtual
+    // module URL is already browser-resolvable through Vite's dev server, but
+    // it is not resolvable relative to this in-memory proxy module. Preserve it
+    // for the browser instead of asking Vite to resolve it a second time.
+    const isEncodedVirtualEntry = !isBundled && entrySrc.startsWith(VITE_ENCODED_NULL_BYTE_PREFIX);
+    const entryImportDeclaration = isEncodedVirtualEntry
+      ? `const __mfEntryUrl = ${JSON.stringify(entrySrc)};
+`
+      : '';
+    const entryImportExpression = isEncodedVirtualEntry
+      ? 'import(/* @vite-ignore */ __mfEntryUrl)'
+      : importExpression(entrySrc);
+
+    const { prefetch, preload } =
+      isBundled && viteConfig.command === 'build' && !useSystemImportFallback
+        ? {
+            prefetch: `__MF_PREFETCH_REMOTES_${ownerId}__(__mfModuleCache);`,
+            preload: `await __MF_PRELOAD_REMOTES_${ownerId}__(initHost, __mfModuleCache);`,
+          }
+        : getRemotePreloads(isSsr);
+
+    const sharedPreloadSources =
+      !isBundled && waitsForInit && isRemoteOnlyContainer(federationOptions)
+        ? Array.from(getUsedShares(federationOptions))
+            .filter((pkg) => !pkg.endsWith('/'))
+            .filter((pkg) => {
+              const shareItem = getNormalizeShareItem(pkg, federationOptions);
+              const isExplicitShare = Object.hasOwn(federationOptions.shared, pkg);
+              return (
+                shareItem?.shareConfig.singleton === true &&
+                shareItem?.shareConfig.import !== false &&
+                !shareItem?.shareConfig.treeShaking &&
+                (isExplicitShare ||
+                  typeof shareItem?.shareConfig.import === 'string' ||
+                  Boolean(getProjectResolvedImportPath(pkg)))
+              );
+            })
+            .map((pkg) => getLoadShareModulePath(pkg, federationOptions))
+        : [];
+    const sharedPreloadBlock =
+      sharedPreloadSources.length === 0
+        ? ''
+        : `
+  const __mfSharedPreloadUrls = ${JSON.stringify(sharedPreloadSources.map((src) => viteConfig.base + toViteEncodedId(src).slice(1)))};
+  await Promise.all(__mfSharedPreloadUrls.map((src) => import(/* @vite-ignore */ src).catch((err) => console.warn("[module-federation] shared preload failed:", src, err))));`;
     // The hostInit chunk's top-level await may be lowered to an emulated
     // `__tla` promise (e.g. by vite-plugin-top-level-await, or any build target
     // below es2022). Under that lowering the dynamic import resolves after the
@@ -921,7 +946,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
   const __mfHostInit = await ${importExpression(initSrc)};
   await __mfHostInit.__tla;
   const { initHost } = __mfHostInit;
-  ${preloadBlock}${pendingSharesBlock}${sharedPreloadBlock}${pendingShareLoadsAwait}
+  ${preload}${pendingSharesBlock}${sharedPreloadBlock}${pendingShareLoadsAwait}
 })().then(() => ${entryImportExpression});
 `;
 
@@ -929,8 +954,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
       getRuntimeModuleCacheBootstrapCode(),
       importHelper,
       entryImportDeclaration,
-      deferredRemoteEntryPrefetchBlock ? '' : remoteEntryPrefetchBlock,
-      manifestPrefetchBlock,
+      prefetch,
       importCode,
     ].join('\n');
   }
@@ -1199,7 +1223,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         return true;
       },
       config(config) {
-        patchHashEntryFileNames(config, entryName, fileName);
+        if (!usesOutputFileNames) patchHashEntryFileNames(config, entryName, fileName);
       },
       configResolved(config) {
         viteConfig = config;
@@ -1228,17 +1252,9 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         } else if (typeof inputOptions === 'string') {
           entryFiles = [resolveProjectId(inputOptions)];
         } else if (Array.isArray(inputOptions)) {
-          entryFiles = inputOptions
-            // React Router framework mode exposes route modules as bundler
-            // inputs so it can preserve their exports. They are code-split
-            // routes, not browser bootstrap entries, and wrapping them leaks
-            // server-only route code into client requests (#976).
-            .filter((input) => !isReactRouterClientRouteInput(String(input)))
-            .map(resolveProjectId);
+          entryFiles = inputOptions.map(resolveProjectId);
         } else if (typeof inputOptions === 'object') {
-          entryFiles = Object.values(inputOptions)
-            .filter((input) => !isReactRouterClientRouteInput(String(input)))
-            .map((input) => resolveProjectId(String(input)));
+          entryFiles = Object.values(inputOptions).map((input) => resolveProjectId(String(input)));
         }
 
         if (entryFiles.length > 0) {
@@ -1326,6 +1342,23 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
           addHtmlScriptEntries(htmlFilePath);
         }
       },
+      renderChunk(code, chunk, { sourcemap }) {
+        const placeholders = waitsForInit ? [...code.matchAll(remotePreloadPlaceholder)] : [];
+        if (!placeholders.length) return;
+        const { prefetch, preload } = getRemotePreloads(isSsrBuild(this));
+        const functions: Record<string, string> = {
+          PREFETCH: `((__mfModuleCache) => {${prefetch}})`,
+          PRELOAD: `(async (initHost, __mfModuleCache) => {${preload}})`,
+        };
+        const rewriter = new CodeRewriter(code);
+        for (const { 0: placeholder, 1: name, index } of placeholders) {
+          rewriter.overwrite(index, index + placeholder.length, functions[name]);
+        }
+        return {
+          code: rewriter.toString(),
+          map: sourcemap ? rewriter.generateMap(chunk.fileName) : null,
+        };
+      },
       generateBundle(_options, bundle) {
         if (skipSvelteKitSsrBuild(this)) return;
         const isSsr = isSsrBuild(this);
@@ -1371,16 +1404,16 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         // The app entry is the HTML entry chunk, not any chunk named 'index': Rollup
         // also names a lazy chunk 'index' when its facade module is an `index.tsx`
         // file, and preloading those defeats code splitting. MF's own entry chunks
-        // are already marked non-entry by `mf:normalize-entry-chunks`. React Router
-        // builds every route module as an entry and preloads each document's own
-        // routes, so its route entries are not part of host init. Exposes are entries
+        // are already marked non-entry by `mf:normalize-entry-chunks`. A framework that
+        // keeps the exports of its entries, such as React Router for its routes, loads
+        // those entries itself, so they are not part of host init. Exposes are entries
         // that only hosts load.
-        const isAppEntry = ({ isEntry, facadeModuleId }: Rollup.OutputChunk) => {
+        const isAppEntry = ({ isEntry, facadeModuleId, exports }: Rollup.OutputChunk) => {
           const id = facadeModuleId ?? '';
 
           return (
             hasEntryBootstrapParam(id) ||
-            (isEntry && !isReactRouterClientRouteInput(id) && !isExpose(id))
+            (isEntry && !(keepsEntryExports(viteConfig, this) && exports.length) && !isExpose(id))
           );
         };
 
@@ -1765,6 +1798,13 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
               // source matching can select an imported helper and erase exports.
               (inject === 'entry' && waitsForInit && isReactRouterEntry));
           if (shouldInject || isHydrationEntryCandidate) markNotCacheable(this);
+          const isImportedEntry =
+            shouldInject &&
+            !isReactRouterEntry &&
+            keepsEntryExports(viteConfig, this) &&
+            (!htmlFilePath || this.getModuleInfo(id)?.isEntry) &&
+            hasExports(this.parse(code));
+          if (isImportedEntry) return;
           if (shouldInject) {
             clientInjected = true;
             injectedTransformIds.add(projectId);
