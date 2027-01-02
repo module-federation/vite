@@ -13,7 +13,7 @@ const kit = pkg('kit', { version: '1.0.0' }, { 'index.js': `export const text = 
 
 // These frameworks are not installed here. The tests contain the files and plugins that matter.
 
-it('starts a prerendered SvelteKit page after federation', async () => {
+it.each(['html', 'entry'] as const)('starts a prerendered SvelteKit page (%s)', async (inject) => {
   const { open } = await createFederationTest();
   const { createProject } = await createWorkspace();
   const root = await createProject('app', {
@@ -45,7 +45,7 @@ it('starts a prerendered SvelteKit page after federation', async () => {
   await build(
     createViteConfig({
       root,
-      federation: { name: 'app', shared: ['kit'] },
+      federation: { name: 'app', shared: ['kit'], hostInitInjectLocation: inject },
       viteConfig: {
         plugins: [adapter],
         build: {

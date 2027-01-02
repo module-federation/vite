@@ -61,6 +61,11 @@ export function isSsrBuild(config: ViteConfig): boolean {
   return config.command === 'build' && Boolean(config.build?.ssr);
 }
 
+export function keepsEntryExports(config: ViteConfig, context?: HookContext): boolean {
+  const { build } = context?.environment?.config ?? config.environments?.client ?? config;
+  return Boolean((build ?? config.build)?.rollupOptions?.preserveEntrySignatures);
+}
+
 export function getTargetEnvironment(
   config: ViteConfig,
   context: HookContext,

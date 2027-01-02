@@ -668,7 +668,8 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
         // Mirror pluginProxyRemotes: a bare remote name inside node_modules only
         // resolves to a real package when one with that name is installed.
         return !isNodeModulePath(importerId) || !getInstalledPackageEntry(source);
-      }) || source.includes(LOAD_REMOTE_TAG)
+      }) ||
+      (source.includes(LOAD_REMOTE_TAG) && !source.startsWith('.'))
     );
   }
 

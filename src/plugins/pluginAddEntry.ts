@@ -10,6 +10,7 @@ import { addCacheKeyInput, markNotCacheable } from '../utils/persistentCache';
 import {
   isClientBundled,
   isGraphBundled,
+  keepsEntryExports,
   unbundledDevOnly,
 } from '../virtualModules/targetEnvironment';
 import * as fs from 'fs';
@@ -97,6 +98,7 @@ export const ENTRY_BOOTSTRAP_PARAM = 'mf-entry-bootstrap';
 type HostInitEntryOptions = {
   entryName: 'hostInit';
   fileName?: undefined;
+  usesOutputFileNames?: undefined;
   inject?: NormalizedModuleFederationOptions['hostInitInjectLocation'];
   /** When true, skip the dev HTML-entry fallback (used for MF remotes whose index.html is never browser-requested). */
   forceClientInjected?: boolean;
@@ -105,6 +107,7 @@ type HostInitEntryOptions = {
 type RemoteEntryOptions = {
   entryName: 'remoteEntry';
   fileName: string;
+  usesOutputFileNames?: boolean;
   inject?: undefined;
   forceClientInjected?: undefined;
   skipTransformFor?: undefined;
@@ -382,10 +385,6 @@ function getFirstHtmlEntryFile(entryFiles: string[]): string | undefined {
   return entryFiles.find((file) => file.endsWith('.html'));
 }
 
-function isReactRouterClientRouteInput(file: string) {
-  return /[?&](?:__react-router-build-client-route(?:[=&]|$)|route-chunk=)/.test(file);
-}
-
 export function getBuildInput(config: {
   build?: UserConfig['build'];
 }): Environment['config']['input'] {
@@ -437,10 +436,15 @@ function patchHashEntryFileNames(config: UserConfig, entryName: string, fileName
   );
 }
 
+function hasExports({ body }: ReturnType<Rollup.PluginContext['parse']>) {
+  return body.some(({ type }) => type.startsWith('Export'));
+}
+
 const addEntry = ({
   entryName,
   entryPath,
   fileName,
+  usesOutputFileNames,
   inject = 'entry',
   forceClientInjected,
   skipTransformFor = [],
@@ -1199,7 +1203,7 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         return true;
       },
       config(config) {
-        patchHashEntryFileNames(config, entryName, fileName);
+        if (!usesOutputFileNames) patchHashEntryFileNames(config, entryName, fileName);
       },
       configResolved(config) {
         viteConfig = config;
@@ -1228,17 +1232,9 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         } else if (typeof inputOptions === 'string') {
           entryFiles = [resolveProjectId(inputOptions)];
         } else if (Array.isArray(inputOptions)) {
-          entryFiles = inputOptions
-            // React Router framework mode exposes route modules as bundler
-            // inputs so it can preserve their exports. They are code-split
-            // routes, not browser bootstrap entries, and wrapping them leaks
-            // server-only route code into client requests (#976).
-            .filter((input) => !isReactRouterClientRouteInput(String(input)))
-            .map(resolveProjectId);
+          entryFiles = inputOptions.map(resolveProjectId);
         } else if (typeof inputOptions === 'object') {
-          entryFiles = Object.values(inputOptions)
-            .filter((input) => !isReactRouterClientRouteInput(String(input)))
-            .map((input) => resolveProjectId(String(input)));
+          entryFiles = Object.values(inputOptions).map((input) => resolveProjectId(String(input)));
         }
 
         if (entryFiles.length > 0) {
@@ -1371,16 +1367,16 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
         // The app entry is the HTML entry chunk, not any chunk named 'index': Rollup
         // also names a lazy chunk 'index' when its facade module is an `index.tsx`
         // file, and preloading those defeats code splitting. MF's own entry chunks
-        // are already marked non-entry by `mf:normalize-entry-chunks`. React Router
-        // builds every route module as an entry and preloads each document's own
-        // routes, so its route entries are not part of host init. Exposes are entries
+        // are already marked non-entry by `mf:normalize-entry-chunks`. A framework that
+        // keeps the exports of its entries, such as React Router for its routes, loads
+        // those entries itself, so they are not part of host init. Exposes are entries
         // that only hosts load.
-        const isAppEntry = ({ isEntry, facadeModuleId }: Rollup.OutputChunk) => {
+        const isAppEntry = ({ isEntry, facadeModuleId, exports }: Rollup.OutputChunk) => {
           const id = facadeModuleId ?? '';
 
           return (
             hasEntryBootstrapParam(id) ||
-            (isEntry && !isReactRouterClientRouteInput(id) && !isExpose(id))
+            (isEntry && !(keepsEntryExports(viteConfig, this) && exports.length) && !isExpose(id))
           );
         };
 
@@ -1765,6 +1761,13 @@ for (const __mfRemoteEntryPrefetchUrl of __mfRemoteEntryPrefetchUrls) {
               // source matching can select an imported helper and erase exports.
               (inject === 'entry' && waitsForInit && isReactRouterEntry));
           if (shouldInject || isHydrationEntryCandidate) markNotCacheable(this);
+          const isImportedEntry =
+            shouldInject &&
+            !isReactRouterEntry &&
+            keepsEntryExports(viteConfig, this) &&
+            (!htmlFilePath || this.getModuleInfo(id)?.isEntry) &&
+            hasExports(this.parse(code));
+          if (isImportedEntry) return;
           if (shouldInject) {
             clientInjected = true;
             injectedTransformIds.add(projectId);
