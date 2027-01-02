@@ -155,6 +155,17 @@ describe('cssModuleHelpers', () => {
   });
 
   describe('processModuleAssets', () => {
+    it('skips the bundle CSS fallback when metadata provides the styles', () => {
+      const chunk = createChunk('entry.js', { modules: { 'style.css': createRenderedModule() } });
+      const importedAssets = vi.fn();
+      chunk.viteMetadata = { importedCss: new Set(['entry.css']), importedAssets: new Set() };
+      Object.defineProperty(chunk.viteMetadata, 'importedAssets', { get: importedAssets });
+      const map: PreloadMap = {};
+      processModuleAssets({ 'entry.js': chunk }, map, (id) => id);
+      expect(map['style.css'].css.sync).toEqual(['entry.css']);
+      expect(importedAssets).not.toHaveBeenCalled();
+    });
+
     it('processes module assets', () => {
       const bundle = {
         'chunk.js': {
