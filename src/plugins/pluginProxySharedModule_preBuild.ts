@@ -1108,9 +1108,20 @@ export function proxySharedModule(options: {
               skipSelf: true,
             });
             if (!resolved?.id.includes(LOAD_SHARE_TAG)) return resolved;
-            return tryResolveFromProjectRoot(
+            const localEntry = tryResolveFromProjectRoot(
               getPrebuildResolutionSource(sharedSource, shared[key])
             );
+            // On a server, `localEntry` alone can bundle a second copy of the share: Vite
+            // externalizes package names, never file paths, so `vue/server-renderer` would keep
+            // loading the external `vue` while the app renders with the bundled one.
+            // A marker in `custom` can't stop the other plugin from sending the lookup back,
+            // because it may answer from a cache with one result per package name, as Nuxt's
+            // `nuxt:vue-packages` does. It leaves imports from inside the package alone, though, so
+            // look the name up from there to learn whether Vite keeps the package external.
+            const ownResolved = localEntry
+              ? await this.resolve(source, localEntry, { ...resolveOptions, skipSelf: true })
+              : undefined;
+            return ownResolved?.external ? ownResolved : localEntry;
           }
           const shareSource =
             key === 'vue' && sharedSource.startsWith('vue/dist/') ? key : sharedSource;
