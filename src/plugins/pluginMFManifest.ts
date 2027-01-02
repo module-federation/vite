@@ -468,7 +468,9 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
           );
 
           // Process exposed modules
-          processModuleAssets(bundle, filesMap, createExposeMatcher(exposesModules, root));
+          if (exposesModules.length) {
+            processModuleAssets(bundle, filesMap, createExposeMatcher(exposesModules, root));
+          }
           expandExposeAssets(filesMap, exposesModules, bundle, foundRemoteEntryFile, mfOptions);
 
           // Process shared modules
@@ -477,16 +479,18 @@ const Manifest = (mfOptions: NormalizedModuleFederationOptions): VitePlugin[] =>
             this.resolve.bind(this),
             mfOptions
           );
-          // Secondary tree-shaken providers are loaded only after runtime
-          // compatibility selection. Advertising them as normal shared assets
-          // would make preloaders download both the optimized provider and its
-          // complete fallback.
-          const fullSharedBundle = Object.fromEntries(
-            Object.entries(bundle).filter(([, file]) => !isTreeShakingProviderChunk(file))
-          );
-          processModuleAssets(fullSharedBundle, filesMap, (modulePath) =>
-            fileToShareKey.get(modulePath)
-          );
+          if (fileToShareKey.size) {
+            // Secondary tree-shaken providers are loaded only after runtime
+            // compatibility selection. Advertising them as normal shared assets
+            // would make preloaders download both the optimized provider and its
+            // complete fallback.
+            const fullSharedBundle = Object.fromEntries(
+              Object.entries(bundle).filter(([, file]) => !isTreeShakingProviderChunk(file))
+            );
+            processModuleAssets(fullSharedBundle, filesMap, (modulePath) =>
+              fileToShareKey.get(modulePath)
+            );
+          }
 
           const deferredSharedAssets = {
             js: new Set<string>(),
