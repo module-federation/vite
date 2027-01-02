@@ -15,7 +15,7 @@
  *   import("remote/xxx")
  *     → Promise.resolve(import("remote/xxx")).then(…)  // spreads __moduleExports into namespace
  *
- *   import("./page")  // loaded-first or dev, when ./page's static graph imports remote/xxx
+ *   import("./page")  // loaded-first, entry injection or dev, when ./page's static graph imports remote/xxx
  *     → Promise.all([import("remote/xxx").then(…pending)]).then(() => import("./page"))
  *
  * NOTE: `export * from "remote/xxx"` is not supported — Rolldown cannot
@@ -88,10 +88,10 @@ interface DynamicImportInfo extends ImportRange {
   originalText: string;
 }
 
-// A local `import()` whose target statically imports remotes. Under loaded-first, and in dev
-// until the target has been transformed once, nothing else waits for those remotes, so the
-// target would evaluate with their named bindings still undefined unless it is loaded only
-// after they are ready.
+// A local `import()` whose target statically imports remotes. Under loaded-first, when the host
+// init is injected into the entry, and in dev until the target has been transformed once, nothing
+// else waits for those remotes, so the target would evaluate with their named bindings still
+// undefined unless it is loaded only after they are ready.
 interface LocalDynamicImportInfo extends ImportRange {
   kind: 'local-dynamic';
   originalText: string;
@@ -653,7 +653,9 @@ export function pluginRemoteNamedExports(options: NormalizedModuleFederationOpti
     : [];
   const codeFilters = [...remoteSpecifiers];
   const isLoadedFirst = options.shareStrategy === 'loaded-first';
-  let waitsAtDynamicImports = isLoadedFirst;
+  // A bootstrap in the entry is generated before the modules behind an `import()` are parsed, so it
+  // cannot preload their remotes.
+  let waitsAtDynamicImports = isLoadedFirst || options.hostInitInjectLocation === 'entry';
   let remoteDependencyCache: RemoteDependencyCache = new Map();
   let viteConfig: ViteConfig;
   let usesReactRefresh = false;
